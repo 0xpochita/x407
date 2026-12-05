@@ -35,6 +35,14 @@ function Ring({ value }: { value: number }) {
   );
 }
 
+function Slant({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <section className="-skew-x-10 rounded-xl border border-line bg-panel transition hover:border-edge">
+      <div className={`skew-x-10 px-6 py-4 ${className}`}>{children}</div>
+    </section>
+  );
+}
+
 function Bar({ value, color }: { value: number; color: string }) {
   return (
     <div className="h-1.5 w-24 overflow-hidden rounded-full bg-surface">
@@ -61,13 +69,13 @@ export default function DashboardPage() {
         <Chip>epoch {epoch.id}</Chip>
       </PageHead>
 
-      <div className="grid gap-3 px-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
-        <section className="rounded-xl border border-line bg-panel p-4">
+      <div className="grid gap-4 px-6 sm:grid-cols-2 sm:px-8 xl:grid-cols-4">
+        <Slant>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Agents monitored</div>
           <div className="mt-2 text-4xl font-semibold tabular-nums">{borrowers.length}</div>
           <div className="mt-1 text-sm text-muted">{active} active · {borrowers.length - active} defaulted</div>
-        </section>
-        <section className="flex items-end justify-between gap-3 rounded-xl border border-line bg-panel p-4">
+        </Slant>
+        <Slant className="flex items-end justify-between gap-3">
           <div>
             <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Avg. credit score</div>
             <div className="mt-2 text-4xl font-semibold tabular-nums">{avg}</div>
@@ -81,17 +89,17 @@ export default function DashboardPage() {
               <div key={i} className={`w-1.5 rounded-full ${i === avgScoreHistory.length - 1 ? "bg-accent" : "bg-line"}`} style={{ height: `${(v / peak) * 100}%` }} />
             ))}
           </div>
-        </section>
-        <section className="rounded-xl border border-line bg-panel p-4">
+        </Slant>
+        <Slant>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Credit outstanding</div>
           <div className="mt-2 text-4xl font-semibold tabular-nums">{hbar(outstanding)}</div>
           <div className="mt-1 text-sm text-muted">of {hbar(capacity)} in published limits</div>
-        </section>
-        <section className="rounded-xl border border-line bg-panel p-4">
+        </Slant>
+        <Slant>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Demo-period margin</div>
           <div className={`mt-2 text-4xl font-semibold tabular-nums ${m.net >= 0 ? "text-ok" : "text-bad"}`}>{hbar(m.net)}</div>
           <div className="mt-1 text-sm text-muted">fees {hbar(m.fees)} · costs {hbar(m.inputs)}</div>
-        </section>
+        </Slant>
       </div>
 
       <div className="mt-3 px-4 sm:px-6">
