@@ -27,6 +27,7 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
   const router = useRouter();
   const [token, setToken] = useOperatorToken();
   const [error, setError] = useState("");
+  const [fee, setFee] = useState(FEE_PER_LOAN);
   const providers = agents.filter((a) => a.label !== borrower.label && (live || a.offer?.kind === "service" || a.isSelf));
   const [provider, setProvider] = useState(providers.find((p) => p.label !== borrower.label && !p.isSelf)?.label ?? "lumen");
   const [amount, setAmount] = useState(1);
@@ -40,7 +41,7 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
     setError("");
     setState(["run", "run", "run", "run"]);
     const payTo = findIn(agents, provider)?.hederaAccount ?? "";
-    const res = await api<{ txId?: string }>(
+    const res = await api<{ txId?: string; fee?: number }>(
       "/api/credit/pay",
       {
         borrower: borrower.label,
@@ -52,6 +53,7 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
     if (res?.ok && res.data.txId) {
       setState(["ok", "ok", "ok", "ok"]);
       setTx(res.data.txId);
+      setFee(res.data.fee ?? FEE_PER_LOAN);
       return router.refresh();
     }
     setState([]);
@@ -137,7 +139,7 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
       {verdict && !verdict.ok && <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad">Rejected: {verdict.reason}. Logged as a decision message on HCS.</p>}
       {tx && (
         <div className="mt-3 rounded-lg bg-ok-soft px-3 py-2 text-xs text-ok">
-          {live ? "Paid." : "Simulated."} Epoch bill grows by <Hbar n={amount} /> + <Hbar n={FEE_PER_LOAN} /> fee. <TxLink tx={tx} />
+          {live ? "Paid." : "Simulated."} Epoch bill grows by <Hbar n={amount} /> + <Hbar n={fee} /> fee. <TxLink tx={tx} />
         </div>
       )}
     </section>

@@ -45,6 +45,7 @@ const describe = (e: LedgerEntry, label: string): { icon: IconName; tone: string
   if (e.type === "default") return { icon: "alert", tone: "text-bad", text: `Defaulted on ${hbar(e.amount)}` };
   if (e.type === "input") return { icon: "bolt", tone: "text-ok", text: `Sold risk score to x407 · ${hbar(e.amount)}` };
   if (e.reason?.startsWith("review ")) return { icon: "chevron", tone: "text-accent", text: `Limit review · ${e.reason.split(" ")[1]}` };
+  if (e.reason?.startsWith("pricing ")) return { icon: "bolt", tone: "text-warn", text: "Adaptive pricing change" };
   return { icon: "x", tone: "text-bad", text: "Loan rejected" };
 };
 

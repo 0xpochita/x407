@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { hbarToTinybar } from "./contracts";
-import { createEngine, openDebt, pendingDecisions } from "./engine";
+import { createEngine, openDebt, pendingDecisions, toSdkTxId } from "./engine";
 import { createStubs, STUB_SELF_ACCOUNT } from "./stubs";
 
 let clock = Date.parse("2026-12-05T10:00:00Z");
@@ -117,5 +117,20 @@ assert.equal(await limit(), 11);
 down = true;
 await cycle(4);
 assert.equal(await limit(), 13.75);
+
+// F10.1: low balance raises the fee, tightens new limits and logs the switch once
+const p = createStubs([]);
+const q = createEngine({ ...p, hedera: { ...p.hedera, balanceHbar: async () => 1.7 } }, { now: () => new Date(clock) });
+assert.equal((await q.register({ label: "low", account: "0.0.1", url: "https://low.example" })).limit, 3);
+await q.register({ label: "shop", account: "0.0.2", url: "https://shop.example" });
+for (const id of ["f1", "f2"]) {
+  const r = await q.pay({ label: "low", invoiceId: id, requirements: req("0.0.2", 0.1) });
+  assert.ok(r.ok && r.fee === 1.5);
+}
+assert.equal((await q.read()).filter((r) => r.reason?.startsWith("pricing conserve")).length, 1);
+await q.closeEpoch(3600);
+assert.equal((await q.bill("low"))!.feeTinybar, hbarToTinybar(3));
+
+assert.equal(toSdkTxId("0.0.5-1700000000-000000001"), "0.0.5@1700000000.000000001");
 
 console.log("engine ok");

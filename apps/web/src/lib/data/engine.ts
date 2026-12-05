@@ -7,6 +7,13 @@ import { hbarToTinybar, tinybarToHbar, type CreditRecord, type HcsMessage, type 
 export const START_LIMIT = 5;
 export const START_SCORE = 50;
 export const PARENT = "credit.x407.eth";
+// F10.1 adaptive pricing: below the threshold the fee rises and new limits tighten.
+export const CONSERVE_FEE = 1.5;
+export const CONSERVE_START_LIMIT = 3;
+export const CONSERVE_MAX_RAISE = 1.1;
+
+/** Mirror-node ids (0.0.1-123-456) are stored in SDK form (0.0.1@123.456). */
+export const toSdkTxId = (id: string) => id.replace(/^(\d+\.\d+\.\d+)-(\d+)-(\d+)$/, "$1@$2.$3");
 
 export class EngineError extends Error {
   constructor(
@@ -24,6 +31,7 @@ export type Config = {
   internalAccounts?: string[];
   now?: () => Date;
   llmTimeoutMs?: number;
+  conserveBelowHbar?: number;
 };
 
 export type Borrower = { label: string; account: string; team: string; url: string; stream: HcsStream };
@@ -74,7 +82,8 @@ export function billOf(records: HcsRecord[], label: string) {
   const loans = mine.filter((r) => r.type === "loan" && r.sequenceNumber > settledAt && r.epoch <= last.id);
   if (!loans.length) return null;
   const principalTinybar = sum(loans, (r) => r.amountTinybar);
-  const feeTinybar = loans.length * hbarToTinybar(FEE_PER_LOAN);
+  // Each loan carries the fee quoted when it was made.
+  const feeTinybar = sum(loans, (r) => r.feeTinybar ?? hbarToTinybar(FEE_PER_LOAN));
   // The deadline is set by the first close that billed the oldest unpaid loan.
   const first = closed.find((c) => c.id >= loans[0].epoch)!;
   return { label, loans: loans.length, principalTinybar, feeTinybar, totalTinybar: principalTinybar + feeTinybar, epoch: last.id, closedAt: first.closedAt, dueAt: first.dueAt };
@@ -121,7 +130,8 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
   };
 
   const read = async () => {
-    const seen = await a.hcs.read();
+    // Setup smoke messages on the topic use epoch 0 and are not part of the ledger.
+    const seen = (await a.hcs.read()).filter((r) => r.epoch >= 1);
     for (const r of seen) unseen.delete(r.sequenceNumber);
     return [...seen, ...unseen.values()].sort((x, y) => x.sequenceNumber - y.sequenceNumber);
   };
@@ -131,6 +141,12 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     const res = await a.hcs.publish(msg);
     unseen.set(res.sequenceNumber, { ...msg, sequenceNumber: res.sequenceNumber, consensusTimestamp: msg.ts });
     return res;
+  };
+
+  const pricing = async () => {
+    const balance = await a.hedera.balanceHbar();
+    const conserve = balance < (cfg.conserveBelowHbar ?? 20);
+    return { balance, conserve, fee: conserve ? CONSERVE_FEE : FEE_PER_LOAN };
   };
 
   const selfAccounts = () => new Set([a.hedera.accountId(), ...(cfg.selfAccounts ?? [])]);
@@ -172,7 +188,8 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       a.llm.proposeLimit({ label, currentLimit: before.limit, history: of(records, label) }),
       new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("credit officer timed out")), cfg.llmTimeoutMs ?? 20_000))),
     ]).finally(() => clearTimeout(timer));
-    const { limit, score } = proposal;
+    let { limit } = proposal;
+    const { score } = proposal;
     if (!Number.isFinite(limit) || limit < 0 || !Number.isFinite(score) || score < 0 || score > 100) throw new EngineError("Invalid proposal", 502);
 
     return locked(async () => {
@@ -185,6 +202,8 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       const lastRaise = Math.max(0, ...mine.filter((r) => r.type === "score").map((r) => r.sequenceNumber));
       const unearned = limit > credit.limit && lastRepay <= lastRaise;
       const verdict = unearned ? "rejected" : review(credit.limit, limit);
+      const { conserve } = await pricing();
+      if (conserve && verdict !== "rejected") limit = Math.min(limit, round(credit.limit * CONSERVE_MAX_RAISE));
       let ensTxHash: string | undefined;
       if (verdict === "auto") ensTxHash = (await a.ens.setCredit(label, { limit, score })).txHash;
       const base = { stream: b.stream, epoch: epochsOf(latest).current, borrower: party(b) };
@@ -212,9 +231,10 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
 
       const internal = label.startsWith("test") || (cfg.internalAccounts ?? []).includes(account);
       const stream: HcsStream = internal ? "internal-ledger" : "external-revenue";
-      const ens = await a.ens.createSubname(label, { limit: START_LIMIT, score: START_SCORE, status: "active", hederaAccount: account, endpoint: url });
+      const startLimit = (await pricing()).conserve ? CONSERVE_START_LIMIT : START_LIMIT;
+      const ens = await a.ens.createSubname(label, { limit: startLimit, score: START_SCORE, status: "active", hederaAccount: account, endpoint: url });
       const log = await publish({ type: "register", stream, epoch: epochsOf(await read()).current, borrower: { label, account, team }, reason: url });
-      return { name: `${label}.${PARENT}`, limit: START_LIMIT, score: START_SCORE, status: "active" as const, stream, ensTxHashes: ens.txHashes, hcs: log };
+      return { name: `${label}.${PARENT}`, limit: startLimit, score: START_SCORE, status: "active" as const, stream, ensTxHashes: ens.txHashes, hcs: log };
     });
   }
 
@@ -257,11 +277,17 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
         return { ok: false as const, reason: verdict.reason };
       }
 
+      const price = await pricing();
+      const mode = price.conserve ? "conserve" : "normal";
+      const lastMode = records.filter((r) => r.reason?.startsWith("pricing ")).at(-1)?.reason?.split(/[ :]/)[1] ?? "normal";
+      if (mode !== lastMode)
+        await publish({ type: "decision", stream: b.stream, epoch, borrower: party(b), reason: `pricing ${mode}: balance ${round(price.balance)} HBAR, fee ${price.fee} HBAR per loan` });
+
       claimed.add(invoiceId);
       // A failed or unknown payment keeps the invoice claimed: it may have reached the network.
       const paid = await a.x402.pay(req, invoiceId);
-      const log = await publish({ ...base, type: "loan", provider: { account: req.payTo, team: provider!.team }, feeTinybar: hbarToTinybar(FEE_PER_LOAN), txId: paid.txId, origin: input.origin === "marketplace" ? "marketplace" : "direct" });
-      return { ok: true as const, txId: paid.txId, paymentHeader: paid.paymentHeader, amount, fee: FEE_PER_LOAN, openDebt: round(borrower.used + amount), limit: borrower.limit, hcs: log };
+      const log = await publish({ ...base, type: "loan", provider: { account: req.payTo, team: provider!.team }, feeTinybar: hbarToTinybar(price.fee), txId: paid.txId, origin: input.origin === "marketplace" ? "marketplace" : "direct" });
+      return { ok: true as const, txId: paid.txId, paymentHeader: paid.paymentHeader, amount, fee: price.fee, openDebt: round(borrower.used + amount), limit: borrower.limit, hcs: log };
     });
   }
 
@@ -294,20 +320,21 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     const lastRepay = of(records, label).filter((r) => r.type === "repay").at(-1);
     const sinceIso = lastRepay && lastRepay.ts > due.closedAt ? lastRepay.ts : due.closedAt;
     const found = await a.hedera.findPayment({ from: b.account, to: a.hedera.accountId(), tinybar: due.totalTinybar, sinceIso });
-    if (!found || records.some((r) => r.type === "repay" && r.txId === found.txId)) return { ok: false as const, reason: "No matching payment on the mirror node yet" };
+    const txId = found && toSdkTxId(found.txId);
+    if (!txId || records.some((r) => r.type === "repay" && r.txId === txId)) return { ok: false as const, reason: "No matching payment on the mirror node yet" };
 
-    await publish({ type: "repay", stream: b.stream, epoch: due.epoch, borrower: party(b), amountTinybar: due.principalTinybar, feeTinybar: due.feeTinybar, txId: found.txId });
+    await publish({ type: "repay", stream: b.stream, epoch: due.epoch, borrower: party(b), amountTinybar: due.principalTinybar, feeTinybar: due.feeTinybar, txId });
     const credit = await a.ens.getCredit(`${label}.${PARENT}`);
-    if (!credit || credit.status !== "active") return { ok: true as const, txId: found.txId, limit: 0 };
+    if (!credit || credit.status !== "active") return { ok: true as const, txId, limit: 0 };
     // Late payment still clears the debt but earns no raise.
-    if (Date.parse(due.dueAt) < now().getTime()) return { ok: true as const, txId: found.txId, limit: credit.limit };
+    if (Date.parse(due.dueAt) < now().getTime()) return { ok: true as const, txId, limit: credit.limit };
     // With a credit officer the new limit is reviewed after this lock is released.
-    if (a.llm) return { ok: true as const, txId: found.txId, limit: credit.limit, needsReview: true };
-    const limit = Math.min(MAX_PRINCIPAL, round(credit.limit * 1.25));
+    if (a.llm) return { ok: true as const, txId, limit: credit.limit, needsReview: true };
+    const limit = Math.min(MAX_PRINCIPAL, round(credit.limit * ((await pricing()).conserve ? CONSERVE_MAX_RAISE : 1.25)));
     const score = Math.min(100, credit.score + 8);
     const ens = await a.ens.setCredit(label, { limit, score });
     await publish({ type: "score", stream: b.stream, epoch: due.epoch, borrower: party(b), reason: `credit.limit ${credit.limit} → ${limit}, score ${credit.score} → ${score}` });
-    return { ok: true as const, txId: found.txId, limit, score, ensTxHash: ens.txHash };
+    return { ok: true as const, txId, limit, score, ensTxHash: ens.txHash };
   }
 
   /** Fallback when the credit officer fails: the fixed +25% rule (F3.5). */
@@ -317,7 +344,7 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       const b = borrowersOf(records).get(label)!;
       const credit = await a.ens.getCredit(`${label}.${PARENT}`);
       if (!credit || credit.status !== "active") return { limit: 0 };
-      const limit = Math.min(MAX_PRINCIPAL, round(credit.limit * 1.25));
+      const limit = Math.min(MAX_PRINCIPAL, round(credit.limit * ((await pricing()).conserve ? CONSERVE_MAX_RAISE : 1.25)));
       const score = Math.min(100, credit.score + 8);
       const ens = await a.ens.setCredit(label, { limit, score });
       await publish({ type: "score", stream: b.stream, epoch: epochsOf(records).current, borrower: party(b), reason: `credit.limit ${credit.limit} → ${limit}, score ${credit.score} → ${score}` });

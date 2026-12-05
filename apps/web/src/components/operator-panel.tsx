@@ -10,7 +10,7 @@ import { Icon, type IconName } from "./icons";
 import { Avatar, hbar, Hbar } from "./ui";
 
 // Mock mode bills the open epoch. Live mode bills every loan not yet repaid or written off.
-const billsOf = ({ agents, ledger, epoch, mode }: Snapshot) =>
+const billsOf = ({ agents, ledger, epoch, mode, messages }: Snapshot) =>
   agents
     .filter((a) => !a.isSelf)
     .map((a) => {
@@ -18,7 +18,8 @@ const billsOf = ({ agents, ledger, epoch, mode }: Snapshot) =>
       const settled = mine.findLastIndex((e) => e.type === "repay" || e.type === "default");
       const loans = (mode === "live" ? mine.slice(settled + 1) : mine.filter((e) => e.epoch === epoch.id)).filter((e) => e.type === "loan");
       const principal = loans.reduce((s, e) => s + e.amount, 0);
-      return { agent: a, count: loans.length, principal, total: principal + loans.length * FEE_PER_LOAN };
+      const fee = loans.reduce((s, e) => s + (((messages?.[e.id] as { feeTinybar?: number } | undefined)?.feeTinybar ?? FEE_PER_LOAN * 1e8) / 1e8), 0);
+      return { agent: a, count: loans.length, principal, fee, total: principal + fee };
     })
     .filter((b) => b.count > 0);
 
@@ -230,7 +231,7 @@ export function OperatorPanel() {
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium">{b.agent.name}</div>
                     <div className="text-xs text-muted">
-                      {b.count} loan{b.count > 1 ? "s" : ""} · principal <Hbar n={b.principal} /> + fee <Hbar n={b.count * FEE_PER_LOAN} />
+                      {b.count} loan{b.count > 1 ? "s" : ""} · principal <Hbar n={b.principal} /> + fee <Hbar n={b.fee} />
                     </div>
                   </div>
                   {!closed ? (
