@@ -4,7 +4,7 @@ import { createEnsAdapter } from "./ens";
 import { createHcsAdapter } from "./hcs";
 import { createHederaAdapter } from "./hedera";
 import { createLlmAdapter } from "./llm";
-import { createX402Adapter, type InvoiceStore, type PaidInvoice } from "./x402";
+import { buyInput, createX402Adapter, type InvoiceStore, type PaidInvoice } from "./x402";
 import { hbarToTinybar } from "./contracts";
 import { MAX_PRINCIPAL } from "../mock";
 import { createStubs } from "./stubs";
@@ -14,6 +14,8 @@ export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter
 export type PurchasedQuote = { payTo: string; tinybar: number; txId: string; data: unknown };
 /** x407 buys a market quote over x402 (F8.1). */
 export type BuyQuote = (invoiceId: string) => Promise<PurchasedQuote>;
+
+const QUOTE_URL = "https://oracle7-production.up.railway.app/quote/HBAR-USD";
 
 export const dataMode = (): "mock" | "live" => (process.env.X407_DATA === "live" ? "live" : "mock");
 
@@ -40,6 +42,7 @@ function live(): Adapters {
     ens: createEnsAdapter(),
     hcs,
     hedera: createHederaAdapter(),
+    buyQuote: (invoiceId) => buyInput(process.env.X407_QUOTE_URL || QUOTE_URL, invoiceId),
     // The adapter defaults to 1 HBAR per payment; the credit rules allow up to the principal cap.
     x402: createX402Adapter({ store: hcsInvoiceStore(hcs), maxTinybar: BigInt(hbarToTinybar(MAX_PRINCIPAL)) }),
   };

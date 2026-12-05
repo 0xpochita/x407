@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, FEE_PER_LOAN, HCS_TOPIC, hcsFees, ledger, NOW, x407Balance, type Agent, type LedgerEntry } from "../mock";
 import { dataMode, getAdapters } from "./adapters";
 import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
-import { getAgentIdentity } from "./ens";
+import { getAgentIdentity, listCreditSubnames } from "./ens";
 import { borrowersOf, CLAIM, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
 import type { Snapshot } from "./types";
 
@@ -89,12 +89,20 @@ async function liveSnapshot(): Promise<Snapshot> {
   // x407 has identity records, not credit records.
   const self = await attempt("ENS record of agent", () => getAgentIdentity(`agent.${PARENT}`), null);
   const account = await attempt("x407 account", () => a.hedera.accountId(), "");
+  // Names registered through x407 (HCS) plus every live subname found on ENS.
+  const registered = borrowersOf(records);
+  const named = await attempt("ENS subname list", () => listCreditSubnames(), [] as string[]);
+  const internal = list(process.env.X407_INTERNAL_ACCOUNTS);
+  const extra = named.map((n) => n.split(".")[0]).filter((label) => label !== "agent" && !registered.has(label));
+  const everyone = [...registered.values(), ...extra.map((label) => ({ label, account: "", team: label, url: "", stream: "external-revenue" as const }))];
   const borrowers = await Promise.all(
-    [...borrowersOf(records).values()].map(async (b) => {
+    everyone.map(async (b) => {
       let failed = false;
       const c = await attempt(`ENS record of ${b.label}`, () => a.ens.getCredit(`${b.label}.${PARENT}`).catch((e) => ((failed = true), Promise.reject(e))), null);
       // An unreadable name is left out; only a name that does not resolve counts as pruned.
-      return failed ? null : toAgent(b.label, b.team, c, { used: openDebt(records, b.label), hederaAccount: c?.hederaAccount ?? b.account, endpoint: c?.endpoint ?? b.url, isTest: b.stream === "internal-ledger" });
+      // A subname without credit records and without a registration is not a borrower.
+      if (!c && !registered.has(b.label)) return null;
+      return failed ? null : toAgent(b.label, b.team, c, { used: openDebt(records, b.label), hederaAccount: c?.hederaAccount ?? b.account, endpoint: c?.endpoint ?? b.url, isTest: b.stream === "internal-ledger" || internal.includes(c?.hederaAccount ?? b.account) });
     }),
   );
   const agents = [toAgent("agent", "x407", null, { hederaAccount: self?.hederaAccount || account, context: self?.context ?? "", endpoint: self?.endpoints.web ?? "", status: "active", isSelf: true }), ...borrowers.filter((x) => x !== null)];
