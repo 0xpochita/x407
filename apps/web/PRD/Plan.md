@@ -79,6 +79,8 @@ Kolom **PIC** diisi tim. Prioritas mengikuti PRD (P0 wajib submit).
 
 ### A. ENS Sepolia (PIC: ___)
 
+Skill: `ens-agent-records`, `ensv2`, `ens-cli`, `ens-building-with-ai`. Penting: subtree `credit.x407.eth` wajib punya resolver sendiri, karena izin per key EAC berlaku untuk semua nama di resolver itu.
+
 | # | Tugas | PRD | Prioritas |
 |---|---|---|---|
 | A1 | Daftarkan `credit.x407.eth` dan `agent.credit.x407.eth`, resolver sendiri untuk subtree | F5.1 | P0 |
@@ -93,6 +95,8 @@ Kolom **PIC** diisi tim. Prioritas mengikuti PRD (P0 wajib submit).
 Catatan: ENS tidak bisa mendaftar semua subname secara onchain dengan murah. Daftar label diambil dari pesan HCS `register`, lalu record tiap label dibaca dari ENS.
 
 ### B. Hedera + x402 (PIC: ___)
+
+Skill: `hedera-sdk-js`, `hedera-consensus-service`, `hedera-mirror-node`, `hedera-tokens-scheduled`.
 
 | # | Tugas | PRD | Prioritas |
 |---|---|---|---|
@@ -190,7 +194,7 @@ OPERATOR_TOKEN=
 LLM_API_KEY=
 ```
 
-Tambah dependensi ke workspace web: `pnpm --filter @x407/web add @hashgraph/sdk viem`. Paket klien x402 untuk Hedera dicek dulu di dokumentasi Blocky402.
+Tambah dependensi ke workspace web: `pnpm --filter @x407/web add @hiero-ledger/sdk viem`. `@hiero-ledger/sdk` adalah penerus `@hashgraph/sdk` (nama kelas sama). Saldo akun dibaca dari mirror node karena `AccountBalanceQuery` sudah tidak berlaku (lihat skill `hedera-sdk-js`). Paket klien x402 untuk Hedera dicek dulu di dokumentasi Blocky402.
 
 ---
 
@@ -240,6 +244,8 @@ Urutan potong jika waktu habis mengikuti PRD bagian 12: barter (F13/F14) → HCS
 ---
 
 ## 10. Aturan kerja
+
+- Sebelum menulis kode Hedera atau ENS, buka skill yang sesuai di `.claude/skills/` (daftar lengkap di `AGENTS.md`).
 
 - Branch per workstream: `feat/ens-*`, `feat/hedera-*`, `feat/api-*`, `feat/wiring-*`. PR ke `main`, merge setelah CI hijau.
 - Conventional Commits, commit kecil. Hook dan CI menolak pesan yang menyebut alat AI.
