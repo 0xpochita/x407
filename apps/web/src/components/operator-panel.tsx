@@ -4,7 +4,7 @@ import { useState } from "react";
 import { review, type Review } from "@/lib/credit";
 import { agents, decisions, epoch, FEE_PER_LOAN, findAgent, ledger, MAX_PRINCIPAL, x407Balance, type Decision } from "@/lib/mock";
 import { Icon, type IconName } from "./icons";
-import { Avatar, hbar } from "./ui";
+import { Avatar, hbar, Hbar } from "./ui";
 
 const bills = agents
   .filter((a) => !a.isSelf)
@@ -21,12 +21,12 @@ const tag = "rounded-md px-2 py-0.5 text-[11px] font-medium";
 type Column = { id: Review | "approved" | "rejected"; title: string; dot: string; hint: string };
 
 const columns: Column[] = [
-  { id: "needs-approval", title: "Needs approval", dot: "bg-warn", hint: "Above 10 ℏ" },
+  { id: "needs-approval", title: "Needs approval", dot: "bg-warn", hint: "Above 10 HBAR" },
   { id: "auto", title: "Applied", dot: "bg-ok", hint: "Within guardrails" },
   { id: "rejected", title: "Blocked", dot: "bg-bad", hint: "Guardrail or operator" },
 ];
 
-function Kpi({ icon, label, value, pill, tone }: { icon: IconName; label: string; value: string; pill: string; tone: "ok" | "warn" | "bad" | "muted" }) {
+function Kpi({ icon, label, value, pill, tone }: { icon: IconName; label: string; value: React.ReactNode; pill: string; tone: "ok" | "warn" | "bad" | "muted" }) {
   const pillTone = tone === "ok" ? "bg-ok-soft text-ok" : tone === "warn" ? "bg-warn-soft text-warn" : tone === "bad" ? "bg-bad-soft text-bad" : "bg-surface text-muted";
   return (
     <div className="rounded-2xl border border-line bg-panel p-4">
@@ -77,13 +77,13 @@ function ProposalCard({ d, status, onDecide }: { d: Decision; status: Column["id
         {a.name}
       </div>
       <div className="mt-2 text-sm font-semibold tabular-nums">
-        {hbar(d.currentLimit)} → {hbar(d.proposal.limit)}
+        <Hbar n={d.currentLimit} /> → <Hbar n={d.proposal.limit} />
       </div>
       <p className="mt-1 text-xs text-muted">{d.proposal.reason}</p>
       <div className="mt-3 flex items-center justify-between">
         <span className={`${tag} ${grow > 50 ? "bg-bad-soft text-bad" : grow > 25 ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent"}`}>+{grow}%</span>
         <span className="text-[11px] text-muted tabular-nums">
-          {d.proposal.limit}/{MAX_PRINCIPAL} ℏ cap
+          {d.proposal.limit}/{MAX_PRINCIPAL} HBAR cap
         </span>
       </div>
       <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface">
@@ -128,17 +128,17 @@ export function OperatorPanel() {
   return (
     <div className="space-y-3 px-4 sm:px-6">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi icon="ledger" label={`Epoch ${epoch.id} bills`} value={hbar(owed)} pill={closed ? "billed" : "open"} tone={closed ? "warn" : "muted"} />
+        <Kpi icon="ledger" label={`Epoch ${epoch.id} bills`} value={<Hbar n={owed} />} pill={closed ? "billed" : "open"} tone={closed ? "warn" : "muted"} />
         <Kpi icon="operator" label="Proposals pending" value={String(pending)} pill={pending ? "action needed" : "clear"} tone={pending ? "warn" : "ok"} />
-        <Kpi icon="bolt" label="x407 balance" value={hbar(balance)} pill={low ? "conserve" : "healthy"} tone={low ? "warn" : "ok"} />
-        <Kpi icon="check" label="Fee per loan" value={low ? "1.5 ℏ" : "1 ℏ"} pill="adaptive" tone="muted" />
+        <Kpi icon="bolt" label="x407 balance" value={<Hbar n={balance} />} pill={low ? "conserve" : "healthy"} tone={low ? "warn" : "ok"} />
+        <Kpi icon="check" label="Fee per loan" value={<Hbar n={low ? 1.5 : 1} />} pill="adaptive" tone="muted" />
       </div>
 
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold">Limit proposals</h2>
-            <p className="text-xs text-muted">The LLM proposes, code enforces: max 20 ℏ, at most +50% per epoch, operator approval above 10 ℏ.</p>
+            <p className="text-xs text-muted">The LLM proposes, code enforces: max 20 HBAR, at most +50% per epoch, operator approval above 10 HBAR.</p>
           </div>
         </div>
         <div className="mt-4 grid gap-3 lg:grid-cols-3">
@@ -184,16 +184,16 @@ export function OperatorPanel() {
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium">{b.agent.name}</div>
                     <div className="text-xs text-muted">
-                      {b.count} loan{b.count > 1 ? "s" : ""} · principal {hbar(b.principal)} + fee {hbar(b.count * FEE_PER_LOAN)}
+                      {b.count} loan{b.count > 1 ? "s" : ""} · principal <Hbar n={b.principal} /> + fee <Hbar n={b.count * FEE_PER_LOAN} />
                     </div>
                   </div>
                   {!closed ? (
-                    <span className="text-sm font-medium tabular-nums">{hbar(b.total)}</span>
+                    <span className="text-sm font-medium tabular-nums"><Hbar n={b.total} /></span>
                   ) : st ? (
                     <span className={`${tag} ${st === "paid" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{st === "paid" ? "Repaid · limit +25%" : "Defaulted · subname pruned"}</span>
                   ) : (
                     <div className="flex items-center gap-1.5">
-                      <span className={`${tag} bg-warn-soft text-warn`}>402 · {hbar(b.total)}</span>
+                      <span className={`${tag} bg-warn-soft text-warn`}>402 · <Hbar n={b.total} /></span>
                       <button onClick={() => setPaid({ ...paid, [b.agent.label]: "paid" })} className="rounded-md border border-line px-2 py-0.5 text-xs font-medium hover:bg-surface">
                         Repaid
                       </button>
@@ -211,11 +211,11 @@ export function OperatorPanel() {
 
         <section className="rounded-2xl border border-line bg-panel p-4">
           <h2 className="text-base font-semibold">Adaptive pricing</h2>
-          <p className="text-xs text-muted">Below {LOW} ℏ the agent raises its fee and tightens new limits.</p>
+          <p className="text-xs text-muted">Below {LOW} HBAR the agent raises its fee and tightens new limits.</p>
           <Gauge value={balance} />
           <input type="range" min={0} max={100} step={0.5} value={balance} onChange={(e) => setBalance(Number(e.target.value))} className="w-full accent-[var(--accent)]" aria-label="x407 balance" />
           <div className="mt-2 flex justify-center">
-            <span className={`${tag} ${low ? "bg-warn-soft text-warn" : "bg-ok-soft text-ok"}`}>{low ? "Conserve mode: fee 1.5 ℏ, new limits tightened" : "Healthy: fee 1 ℏ, limits may grow"}</span>
+            <span className={`${tag} ${low ? "bg-warn-soft text-warn" : "bg-ok-soft text-ok"}`}>{low ? "Conserve mode: fee 1.5 HBAR, new limits tightened" : "Healthy: fee 1 HBAR, limits may grow"}</span>
           </div>
         </section>
       </div>

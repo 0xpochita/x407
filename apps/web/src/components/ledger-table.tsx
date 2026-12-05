@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { findAgent, ledger, type EntryType, type Stream } from "@/lib/mock";
 import { Icon, type IconName } from "./icons";
-import { Avatar, hbar, TxLink } from "./ui";
+import { Avatar, TxLink, Hbar } from "./ui";
 
 const filters: { id: Stream | "all"; label: string }[] = [
   { id: "all", label: "All" },
@@ -108,8 +108,8 @@ export function LedgerTable() {
                   <span className={`rounded-full px-2 py-0.5 text-[11px] ${e.stream === "external-revenue" ? "bg-ok-soft text-ok" : "bg-surface text-muted"}`}>{e.stream}</span>
                 </td>
                 <td className="px-3 py-3 tabular-nums">{e.epoch}</td>
-                <td className={`px-3 py-3 text-right font-medium tabular-nums ${sign(e.type)}`}>{e.amount ? hbar(e.amount) : "–"}</td>
-                <td className="px-3 py-3 text-right text-ok tabular-nums">{e.fee ? `+${hbar(e.fee)}` : "–"}</td>
+                <td className={`px-3 py-3 text-right font-medium tabular-nums ${sign(e.type)}`}>{e.amount ? <Hbar n={e.amount} /> : "–"}</td>
+                <td className="px-3 py-3 text-right text-ok tabular-nums">{e.fee ? <Hbar n={e.fee} sign="+" /> : "–"}</td>
                 <td className="px-3 py-3">
                   <TxLink tx={e.txId} />
                 </td>

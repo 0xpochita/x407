@@ -4,7 +4,7 @@ import { useState } from "react";
 import { decide, type Verdict } from "@/lib/credit";
 import { agents, FEE_PER_LOAN, findAgent, HCS_TOPIC, type Agent } from "@/lib/mock";
 import { Icon } from "./icons";
-import { hbar, TxLink } from "./ui";
+import { hbar, TxLink, Hbar } from "./ui";
 
 type StepState = "idle" | "run" | "ok" | "fail" | "skip";
 
@@ -56,7 +56,7 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
 
   const steps = [
     `Resolve ${borrower.label}: limit ${hbar(borrower.limit)}, status ${borrower.status}`,
-    "Guardrails: limit, status, 20 ℏ cap, anti-wash",
+    "Guardrails: limit, status, 20 HBAR cap, anti-wash",
     `Pay ${hbar(amount)} to ${provider} via x402 on hedera:testnet`,
     `Log loan to HCS topic ${HCS_TOPIC}`,
   ];
@@ -78,7 +78,7 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
           </select>
         </label>
         <label className="text-[11px] text-muted">
-          Amount (ℏ)
+          Amount (HBAR)
           <input type="number" min={0} step={0.5} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="mt-1 h-9 w-full rounded-lg border border-line bg-surface-2 px-2 text-sm text-fg tabular-nums outline-none focus:border-accent" />
         </label>
       </div>
@@ -102,7 +102,7 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
       {verdict && !verdict.ok && <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad">Rejected: {verdict.reason}. Logged as a decision message on HCS.</p>}
       {tx && (
         <div className="mt-3 rounded-lg bg-ok-soft px-3 py-2 text-xs text-ok">
-          Paid. Epoch bill grows by {hbar(amount)} + {hbar(FEE_PER_LOAN)} fee. <TxLink tx={tx} />
+          Paid. Epoch bill grows by <Hbar n={amount} /> + <Hbar n={FEE_PER_LOAN} /> fee. <TxLink tx={tx} />
         </div>
       )}
     </section>

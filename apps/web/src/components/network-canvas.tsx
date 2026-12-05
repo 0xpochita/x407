@@ -5,7 +5,7 @@ import { margin, matches } from "@/lib/credit";
 import { agents, ERC8004, findAgent, hcsFees, ledger, x407Balance, type Agent, type LedgerEntry } from "@/lib/mock";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Icon, type IconName } from "./icons";
-import { Avatar, hbar, StatusDot, TxLink } from "./ui";
+import { Avatar, hbar, StatusDot, TxLink, Hbar } from "./ui";
 
 export type Layer = "credit" | "market";
 
@@ -205,8 +205,8 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
                 <StatusDot status="active" />
               </div>
               <div className="mt-3 flex gap-1.5 font-mono text-[10px] whitespace-nowrap text-muted">
-                <span className="rounded border border-line px-1.5 py-0.5">{hbar(x407Balance)}</span>
-                <span className="rounded border border-line px-1.5 py-0.5 text-ok">+{hbar(m.net)} margin</span>
+                <span className="rounded border border-line px-1.5 py-0.5"><Hbar n={x407Balance} /></span>
+                <span className="rounded border border-line px-1.5 py-0.5 text-ok">+<Hbar n={m.net} /> margin</span>
                 <span className="rounded border border-line px-1.5 py-0.5">ERC-8004 #{ERC8004.agentId}</span>
               </div>
             </button>
@@ -315,7 +315,7 @@ function AgentNode({ agent, x, selected, onSelect }: { agent: Agent; x: number; 
           </span>
         </div>
         <div className="flex gap-1 font-mono text-[10px] whitespace-nowrap text-muted">
-          <span className="rounded border border-line px-1.5 py-0.5">limit {hbar(agent.limit)}</span>
+          <span className="rounded border border-line px-1.5 py-0.5">limit <Hbar n={agent.limit} /></span>
           <span className={`rounded border border-line px-1.5 py-0.5 ${util >= 100 ? "text-bad" : ""}`}>{util}% used</span>
           <span className="rounded border border-line px-1.5 py-0.5">score {agent.score}</span>
         </div>
