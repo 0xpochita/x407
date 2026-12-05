@@ -31,3 +31,7 @@ export const liveAgent = (a: Agent, mode: Snapshot["mode"], self: Snapshot["self
 });
 
 export const findIn = (agents: Agent[], label: string) => agents.find((a) => a.label === label || a.name === label);
+
+// STATUS epoch-billing-label: DIPERBAIKI 2026-12-05 | unit LOLOS (engine.test.ts) | E2E BELUM
+// Live bills belong to the last closed epoch (dueAt set); epoch.id is the one still open.
+export const billedEpoch = ({ epoch, mode }: Pick<Snapshot, "epoch" | "mode">) => (mode === "live" && epoch.dueAt ? epoch.id - 1 : epoch.id);

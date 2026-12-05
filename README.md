@@ -109,7 +109,8 @@ Both borrowers and the provider below are builder-owned test accounts, so every 
 - Repayment of 1.6 HBAR (0.1 principal, 1.5 conserve-mode fee): [transfer](https://hashscan.io/testnet/transaction/0.0.11747707@1796485718.403130079). The borrower had been topped up first from another test account: [1.2 HBAR](https://hashscan.io/testnet/transaction/0.0.11747706@1796485715.774488733).
 - AI credit officer proposed 4; conserve mode capped the raise at 10%, so the ENS limit moved from 3 to 3.3 and score from 50 to 55: [ENS update](https://sepolia.etherscan.io/tx/0xdca59db56227ce18d23c55d78864e3d12c3c9ed593e5dd4a85f89d5def19cc00) (HCS messages 12 and 13).
 - Forced default of the `test` borrower (HCS message 14), then its name was removed: [prune](https://sepolia.etherscan.io/tx/0xf3b59817c578632191715d5b7534662e98931dcd115ab1c7c5d29009f2d5bc66). Its next request was refused (message 15).
-- Not exercised on testnet: operator approval of a limit above 10 HBAR, barter, and the buttons in the web console (the run used the HTTP API).
+- Operator approval threshold (limit above 10 HBAR): verified in tests, not triggered live.
+- Not exercised on testnet: barter, and the buttons in the web console (the run used the HTTP API).
 
 - Live demo: [MENUNGGU: URL]
 - Hedera and ENS evidence: see the testnet run above.

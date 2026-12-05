@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { review, type Review } from "@/lib/credit";
-import { findIn, type Snapshot } from "@/lib/data/types";
+import { billedEpoch, findIn, type Snapshot } from "@/lib/data/types";
 import { FEE_PER_LOAN, MAX_PRINCIPAL, type Decision } from "@/lib/mock";
 import { useRouter } from "next/navigation";
 import { api, TokenField, useData, useOperatorToken } from "./data";
@@ -16,7 +16,7 @@ const billsOf = ({ agents, ledger, epoch, mode, messages }: Snapshot) =>
     .map((a) => {
       const mine = ledger.filter((e) => e.borrower === a.label);
       const settled = mine.findLastIndex((e) => e.type === "repay" || e.type === "default");
-      const loans = (mode === "live" ? mine.slice(settled + 1) : mine.filter((e) => e.epoch === epoch.id)).filter((e) => e.type === "loan");
+      const loans = (mode === "live" ? mine.slice(settled + 1).filter((e) => e.epoch <= billedEpoch({ epoch, mode })) : mine.filter((e) => e.epoch === epoch.id)).filter((e) => e.type === "loan");
       const principal = loans.reduce((s, e) => s + e.amount, 0);
       const fee = loans.reduce((s, e) => s + (((messages?.[e.id] as { feeTinybar?: number } | undefined)?.feeTinybar ?? FEE_PER_LOAN * 1e8) / 1e8), 0);
       return { agent: a, count: loans.length, principal, fee, total: principal + fee };
@@ -163,7 +163,7 @@ export function OperatorPanel() {
       {live && <TokenField token={token} onChange={setToken} />}
       {notice && <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">{notice}</p>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi icon="ledger" label={`Epoch ${epoch.id} bills`} value={<Hbar n={owed} />} pill={closed ? "billed" : "open"} tone={closed ? "warn" : "muted"} />
+        <Kpi icon="ledger" label={`Epoch ${billedEpoch(snapshot)} bills`} value={<Hbar n={owed} />} pill={closed ? "billed" : "open"} tone={closed ? "warn" : "muted"} />
         <Kpi icon="operator" label="Proposals pending" value={String(pending)} pill={pending ? "action needed" : "clear"} tone={pending ? "warn" : "ok"} />
         <Kpi icon="bolt" label="x407 balance" value={<Hbar n={balance} />} pill={low ? "conserve" : "healthy"} tone={low ? "warn" : "ok"} />
         <Kpi icon="check" label="Fee per loan" value={<Hbar n={low ? 1.5 : 1} />} pill="adaptive" tone="muted" />
@@ -215,7 +215,7 @@ export function OperatorPanel() {
         <section className="rounded-2xl border border-line bg-panel">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <div>
-              <h2 className="text-base font-semibold">Epoch {epoch.id} billing</h2>
+              <h2 className="text-base font-semibold">Epoch {billedEpoch(snapshot)} billing</h2>
               <p className="text-xs text-muted">{epoch.dueAt ? `Due ${new Date(epoch.dueAt).toUTCString().replace("GMT", "UTC")}` : "Not closed yet"}</p>
             </div>
             <button onClick={closeEpoch} disabled={busy || (!live && closed)} className="rounded-full bg-fg px-4 py-1.5 text-xs font-semibold text-bg transition hover:brightness-110 disabled:opacity-40">
