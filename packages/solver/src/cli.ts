@@ -19,13 +19,15 @@ const circle = chainCircle({
   rpcUrl: process.env.HEDERA_RPC_URL,
 });
 
-/** Asks the app to copy new clearing and settlement events to HCS. Skipped without an app URL and token. */
-async function audit() {
+/** Asks the app to copy new events to HCS and circle limits to ENS. Skipped without an app URL and token. */
+async function report() {
   const url = process.env.X407_APP_URL;
   const token = process.env.OPERATOR_TOKEN;
   if (!url || !token) return;
-  const res = await fetch(new URL("/api/circle/log", url), { method: "POST", headers: { authorization: `Bearer ${token}` } });
-  console.log(`audit log: ${res.status} ${await res.text()}`);
+  for (const path of ["/api/circle/log", "/api/circle/sync-ens"]) {
+    const res = await fetch(new URL(path, url), { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    console.log(`${path}: ${res.status} ${await res.text()}`);
+  }
 }
 
 do {
@@ -33,7 +35,7 @@ do {
     const actions = await runOnce(circle);
     for (const a of actions) console.log(JSON.stringify(a));
     // Also on quiet passes: payments by debtors are logged too, and the mirror node lags behind.
-    await audit();
+    await report();
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);
     if (mode === "once") process.exitCode = 1;

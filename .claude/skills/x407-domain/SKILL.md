@@ -60,6 +60,7 @@ Unpaid bill after the epoch deadline: `credit.status = defaulted`, `credit.limit
 | `agent.credit.x407.eth` | `agent-context`, `agent-endpoint[web]`, `agent-endpoint[mcp]` (only when the MCP server is live), `hedera.account`, `agent-registration[<registry>][<agentId>]` | owner |
 | `<label>.credit.x407.eth` | `credit.limit` (HBAR number), `credit.score` (0–100), `credit.status` (`active` \| `defaulted`) | x407 via EAC |
 | `<label>.credit.x407.eth` | `hedera.account`, `agent-endpoint[web]`, `x407.offer`, `x407.want` | x407 owner account, on the borrower's behalf |
+| `<label>.credit.x407.eth` | `x407.circle.limit` (circle credit limit, mUSD token units with 6 decimals, as a string), `x407.circle.status` (`Active` \| `Suspended`) | x407 owner account, written by the keeper for circle members |
 
 `x407.offer` / `x407.want` value: compact JSON `{"kind":"service|hts-ft|hts-nft","title":"…","token":"0.0.x","amount":5,"priceHbar":2,"endpoint":"https://…"}`, target ≤ 300 characters. The credit subtree must have its own resolver (see `ensv2`). On that shared resolver a key grant to one borrower would let it overwrite every borrower's record, so only x407 accounts write there; borrowers submit offer/want and x407 writes them after checking the borrower's signature (see `ens-subname-lifecycle`). Key formats for ENSIP records: see `ens-agent-records`.
 
