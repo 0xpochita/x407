@@ -2,6 +2,7 @@
 // through the Blocky402 facilitator (B2/Q3 verified on testnet: facilitator accepts a payer-signed payload for any payTo).
 // Replay protection (N3): each invoiceId is paid once; a repeat returns the stored result and never signs again.
 import { x402Client, x402HTTPClient } from "@x402/core/client";
+import { decodePaymentRequiredHeader } from "@x402/core/http";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { createClientHederaSigner, PrivateKey } from "@x402/hedera";
 import type { PaymentRequirements, X402Adapter } from "./contracts";
@@ -97,4 +98,56 @@ export function createX402Adapter(opts: X402Options = {}): X402Adapter {
 function rawKey(): string {
   // createClientHederaSigner needs the ECDSA key; parseKey accepts raw hex or DER and returns a PrivateKey.
   return parseKey(process.env.HEDERA_PRIVATE_KEY!).toStringRaw();
+}
+
+// ---- B7 / G3: x407 buys one input from a third-party x402 service (x407 is the HTTP client and the payer) ----
+
+export type PurchasedInput = {
+  url: string;
+  payTo: string;
+  tinybar: number;
+  /** Settlement tx id in SDK format (from the provider's PAYMENT-RESPONSE). */
+  txId: string;
+  /** Parsed JSON body returned by the service (or text when not JSON). */
+  data: unknown;
+};
+
+/** Pays an HTTP 402 resource (HBAR, exact, hedera:testnet) and returns its body. Each invoiceId is bought once (N3). */
+export async function buyInput(
+  url: string,
+  invoiceId: string,
+  opts: { store?: InvoiceStore; maxTinybar?: bigint; fetchImpl?: typeof fetch } = {},
+): Promise<PurchasedInput> {
+  const f = opts.fetchImpl ?? fetch;
+  const max = opts.maxTinybar ?? BigInt(10000000); // 0.1 HBAR default cap for inputs
+  const first = await f(url, { cache: "no-store" });
+  if (first.status !== 402) throw new Error(`expected 402, got ${first.status}`);
+  const header = first.headers.get("payment-required");
+  if (!header) throw new Error("402 without PAYMENT-REQUIRED header");
+  const required = decodePaymentRequiredHeader(header);
+  const pick = required.accepts.find((a) => a.scheme === "exact" && a.network === NETWORK && a.asset === "0.0.0");
+  if (!pick) throw new Error("service does not accept HBAR on hedera:testnet");
+  if (BigInt(pick.amount) > max) throw new Error(`price ${pick.amount} tinybar exceeds cap ${max}`);
+  if (pick.payTo === process.env.HEDERA_ACCOUNT_ID) throw new Error("payTo is the x407 account");
+
+  const store = opts.store;
+  const prior = store ? await store.get(invoiceId) : undefined;
+  if (prior) throw new Error(`invoice ${invoiceId} already paid (${prior.txId})`);
+
+  const signer = createClientHederaSigner(process.env.HEDERA_ACCOUNT_ID!, PrivateKey.fromStringECDSA(rawKey()), { network: NETWORK });
+  const client = new x402Client()
+    .register("hedera:*", new ExactHederaScheme(signer))
+    .setSpendControls({ allowedAssets: [{ network: NETWORK, asset: "0.0.0", maxAmountPerPayment: max.toString() }] });
+  const http = new x402HTTPClient(client);
+  const payload = await http.createPaymentPayload({ ...required, accepts: [pick] });
+  const res = await f(url, { headers: http.encodePaymentSignatureHeader(payload) as Record<string, string>, cache: "no-store" });
+  if (!res.ok) throw new Error(`paid request failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  const settle = http.getPaymentSettleResponse((n) => res.headers.get(n)) as { success?: boolean; transaction?: string; transactionId?: string };
+  const txId = settle.transaction ?? settle.transactionId;
+  if (!settle.success || !txId) throw new Error("no successful settlement in PAYMENT-RESPONSE");
+  const text = await res.text();
+  let data: unknown = text;
+  try { data = JSON.parse(text); } catch { /* keep text */ }
+  if (store) await store.set(invoiceId, { txId });
+  return { url, payTo: pick.payTo, tinybar: Number(pick.amount), txId, data };
 }
