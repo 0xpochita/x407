@@ -1,0 +1,20 @@
+// Client-safe types and helpers for the data layer (no server imports here).
+import type { Agent, Decision, LedgerEntry } from "../mock";
+
+export type Snapshot = {
+  mode: "mock" | "live";
+  agents: Agent[];
+  ledger: LedgerEntry[];
+  decisions: Decision[];
+  epoch: { id: number; openedAt: string; dueAt: string };
+  balance: number;
+  hcsFees: number;
+  avgScoreHistory: number[];
+  now: string;
+  hcsTopic: string;
+  erc8004: { registry: string; chain: string; agentId: number | null };
+  /** Read failures in live mode. Never filled with mock values instead. */
+  errors: string[];
+};
+
+export const findIn = (agents: Agent[], label: string) => agents.find((a) => a.label === label || a.name === label);
