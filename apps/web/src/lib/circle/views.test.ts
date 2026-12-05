@@ -13,9 +13,9 @@ assert.deepEqual(activeEpochs(events), [2]);
 
 // ring 10, 9, 8 after a cycle of 8: A still owes 2, B owes 1, C is square
 const ring = [edge("A", "B", 10, 8), edge("B", "C", 9, 8), edge("C", "A", 8, 8)];
-assert.deepEqual(totalsOf(ring, events, 2), { gross: "27", cleared: "24", paid: "0", slashed: "0", remaining: "3", clearedRatio: 0.8888 });
+assert.deepEqual(totalsOf(ring, events, 2), { gross: "27", cleared: "24", paid: "0", slashed: "0", shortfall: "0", remaining: "3", clearedRatio: 0.8888 });
 assert.equal(totalsOf([], events, 2).clearedRatio, null);
-assert.equal(totalsOf(ring, [ev("Slashed", { epoch: n(2), amount: n(2) })], 2).slashed, "2");
+assert.equal(totalsOf(ring, [ev("Slashed", { epoch: n(2), amount: n(2), shortfall: n(1) })], 2).shortfall, "1");
 
 const codes = (phase: "Clearing" | "Payment" | "Final") => memberLines(ring, phase).map((l) => l.status);
 assert.deepEqual(codes("Clearing"), [202, 202, 200]);

@@ -30,12 +30,13 @@ export function totalsOf(edges: Edge[], events: CircleEvent[], epoch: number) {
   const gross = sum((e) => e.cumulative);
   const cleared = sum((e) => e.cleared);
   // The contract counts stake slashing as paid; the events tell the two apart.
-  const slashed = events.filter((e) => e.name === "Slashed" && Number(e.args.epoch) === epoch).reduce((s, e) => s + BigInt(String(e.args.amount)), ZERO);
+  const fromStake = (field: "amount" | "shortfall") => events.filter((e) => e.name === "Slashed" && Number(e.args.epoch) === epoch).reduce((s, e) => s + BigInt(String(e.args[field] ?? 0)), ZERO);
   return {
     gross: String(gross),
     cleared: String(cleared),
     paid: String(sum((e) => e.paid)),
-    slashed: String(slashed),
+    slashed: String(fromStake("amount")),
+    shortfall: String(fromStake("shortfall")),
     remaining: String(sum(remainingOf)),
     clearedRatio: gross === ZERO ? null : Number((cleared * BigInt(10_000)) / gross) / 10_000,
   };

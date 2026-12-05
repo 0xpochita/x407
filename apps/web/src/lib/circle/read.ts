@@ -68,7 +68,8 @@ async function epochNumber(raw: string) {
 
 export async function overview() {
   const { address, client, base } = open();
-  const [token, genesis, epochLength, clearingWindow, paymentWindow, limitBps, epoch, memberCount] = await Promise.all([
+  const [owner, token, genesis, epochLength, clearingWindow, paymentWindow, limitBps, epoch, memberCount] = await Promise.all([
+    client.readContract({ ...base, functionName: "owner" }),
     client.readContract({ ...base, functionName: "token" }),
     client.readContract({ ...base, functionName: "genesis" }),
     client.readContract({ ...base, functionName: "epochLength" }),
@@ -83,6 +84,7 @@ export async function overview() {
     circle: address,
     token,
     limitBps,
+    admission: BigInt(owner) === BigInt(0) ? "open" : "gated",
     members: Number(memberCount),
     genesis: Number(genesis),
     windows: { open: Number(epochLength), clearing: Number(clearingWindow), payment: Number(paymentWindow) },
