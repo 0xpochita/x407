@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { encodeFunctionResult, namehash, zeroAddress, type Address, type Chain, type Hex, type PublicClient, type Transport } from "viem";
+import { decodeFunctionData, encodeFunctionResult, namehash, zeroAddress, type Address, type Chain, type Hex, type PublicClient, type Transport, type WalletClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import {
   ENSIP28_TYPES,
   InvalidEnsNameError,
   KEYS,
+  PERMISSIONED_RESOLVER_ABI,
   UNIVERSAL_RESOLVER_ABI,
   checkCredit,
   createEnsAdapter,
@@ -245,5 +246,43 @@ assert.equal(
   }),
   false,
 );
+
+// 8. createSubname batches all initial setText calls into one single multicall tx
+let writeCalls = 0;
+let simulatedArgs: readonly Hex[] = [];
+const writeMockClient = {
+  ...makeMockClient({ records: {} }),
+  simulateContract: async ({ args }: { args: [readonly Hex[]] }) => {
+    simulatedArgs = args[0];
+    return { request: { address: CREDIT_RESOLVER, abi: PERMISSIONED_RESOLVER_ABI, functionName: "multicall", args } };
+  },
+  waitForTransactionReceipt: async () => ({ status: "success" as const }),
+} as unknown as PublicClient<Transport, Chain>;
+const mockOwnerWallet = {
+  account: testSigner,
+  writeContract: async () => {
+    writeCalls += 1;
+    return "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Hex;
+  },
+} as unknown as WalletClient<Transport, Chain>;
+const singleTxRes = await createEnsAdapter({
+  client: writeMockClient,
+  ownerWallet: mockOwnerWallet,
+  parent: PARENT,
+}).createSubname("fast", {
+  limit: 3,
+  score: 50,
+  status: "active",
+  hederaAccount: "0.0.1234",
+  endpoint: "https://fast.example",
+});
+assert.equal(writeCalls, 1);
+assert.equal(singleTxRes.txHashes.length, 1);
+assert.equal(simulatedArgs.length, 5);
+const writtenKeys = simulatedArgs.map((callHex) => {
+  const decoded = decodeFunctionData({ abi: PERMISSIONED_RESOLVER_ABI, data: callHex });
+  return decoded.args[1] as string;
+});
+assert.deepEqual(writtenKeys, [KEYS.limit, KEYS.score, KEYS.status, KEYS.hederaAccount, KEYS.endpointWeb]);
 
 console.log("ens ok");

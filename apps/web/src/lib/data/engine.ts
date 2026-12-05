@@ -228,9 +228,10 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     return waiting;
   }
 
-  const pricing = async (records?: HcsRecord[]) => {
-    const balance = await a.hedera.balanceHbar();
-    const quote = quoteOf(records ?? (await read()), now());
+  const pricing = async (records?: HcsRecord[], knownBalance?: number) => {
+    const list = records ?? (await read());
+    const balance = knownBalance ?? (await a.hedera.balanceHbar());
+    const quote = quoteOf(list, now());
     const volatile = !!quote && quote.volatility > (cfg.maxVolatility ?? 0.8);
     const conserve = volatile || balance < (cfg.conserveBelowHbar ?? 20);
     const why = `balance ${round(balance)} HBAR${quote ? `, HBAR-USD volatility ${quote.volatility}` : ""}`;
@@ -336,15 +337,23 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
 
     return locked(async () => {
       if (selfAccounts().has(account) || team.toLowerCase() === "x407") throw new EngineError("Accounts of the x407 team cannot register (F1.4)", 409);
-      const known = borrowersOf(await read());
+      const [records, existingEns, balance] = await Promise.all([
+        read(),
+        a.ens.getCredit(`${label}.${PARENT}`),
+        a.hedera.balanceHbar(),
+      ]);
+      const known = borrowersOf(records);
       if (known.has(label) || [...known.values()].some((b) => b.account === account)) throw new EngineError("Label or Hedera account is already registered", 409);
-      if (await a.ens.getCredit(`${label}.${PARENT}`)) throw new EngineError("ENS name already exists", 409);
+      if (existingEns) throw new EngineError("ENS name already exists", 409);
 
       const internal = label.startsWith("test") || (cfg.internalAccounts ?? []).includes(account);
       const stream: HcsStream = internal ? "internal-ledger" : "external-revenue";
-      const startLimit = (await pricing()).conserve ? CONSERVE_START_LIMIT : START_LIMIT;
-      const ens = await a.ens.createSubname(label, { limit: startLimit, score: START_SCORE, status: "active", hederaAccount: account, endpoint: url });
-      const log = await publish({ type: "register", stream, epoch: epochsOf(await read()).current, borrower: { label, account, team }, reason: url });
+      const startLimit = (await pricing(records, balance)).conserve ? CONSERVE_START_LIMIT : START_LIMIT;
+      const epoch = epochsOf(records).current;
+      const [ens, log] = await Promise.all([
+        a.ens.createSubname(label, { limit: startLimit, score: START_SCORE, status: "active", hederaAccount: account, endpoint: url }),
+        publish({ type: "register", stream, epoch, borrower: { label, account, team }, reason: url }),
+      ]);
       return { name: `${label}.${PARENT}`, limit: startLimit, score: START_SCORE, status: "active" as const, stream, ensTxHashes: ens.txHashes, hcs: log };
     });
   }

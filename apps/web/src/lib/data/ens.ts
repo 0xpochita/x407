@@ -113,6 +113,7 @@ export function getSepoliaClient(): PublicClient<Transport, Chain> {
     cachedSepoliaClient = createPublicClient({
       chain: sepolia,
       transport: http(url, { batch: true }),
+      pollingInterval: 1_000,
     });
   }
   return cachedSepoliaClient;
@@ -133,7 +134,7 @@ function getWallet(pkEnv: "X407_OWNER_PK" | "X407_AGENT_PK"): WalletClient<Trans
   return createWalletClient({
     account,
     chain: sepolia,
-    transport: http(requireEnv("SEPOLIA_RPC_URL")),
+    transport: http(requireEnv("SEPOLIA_RPC_URL"), { batch: true }),
   });
 }
 
@@ -758,7 +759,7 @@ async function execMulticall(
     args: [calls],
   });
   const hash = await wallet.writeContract(request);
-  const rcpt = await client.waitForTransactionReceipt({ hash });
+  const rcpt = await client.waitForTransactionReceipt({ hash, pollingInterval: 1_000 });
   if (rcpt.status !== "success") {
     throw new Error(`ENS multicall reverted: ${hash}`);
   }
@@ -794,15 +795,22 @@ export function createEnsAdapter(deps?: EnsAdapterDeps): EnsAdapter {
     async createSubname(label: string, init: Omit<CreditRecord, "name">): Promise<{ txHashes: string[] }> {
       const { name } = assertSingleLabel(label, parent);
       const pub = client();
-      const resolver = await requireCreditResolver(pub, name, parent);
-
-      const existing = await readTexts(pub, name, [KEYS.status]);
+      const [existing, parentResolver] = await Promise.all([
+        readTexts(pub, name, [KEYS.status]),
+        pub.getEnsResolver({ name: parent }),
+      ]);
+      if (!parentResolver || isAddressEqual(parentResolver, zeroAddress)) {
+        throw new Error(`Parent ${parent} has no resolver`);
+      }
+      if (!existing.resolver || isAddressEqual(existing.resolver, zeroAddress) || !isAddressEqual(existing.resolver, parentResolver)) {
+        throw new Error(`${name} is not served by the credit resolver`);
+      }
       if (existing.values[KEYS.status]) {
         throw new Error(`Borrower ${name} already exists (credit.status=${existing.values[KEYS.status]})`);
       }
 
       const dns = dnsEncodeName(name);
-      const agentCalls: Hex[] = [
+      const calls: Hex[] = [
         encodeFunctionData({
           abi: PERMISSIONED_RESOLVER_ABI,
           functionName: "setText",
@@ -818,9 +826,6 @@ export function createEnsAdapter(deps?: EnsAdapterDeps): EnsAdapter {
           functionName: "setText",
           args: [dns, KEYS.status, init.status],
         }),
-      ];
-
-      const ownerCalls: Hex[] = [
         encodeFunctionData({
           abi: PERMISSIONED_RESOLVER_ABI,
           functionName: "setText",
@@ -828,7 +833,7 @@ export function createEnsAdapter(deps?: EnsAdapterDeps): EnsAdapter {
         }),
       ];
       if (init.endpoint !== undefined) {
-        ownerCalls.push(
+        calls.push(
           encodeFunctionData({
             abi: PERMISSIONED_RESOLVER_ABI,
             functionName: "setText",
@@ -837,7 +842,7 @@ export function createEnsAdapter(deps?: EnsAdapterDeps): EnsAdapter {
         );
       }
       if (init.context !== undefined) {
-        ownerCalls.push(
+        calls.push(
           encodeFunctionData({
             abi: PERMISSIONED_RESOLVER_ABI,
             functionName: "setText",
@@ -846,7 +851,7 @@ export function createEnsAdapter(deps?: EnsAdapterDeps): EnsAdapter {
         );
       }
       if (init.offer !== undefined) {
-        ownerCalls.push(
+        calls.push(
           encodeFunctionData({
             abi: PERMISSIONED_RESOLVER_ABI,
             functionName: "setText",
@@ -855,7 +860,7 @@ export function createEnsAdapter(deps?: EnsAdapterDeps): EnsAdapter {
         );
       }
       if (init.want !== undefined) {
-        ownerCalls.push(
+        calls.push(
           encodeFunctionData({
             abi: PERMISSIONED_RESOLVER_ABI,
             functionName: "setText",
@@ -864,10 +869,8 @@ export function createEnsAdapter(deps?: EnsAdapterDeps): EnsAdapter {
         );
       }
 
-      const txHashes: string[] = [];
-      txHashes.push(await execMulticall(pub, agent(), resolver, agentCalls));
-      txHashes.push(await execMulticall(pub, owner(), resolver, ownerCalls));
-      return { txHashes };
+      const txHash = await execMulticall(pub, owner(), parentResolver, calls);
+      return { txHashes: [txHash] };
     },
 
     async setCredit(
@@ -958,7 +961,7 @@ export function createEnsAdapter(deps?: EnsAdapterDeps): EnsAdapter {
         args: [dns, BigInt(0)],
       });
       const hash = await wallet.writeContract(request);
-      const rcpt = await pub.waitForTransactionReceipt({ hash });
+      const rcpt = await pub.waitForTransactionReceipt({ hash, pollingInterval: 1_000 });
       if (rcpt.status !== "success") {
         throw new Error(`ENS prune linkToRecord reverted: ${hash}`);
       }
