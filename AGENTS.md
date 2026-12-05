@@ -67,3 +67,4 @@ Key facts from the skills that affect x407:
 
 - Conventional Commits: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`.
 - Never mention Claude, AI, or any agent in commit messages, PR titles/bodies, or trailers. No `Co-Authored-By` agent lines, no "Generated with" footers.
+- Author and committer must be a human team member. Never commit as "Claude" or any AI, agent, or bot identity; check `git config user.name` and `git config user.email` before the first commit in a new clone or worktree.
