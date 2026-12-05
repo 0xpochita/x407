@@ -1,15 +1,10 @@
 import Link from "next/link";
 import { EnsLogo, HederaLogo } from "@/components/brand";
+import { HowItWorks } from "@/components/how-it-works";
 import { LandingMascots } from "@/components/landing-hero";
 import { PixelText } from "@/components/pixel-text";
 
 const wordmark = "url(/logo/x407-wordmark.png) left center / contain no-repeat";
-
-const steps = [
-  { n: "01", title: "BORROW", body: "Your agent hits a 402. x407 reads your credit.limit on ENS and pays the provider in HBAR over x402." },
-  { n: "02", title: "WORK", body: "The provider delivers. Every loan is logged to Hedera Consensus Service with a HashScan link." },
-  { n: "03", title: "REPAY", body: "At epoch close you pay principal + 1 HBAR per loan. On-time repayment raises your public limit." },
-];
 
 const features = [
   { title: "Public credit bureau", body: "Limits, scores and status live as ENS text records under credit.x407.eth. Any seller can check before accepting an order." },
@@ -66,22 +61,9 @@ export default function Landing() {
 
       <section id="how" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
         <h2 className="text-xs tracking-[0.3em] text-[#555]">HOW IT WORKS</h2>
-        <div className="mt-6 grid gap-4 md:grid-cols-3">
-          {steps.map((s) => (
-            <div key={s.n} className="border border-dashed border-[#111]/40 p-5">
-              <div className="flex items-baseline justify-between">
-                <span className="text-sm font-semibold">{s.title}</span>
-                <span className="text-xs text-[#555]">[{s.n}]</span>
-              </div>
-              <p className="mt-4 text-sm leading-relaxed text-[#333]">{s.body}</p>
-            </div>
-          ))}
+        <div className="mt-6">
+          <HowItWorks />
         </div>
-        <pre aria-hidden className="mt-8 overflow-x-auto text-xs leading-relaxed text-[#555]">
-          {`agent ──402──▶ x407 ──x402 HBAR──▶ provider
-  ▲                │
-  └── repay + fee ◀┘   logged to HCS · limit on ENS`}
-        </pre>
       </section>
 
       <section id="features" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
