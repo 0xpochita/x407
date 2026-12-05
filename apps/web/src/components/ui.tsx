@@ -17,7 +17,7 @@ export function Avatar({ agent, size = 32 }: { agent: Agent; size?: number }) {
       alt=""
       width={size}
       height={size}
-      className={`shrink-0 bg-[#2a2b30] ${size >= 28 ? "rounded-lg" : "rounded-md"} ${agent.status === "defaulted" ? "opacity-80" : ""}`}
+      className={`shrink-0 object-contain drop-shadow-sm ${agent.status === "defaulted" ? "opacity-80" : ""}`}
     />
   );
 }
