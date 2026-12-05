@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "exports": { "./verifier": { "types": "./dist/circle-verifier.d.ts", "import": "./dist/circle-verifier.js" } },
-  "scripts": { "build": "tsc -p tsconfig.json", "lint": "tsc -p tsconfig.json --noEmit", "test": "bun test test", "seller": "node dist/serve.js", "ring": "node dist/run.js", "demo": "node dist/demo.js" },
+  "scripts": { "build": "pnpm --filter @x407/sdk build && tsc -p tsconfig.json", "lint": "pnpm --filter @x407/sdk build && tsc -p tsconfig.json --noEmit", "test": "bun test test", "seller": "node dist/serve.js", "ring": "node dist/run.js", "demo": "node dist/demo.js" },
   "dependencies": { "@x407/sdk": "workspace:*", "viem": "^2.58.10" },
   "devDependencies": { "@types/node": "^20.0.0", "typescript": "^5.0.0" }
 }
