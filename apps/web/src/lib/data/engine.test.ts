@@ -30,6 +30,25 @@ ensDown = false;
 assert.equal((await g.register(retry)).status, "active");
 assert.equal((await g.read()).filter((r) => r.type === "register").length, 1);
 
+// ENS written but HCS publish failed: the retry only publishes
+const h = createStubs([]);
+let hcsDown = true;
+let created = 0;
+const k = createEngine({
+  ...h,
+  ens: { ...h.ens, createSubname: async (...args: Parameters<typeof h.ens.createSubname>) => (created++, h.ens.createSubname(...args)) },
+  hcs: { ...h.hcs, publish: async (...args: Parameters<typeof h.hcs.publish>) => (hcsDown ? Promise.reject(new Error("hcs down")) : h.hcs.publish(...args)) },
+});
+const half = { label: "half", account: "0.0.600", url: "https://half.example" };
+await assert.rejects(k.register(half), /hcs down/);
+hcsDown = false;
+await assert.rejects(k.register({ ...half, account: "0.0.601" }), status(409));
+await assert.rejects(k.register({ ...half, url: "https://other.example" }), status(409));
+const resumed = await k.register(half);
+assert.deepEqual([resumed.status, resumed.ensTxHashes, created], ["active", [], 1]);
+assert.equal((await k.read()).filter((r) => r.type === "register").length, 1);
+await assert.rejects(k.register(half), status(409));
+
 // loan, replay, limit, anti-wash
 assert.equal((await buy("alpha", "0.0.200", 2, "i1")).ok, true);
 await assert.rejects(buy("alpha", "0.0.200", 2, "i1"), status(409));
