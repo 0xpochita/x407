@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@sandscale/sdk':
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  '@sandscale/sdk@1.0.0':
+    resolution: {integrity: sha512-Z3rO1r/YyzV5VZxyqzbRBmhGdBMRrgUsF5og4NVuQReBkg5JShd6f63DS5hNZw/3sNVPtbAWThN6U83ZCDd50w==}
+    engines: {node: '>=22'}
+
+snapshots:
+
+  '@sandscale/sdk@1.0.0': {}
