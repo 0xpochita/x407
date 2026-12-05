@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { HcsMessage } from "./contracts";
 import { decodeHcs, encodeHcs, HCS_MAX_BYTES } from "./hcs";
 import { toMirrorTxId, isoToMirrorTs } from "./hedera";
-import { createX402Adapter, memoryInvoiceStore } from "./x402";
+import { buyInput, createX402Adapter, memoryInvoiceStore } from "./x402";
 
 process.env.HEDERA_ACCOUNT_ID = "0.0.11747695";
 
@@ -36,5 +36,13 @@ const store = memoryInvoiceStore();
 await store.set("paid-1", { txId: "0.0.7162784@1796484608.225783610" });
 const replay = createX402Adapter({ store, fetchImpl: (async () => { throw new Error("must not pay twice"); }) as never });
 assert.equal((await replay.pay(base, "paid-1")).txId, "0.0.7162784@1796484608.225783610");
+
+// B7: buyInput guards (fake fetch, no network)
+const fake = (status: number, headers: Record<string, string> = {}) => (async () => new Response("{}", { status, headers })) as never;
+await assert.rejects(buyInput("https://x.test/a", "b1", { fetchImpl: fake(200) }), /expected 402/);
+await assert.rejects(buyInput("https://x.test/a", "b2", { fetchImpl: fake(402) }), /PAYMENT-REQUIRED/);
+const reqHeader = (amount: string, payTo: string) => Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: "https://x.test/a" }, accepts: [{ scheme: "exact", network: "hedera:testnet", amount, asset: "0.0.0", payTo, maxTimeoutSeconds: 120, extra: { feePayer: "0.0.7162784" } }] })).toString("base64");
+await assert.rejects(buyInput("https://x.test/a", "b3", { fetchImpl: fake(402, { "payment-required": reqHeader("999999999", "0.0.11716440") }) }), /exceeds cap/);
+await assert.rejects(buyInput("https://x.test/a", "b4", { fetchImpl: fake(402, { "payment-required": reqHeader("1000000", "0.0.11747695") }) }), /x407 account/);
 
 console.log("hedera/hcs/x402 offline tests passed");
