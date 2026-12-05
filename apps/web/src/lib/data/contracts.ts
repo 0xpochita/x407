@@ -23,6 +23,7 @@ export type HcsType =
   | "barter-executed"
   | "barter-expired"
   | "appraisal"
+  | "access" // class C broker call
   | "epoch"; // circle audit entry: reason = contract event name, txId = EVM tx hash
 
 export type HcsStream = "external-revenue" | "internal-ledger";
@@ -55,6 +56,7 @@ export type HcsMessage = {
   scheduleId?: string; // "barter-*"
   proposal?: { limit: number; score: number; reason: string }; // "decision"
   appraisal?: { price: number; low: number; high: number; confidence: number; verdict: string; assetClass: string }; // "appraisal" (mUSD)
+  access?: { grantId: number; class: "C"; path: string; upstreamStatus: number; amount: string; settleTx?: string; secretSource: "vault" | "server-env" }; // "access" (class C broker call)
   sandbox?: { inputHash: string; outputHash: string; sandboxId: string; runId: string }; // isolated run, hashed I/O
   ts: string; // ISO 8601
 };
