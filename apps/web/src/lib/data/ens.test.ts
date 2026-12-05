@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { encodeFunctionResult, zeroAddress, type Address, type Chain, type Hex, type PublicClient, type Transport } from "viem";
+import { sepolia } from "viem/chains";
+import {
+  InvalidEnsNameError,
+  KEYS,
+  UNIVERSAL_RESOLVER_ABI,
+  checkCredit,
+  createEnsAdapter,
+  decodeErc7930List,
+  dnsDecodeName,
+  dnsEncodeName,
+  erc7930,
+  normalizeEnsName,
+  parseCreditRecord,
+  parseListing,
+  serializeListing,
+} from "./ens";
+
+const PARENT = "credit.x407.eth";
+const CREDIT_RESOLVER = "0x1111111111111111111111111111111111111111" as Address;
+const FOREIGN_RESOLVER = "0x2222222222222222222222222222222222222222" as Address;
+
+function encodeTextMulticallResponse(values: Array<string | null>): Hex {
+  const encodedRows = values.map((v) =>
+    v === null
+      ? ("0x" as Hex)
+      : encodeFunctionResult({
+          abi: UNIVERSAL_RESOLVER_ABI,
+          functionName: "text",
+          result: v,
+        }),
+  );
+  return encodeFunctionResult({
+    abi: UNIVERSAL_RESOLVER_ABI,
+    functionName: "multicall",
+    result: encodedRows,
+  });
+}
+
+function makeMockClient(opts: {
+  parentResolver?: Address;
+  nameResolver?: Address;
+  records?: Record<string, string | null>;
+  throwOnResolve?: Error;
+}): PublicClient<Transport, Chain> {
+  const parentResolver = opts.parentResolver ?? CREDIT_RESOLVER;
+  const nameResolver = opts.nameResolver ?? CREDIT_RESOLVER;
+  const records = opts.records ?? {};
+
+  return {
+    chain: sepolia,
+    getEnsResolver: async ({ name }: { name: string }) => {
+      if (name === PARENT) return parentResolver;
+      return nameResolver;
+    },
+    readContract: async ({ args }: { args: [Hex, Hex] }) => {
+      if (opts.throwOnResolve) throw opts.throwOnResolve;
+      // Extract keys in order from ALL_RECORD_KEYS or checkCredit keys by decoding multicall calldata?
+      // Simpler: decode args[1] (multicall(bytes[])) -> each text(bytes32,string)
+      const { decodeFunctionData } = await import("viem");
+      const outer = decodeFunctionData({ abi: UNIVERSAL_RESOLVER_ABI, data: args[1] });
+      const innerCalls = outer.args[0] as Hex[];
+      const orderedValues = innerCalls.map((callHex) => {
+        const inner = decodeFunctionData({ abi: UNIVERSAL_RESOLVER_ABI, data: callHex });
+        const key = inner.args[1] as string;
+        return records[key] ?? null;
+      });
+      return [encodeTextMulticallResponse(orderedValues), nameResolver] as const;
+    },
+  } as unknown as PublicClient<Transport, Chain>;
+}
+
+// 1. Normalization
+assert.equal(normalizeEnsName("  Nimbus.Credit.X407.ETH "), "nimbus.credit.x407.eth");
+assert.throws(() => normalizeEnsName(""), InvalidEnsNameError);
+assert.throws(() => normalizeEnsName("bad name with spaces.eth"), InvalidEnsNameError);
+
+// 2. ERC-7930 encoding & decoding
+assert.equal(
+  erc7930(1, "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432"),
+  "0x000100000101148004a169fb4a3325136eb29fa0ceb6d2e539a432",
+);
+assert.equal(
+  erc7930(8453, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"),
+  "0x0001000002210514833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+);
+assert.equal(erc7930(1), "0x00010000010100");
+assert.equal(
+  erc7930(296, "0x8004A818BFB912233c491871b3d84c89A494BD9e"),
+  "0x00010000020128148004a818bfb912233c491871b3d84c89a494bd9e",
+);
+assert.equal(erc7930(296), "0x0001000002012800");
+assert.deepEqual(decodeErc7930List("0x0001000002012800"), [
+  { chainType: 0, chainId: BigInt(296), address: null },
+]);
+assert.deepEqual(decodeErc7930List("0x00010000dead"), []); // malformed returns empty
+
+// 3. DNS wire encoding roundtrip
+assert.equal(dnsDecodeName(dnsEncodeName("alice.credit.x407.eth")), "alice.credit.x407.eth");
+
+// 4. Listing parsing & serialization
+const offer = parseListing(
+  serializeListing({
+    kind: "service",
+    title: "LLM inference",
+    priceHbar: 0.8,
+    endpoint: "https://lumen.example/infer",
+  }),
+);
+assert.deepEqual(offer, {
+  kind: "service",
+  title: "LLM inference",
+  priceHbar: 0.8,
+  endpoint: "https://lumen.example/infer",
+});
+assert.equal(parseListing("not json"), undefined);
+assert.equal(parseListing('{"kind":"invalid"}'), undefined);
+assert.deepEqual(
+  parseListing('{"kind":"service","title":"X","endpoint":"javascript:alert(1)"}'),
+  { kind: "service", title: "X" },
+);
+
+// 5. parseCreditRecord
+assert.equal(parseCreditRecord("a.credit.x407.eth", { [KEYS.status]: "active", [KEYS.limit]: null }), null);
+assert.equal(parseCreditRecord("a.credit.x407.eth", { [KEYS.status]: "bogus", [KEYS.limit]: "5" }), null);
+assert.deepEqual(
+  parseCreditRecord("a.credit.x407.eth", {
+    [KEYS.status]: "defaulted",
+    [KEYS.limit]: "10",
+    [KEYS.score]: "25",
+    [KEYS.hederaAccount]: "0.0.1234",
+  }),
+  {
+    name: "a.credit.x407.eth",
+    limit: 0,
+    score: 25,
+    status: "defaulted",
+    hederaAccount: "0.0.1234",
+  },
+);
+
+// 6. getCredit & checkCredit with mocked PublicClient
+const activeClient = makeMockClient({
+  records: {
+    [KEYS.limit]: "6.25",
+    [KEYS.score]: "68",
+    [KEYS.status]: "active",
+    [KEYS.hederaAccount]: "0.0.5188012",
+    [KEYS.endpointWeb]: "https://nimbus.example/agent",
+    [KEYS.context]: "Research agent",
+    [KEYS.offer]: '{"kind":"hts-nft","title":"Market pass","token":"0.0.7102","amount":1,"priceHbar":2}',
+  },
+});
+
+const adapter = createEnsAdapter({ client: activeClient, parent: PARENT });
+const nimbus = await adapter.getCredit("nimbus");
+assert.deepEqual(nimbus, {
+  name: "nimbus.credit.x407.eth",
+  limit: 6.25,
+  score: 68,
+  status: "active",
+  hederaAccount: "0.0.5188012",
+  endpoint: "https://nimbus.example/agent",
+  context: "Research agent",
+  offer: { kind: "hts-nft", title: "Market pass", token: "0.0.7102", amount: 1, priceHbar: 2 },
+});
+
+const checkOk = await checkCredit("nimbus", { client: activeClient, parent: PARENT });
+assert.deepEqual(checkOk, {
+  name: "nimbus.credit.x407.eth",
+  status: "active",
+  limit: 6.25,
+  score: 68,
+  hederaAccount: "0.0.5188012",
+  eligible: true,
+});
+
+// Foreign resolver must fail closed
+const foreignClient = makeMockClient({
+  nameResolver: FOREIGN_RESOLVER,
+  records: { [KEYS.limit]: "20", [KEYS.status]: "active" },
+});
+assert.equal(await createEnsAdapter({ client: foreignClient, parent: PARENT }).getCredit("nimbus"), null);
+assert.equal((await checkCredit("nimbus", { client: foreignClient, parent: PARENT })).reason, "foreign_resolver");
+
+// Missing parent resolver must fail closed
+const noParentClient = makeMockClient({ parentResolver: zeroAddress });
+assert.equal((await checkCredit("nimbus", { client: noParentClient, parent: PARENT })).reason, "no_resolver");
+
+// Non-x407 name rejected
+assert.equal((await checkCredit("evil.eth", { client: activeClient, parent: PARENT })).reason, "not_x407_name");
+
+console.log("ens ok");
