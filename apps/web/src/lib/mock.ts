@@ -89,6 +89,7 @@ export const agents: Agent[] = [
     endpoint: "https://nimbus.example/agent",
     context: "Research agent that sells market briefs.",
     hue: ["#7dd3fc", "#2563eb"],
+    offer: { kind: "hts-nft", title: "Market brief pass", token: "0.0.7102", amount: 1, priceHbar: 2 },
     want: { kind: "service", title: "LLM inference, 1k tokens", priceHbar: 1 },
   },
   {
@@ -172,6 +173,9 @@ export const decisions: Decision[] = [
 ];
 
 export const x407Balance = 54.2;
+export const NOW = "2026-12-05T06:00:00Z";
+export const avgScoreHistory = [41, 44, 43, 46, 48, 49];
+export const BARTER_FEE = 0.5;
 export const hcsFees = 0.05;
 export const epoch = { id: 3, openedAt: "2026-12-05T01:00:00Z", dueAt: "2026-12-06T01:00:00Z" };
 
@@ -179,3 +183,16 @@ export const findAgent = (label: string) =>
   agents.find((a) => a.label === label || a.name === label);
 
 export const hashscan = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;
+
+export const publicAgent = (a: Agent) => ({
+  name: a.name,
+  team: a.team,
+  hederaAccount: a.hederaAccount,
+  credit: a.isSelf
+    ? null
+    : { limit: a.limit, used: a.used, available: Math.max(0, +(a.limit - a.used).toFixed(2)), score: a.score, status: a.status, unit: "HBAR" },
+  endpoints: a.isSelf ? { web: a.endpoint, mcp: `${a.endpoint}/mcp` } : { web: a.endpoint },
+  offer: a.offer ?? null,
+  want: a.want ?? null,
+  source: "mock",
+});

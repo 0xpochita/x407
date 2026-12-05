@@ -5,7 +5,7 @@ import { ledger, type Stream } from "@/lib/mock";
 import { hbar, TxLink } from "./ui";
 
 const filters: { id: Stream | "all"; label: string }[] = [
-  { id: "all", label: "Semua" },
+  { id: "all", label: "All" },
   { id: "external-revenue", label: "external-revenue" },
   { id: "internal-ledger", label: "internal-ledger" },
 ];
@@ -25,28 +25,28 @@ export function LedgerTable() {
   };
 
   return (
-    <section className="overflow-hidden rounded-3xl border border-line">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+    <section className="overflow-hidden rounded-xl border border-line bg-panel">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div className="flex gap-1.5">
           {filters.map((x) => (
-            <button key={x.id} onClick={() => setF(x.id)} className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${f === x.id ? "bg-fg text-bg" : "bg-surface hover:brightness-95"}`}>
+            <button key={x.id} onClick={() => setF(x.id)} className={`rounded-md px-2.5 py-1 font-mono text-xs transition ${f === x.id ? "bg-fg text-bg" : "bg-surface text-muted hover:text-fg"}`}>
               {x.label}
             </button>
           ))}
         </div>
-        <button onClick={csv} className="rounded-full border border-line px-3.5 py-1.5 text-sm font-medium hover:bg-surface">
-          Ekspor CSV
+        <button onClick={csv} className="rounded-md border border-line px-2.5 py-1 text-xs font-medium hover:bg-surface">
+          Export CSV
         </button>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] text-sm">
           <thead className="bg-surface-2 text-left text-xs text-muted">
             <tr>
-              <th className="px-4 py-2 font-medium">Tipe</th>
+              <th className="px-4 py-2 font-medium">Type</th>
               <th className="px-4 py-2 font-medium">Stream</th>
               <th className="px-4 py-2 font-medium">Epoch</th>
-              <th className="px-4 py-2 font-medium">Peminjam → penyedia</th>
-              <th className="px-4 py-2 text-right font-medium">Nominal</th>
+              <th className="px-4 py-2 font-medium">Borrower → provider</th>
+              <th className="px-4 py-2 text-right font-medium">Amount</th>
               <th className="px-4 py-2 text-right font-medium">Fee</th>
               <th className="px-4 py-2 font-medium">HashScan</th>
             </tr>
