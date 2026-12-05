@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { barter } from "@/lib/credit";
 import { agents, BARTER_FEE, type Agent, type Listing } from "@/lib/mock";
 import { Icon } from "./icons";
-import { Avatar, hbar, TxLink } from "./ui";
+import { Avatar, hbar, StatusPill, TxLink } from "./ui";
 
 type Item = { id: string; side: "offer" | "want"; agent: Agent; listing: Listing };
 
@@ -25,6 +25,15 @@ const kindLabel = { service: "API", "hts-ft": "HTS", "hts-nft": "NFT" } as const
 const price = (l: Listing) =>
   l.priceHbar === undefined ? (l.amount ? `× ${l.amount}` : "—") : l.kind === "service" ? `${hbar(l.priceHbar)} / call` : `${hbar(l.priceHbar)} each${l.amount ? ` · × ${l.amount}` : ""}`;
 
+const preview = (it: Item) => ({ background: `radial-gradient(120% 120% at 50% 30%, color-mix(in srgb, ${it.agent.hue[1]} ${it.listing.kind === "hts-nft" ? 70 : 28}%, transparent), transparent 75%)` });
+
+const counterparts = (it: Item) =>
+  items.filter((o) => {
+    if (o.side === it.side || o.agent.label === it.agent.label || o.listing.kind !== it.listing.kind) return false;
+    const [offer, want] = it.side === "offer" ? [it.listing, o.listing] : [o.listing, it.listing];
+    return offer.kind === "service" ? offer.title === want.title : offer.token === want.token && (offer.amount ?? 0) >= (want.amount ?? 0);
+  });
+
 const barterable = (it: Item) => it.side === "offer" && it.listing.kind !== "service" && it.agent.status === "active" && !it.agent.isTest;
 
 type Stage = "draft" | "scheduled" | "signedA" | "executed";
@@ -37,6 +46,7 @@ export function MarketGrid() {
   const [starred, setStarred] = useState<string[]>([]);
   const [stage, setStage] = useState<Stage>("draft");
   const search = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState<Item | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -94,7 +104,7 @@ export function MarketGrid() {
       {view === "grid" ? (
         <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {shown.map((it) => (
-            <Card key={it.id} it={it} picked={picked.includes(it.id)} starred={starred.includes(it.id)} onPick={() => toggle(it.id)} onStar={() => setStarred((s) => (s.includes(it.id) ? s.filter((x) => x !== it.id) : [...s, it.id]))} />
+            <Card key={it.id} it={it} picked={picked.includes(it.id)} starred={starred.includes(it.id)} onPick={() => toggle(it.id)} onStar={() => setStarred((s) => (s.includes(it.id) ? s.filter((x) => x !== it.id) : [...s, it.id]))} onOpen={() => setOpen(it)} />
           ))}
         </div>
       ) : (
@@ -115,7 +125,11 @@ export function MarketGrid() {
                   <td className="px-4 py-3">
                     <input type="checkbox" checked={picked.includes(it.id)} disabled={!barterable(it)} onChange={() => toggle(it.id)} className="size-4 accent-[var(--accent)] disabled:opacity-30" aria-label={`Select ${it.listing.title}`} />
                   </td>
-                  <td className="px-4 py-3 font-medium">{it.listing.title}</td>
+                  <td className="px-4 py-3 font-medium">
+                    <button onClick={() => setOpen(it)} className="hover:underline">
+                      {it.listing.title}
+                    </button>
+                  </td>
                   <td className="px-4 py-3 text-muted">
                     {it.side} · {it.listing.kind}
                   </td>
@@ -132,6 +146,14 @@ export function MarketGrid() {
         </div>
       )}
       {shown.length === 0 && <p className="py-16 text-center text-sm text-muted">No listings match.</p>}
+
+      <ListingDialog
+        it={open}
+        onClose={() => setOpen(null)}
+        onOpen={setOpen}
+        picked={open ? picked.includes(open.id) : false}
+        onPick={() => open && toggle(open.id)}
+      />
 
       <div className="mt-6 flex items-center justify-between">
         <span className="text-xs text-muted">
@@ -229,7 +251,7 @@ function Signing({ stage, setStage, a, b }: { stage: Stage; setStage: (s: Stage)
   );
 }
 
-function Card({ it, picked, starred, onPick, onStar }: { it: Item; picked: boolean; starred: boolean; onPick: () => void; onStar: () => void }) {
+function Card({ it, picked, starred, onPick, onStar, onOpen }: { it: Item; picked: boolean; starred: boolean; onPick: () => void; onStar: () => void; onOpen: () => void }) {
   const can = barterable(it);
   const l = it.listing;
   return (
@@ -244,15 +266,19 @@ function Card({ it, picked, starred, onPick, onStar }: { it: Item; picked: boole
         </Link>
       </div>
 
+      <button onClick={onOpen} className="group mt-3 block w-full text-left" aria-label={`Open details for ${l.title}`}>
       <div
-        className={`relative mt-3 grid aspect-[4/3] place-items-center overflow-hidden rounded-xl ${it.side === "want" ? "border-2 border-dashed border-line" : ""}`}
-        style={it.side === "want" ? undefined : { background: `radial-gradient(120% 120% at 50% 30%, color-mix(in srgb, ${it.agent.hue[1]} ${l.kind === "hts-nft" ? 70 : 28}%, transparent), transparent 75%)` }}
+        className={`relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl transition group-hover:brightness-110 ${it.side === "want" ? "border-2 border-dashed border-line" : ""}`}
+        style={it.side === "want" ? undefined : preview(it)}
       >
         <span className="absolute top-2 left-2 rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">
           {it.side === "want" ? "WANT" : kindLabel[l.kind]}
           {l.token && ` · ${l.token}`}
         </span>
-        <Avatar agent={it.agent} size={84} />
+        <span className="transition-transform duration-300 group-hover:scale-110">
+          <Avatar agent={it.agent} size={84} />
+        </span>
+        <span className="absolute right-2 bottom-2 rounded-full bg-black/40 px-2 py-0.5 text-[10px] text-white opacity-0 backdrop-blur transition group-hover:opacity-100">View details</span>
       </div>
 
       <div className="mt-3 text-center">
@@ -260,6 +286,136 @@ function Card({ it, picked, starred, onPick, onStar }: { it: Item; picked: boole
         <div className="mt-0.5 text-xs text-muted tabular-nums">{price(l)}</div>
         <div className="mt-1.5 truncate text-[11px] text-muted">{it.agent.name}</div>
       </div>
+      </button>
     </article>
+  );
+}
+
+function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | null; onClose: () => void; onOpen: (it: Item) => void; picked: boolean; onPick: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (it && !d.open) d.showModal();
+    if (!it && d.open) d.close();
+  }, [it]);
+
+  const l = it?.listing;
+  const a = it?.agent;
+  const record = it ? `x407.${it.side} = ${JSON.stringify(it.listing)}` : "";
+  const others = it ? counterparts(it) : [];
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(record);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="listing-dialog m-auto max-h-[90dvh] w-[min(720px,calc(100vw-2rem))] overflow-hidden rounded-3xl border border-line bg-panel p-0 text-fg shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+    >
+      {it && l && a && (
+        <div className="grid max-h-[90dvh] overflow-y-auto md:grid-cols-[260px_minmax(0,1fr)]">
+          <div className={`relative grid min-h-64 place-items-center ${it.side === "want" ? "border-b border-dashed border-line md:border-r md:border-b-0" : ""}`} style={it.side === "want" ? undefined : preview(it)}>
+            <span className="absolute top-4 left-4 rounded-md bg-black/40 px-2 py-1 text-[11px] font-medium text-white backdrop-blur">
+              {it.side === "want" ? "WANT" : kindLabel[l.kind]}
+              {l.token && ` · ${l.token}`}
+            </span>
+            <Avatar agent={a} size={140} />
+          </div>
+
+          <div className="flex min-w-0 flex-col p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs text-muted">{it.side === "offer" ? "Offered by" : "Wanted by"} {a.name}</div>
+                <h2 className="mt-1 text-xl font-semibold">{l.title}</h2>
+              </div>
+              <button onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-full bg-surface hover:brightness-110" aria-label="Close">
+                <Icon name="x" className="size-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              {[
+                ["Price", l.priceHbar !== undefined ? hbar(l.priceHbar) : "—"],
+                ["Quantity", l.amount !== undefined ? `× ${l.amount}` : l.kind === "service" ? "per call" : "—"],
+                ["Settles via", l.kind === "service" ? "x402" : "Scheduled tx"],
+              ].map(([k, v]) => (
+                <div key={k} className="rounded-xl bg-surface-2 p-3">
+                  <div className="text-[11px] text-muted">{k}</div>
+                  <div className="mt-0.5 text-sm font-semibold tabular-nums">{v}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 flex items-center gap-3 rounded-xl border border-line p-3">
+              <Avatar agent={a} size={36} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{a.name}</div>
+                <div className="text-xs text-muted">
+                  limit {hbar(a.limit)} · score {a.score} · {a.hederaAccount}
+                </div>
+              </div>
+              <StatusPill status={a.status} test={a.isTest} />
+            </div>
+
+            {l.endpoint && (
+              <div className="mt-3 truncate text-xs text-muted">
+                Endpoint <span className="text-fg">{l.endpoint}</span>
+              </div>
+            )}
+
+            <div className="mt-4">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium tracking-wide text-muted uppercase">
+                ENS record
+                <button onClick={copy} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 normal-case hover:bg-surface">
+                  <Icon name={copied ? "check" : "copy"} className="size-3" /> {copied ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded-xl bg-fg p-3 font-code text-[11px] leading-relaxed text-bg">{record}</pre>
+            </div>
+
+            {others.length > 0 && (
+              <div className="mt-4">
+                <div className="mb-1.5 text-[11px] font-medium tracking-wide text-muted uppercase">{it.side === "offer" ? "Agents who want this" : "Agents offering this"}</div>
+                <div className="flex flex-wrap gap-2">
+                  {others.map((o) => (
+                    <button key={o.id} onClick={() => onOpen(o)} className="inline-flex items-center gap-2 rounded-full border border-line py-1 pr-3 pl-1 text-xs hover:bg-surface">
+                      <Avatar agent={o.agent} size={22} /> {o.agent.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-wrap gap-2 border-t border-line pt-4">
+              {it.side === "offer" && l.kind === "service" && (
+                <Link href={`/agent/${a.label}`} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-fg px-4 text-sm font-medium text-bg hover:brightness-110">
+                  <Icon name="bolt" className="size-4" /> Buy via x402
+                </Link>
+              )}
+              {barterable(it) && (
+                <button onClick={onPick} className={`inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium ${picked ? "bg-accent text-white" : "bg-fg text-bg hover:brightness-110"}`}>
+                  <Icon name={picked ? "check" : "swap"} className="size-4" /> {picked ? "Selected for barter" : "Select for barter"}
+                </button>
+              )}
+              <Link href={`/agent/${a.label}`} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-medium hover:bg-surface">
+                Open agent <Icon name="arrow" className="size-4" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+    </dialog>
   );
 }
