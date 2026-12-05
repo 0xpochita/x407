@@ -36,6 +36,7 @@ export const circleAbi = parseAbi([
   "function exposure(address member) view returns (uint256)",
   "function headroom(address member) view returns (uint256)",
   "function edge(uint64 epoch, address debtor, address creditor) view returns (Edge)",
+  "function isMember(address member) view returns (bool)",
   "function memberCount() view returns (uint256)",
   "function memberAt(uint256 index) view returns (address)",
 ]);

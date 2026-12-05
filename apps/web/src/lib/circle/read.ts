@@ -48,9 +48,14 @@ async function edgesOf(events: CircleEvent[], epoch: number): Promise<Edge[]> {
   );
 }
 
-async function currentEpoch() {
+export async function currentEpoch() {
   const { client, base } = open();
   return Number(await client.readContract({ ...base, functionName: "currentEpoch" }));
+}
+
+export async function isMember(member: Address) {
+  const { client, base } = open();
+  return client.readContract({ ...base, functionName: "isMember", args: [member] });
 }
 
 async function phaseOf(epoch: number) {
