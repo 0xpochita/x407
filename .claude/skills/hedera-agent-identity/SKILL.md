@@ -22,7 +22,7 @@ ERC-8004 is a **Draft** ERC and HCS-14 is a **Draft** standard. Re-check both be
 ## Signer
 - Use an ECDSA secp256k1 Hedera account with an EVM address set from its public key. Fund it with testnet HBAR for gas.
 - viem needs the raw 32-byte hex key (`0x` + 64 hex). A DER key from the portal converts with `PrivateKey.fromStringDer(der).toStringRaw()` (`@hiero-ledger/sdk`).
-- Keep it in env (`HEDERA_EVM_PRIVATE_KEY`), server only. The minting address owns the agent NFT and is its initial `agentWallet`.
+- Keep it in env (`HEDERA_PRIVATE_KEY`), server only. The minting address owns the agent NFT and is its initial `agentWallet`.
 
 ## IdentityRegistry API (ERC-721 + URIStorage, upgradeable)
 ```solidity
@@ -57,7 +57,7 @@ const abi = parseAbi([
 const transport = http(process.env.HEDERA_RPC_URL ?? "https://testnet.hashio.io/api");
 const pub = createPublicClient({ chain: hederaTestnet, transport });
 const wallet = createWalletClient({
-  account: privateKeyToAccount(process.env.HEDERA_EVM_PRIVATE_KEY as Hex),
+  account: privateKeyToAccount(process.env.HEDERA_PRIVATE_KEY as Hex),
   chain: hederaTestnet,
   transport,
 });

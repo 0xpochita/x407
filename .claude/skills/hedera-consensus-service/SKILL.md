@@ -17,7 +17,7 @@ const res = await new TopicCreateTransaction()
   .setAdminKey(operatorKey.publicKey)       // omit to make the topic immutable (no update or delete)
   .execute(hedera());
 const topicId = (await res.getReceipt(hedera())).topicId!.toString();
-// store as HEDERA_TOPIC_ID; link https://hashscan.io/testnet/topic/<id>
+// store as HCS_TOPIC_ID; link https://hashscan.io/testnet/topic/<id>
 ```
 - With no `submitKey`, anyone can post to the topic. With one set, a submit not signed by that key fails with `INVALID_SIGNATURE`.
 - With no `adminKey`, the topic is immutable.
@@ -39,7 +39,7 @@ export async function logDecision(fields: Record<string, unknown>) {
   if (bytes.length > 1024) throw new Error("decision > 1024 bytes; hash large payloads instead");
 
   const res = await new TopicMessageSubmitTransaction()
-    .setTopicId(TopicId.fromString(process.env.HEDERA_TOPIC_ID!))
+    .setTopicId(TopicId.fromString(process.env.HCS_TOPIC_ID!))
     .setMessage(bytes)
     .execute(hedera()); // the operator is the submit key, so it signs automatically
   const r = await res.getReceipt(hedera());

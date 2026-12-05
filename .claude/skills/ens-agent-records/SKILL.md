@@ -68,7 +68,7 @@ These three asserts were checked against the ENSIP-25 and ENSIP-31 examples.
 ```ts
 import { encodeAbiParameters, namehash } from 'viem'
 const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 30 * 86400)   // keep the window short
-const signature = await account.signTypedData({              // account = privateKeyToAccount(process.env.AGENT_PK as `0x${string}`)
+const signature = await account.signTypedData({              // account = privateKeyToAccount(process.env.X407_AGENT_PK as `0x${string}`)
   domain: { name: 'ENS Name Owned Accounts', version: '1', chainId: 11155111 },
   types: { Consent: [
     { name: 'node', type: 'bytes32' }, { name: 'accountChainId', type: 'uint256' },
