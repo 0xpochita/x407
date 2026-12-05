@@ -1,0 +1,10 @@
+{
+  "name": "@x407/solver",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "x407-solver": "./dist/cli.js" },
+  "scripts": { "build": "tsc -p tsconfig.json", "test": "bun src/solver.test.ts", "lint": "tsc --noEmit -p tsconfig.json", "start": "node dist/cli.js" },
+  "dependencies": { "viem": "^2.58.10" },
+  "devDependencies": { "@types/node": "^20.0.0", "typescript": "^5.0.0" }
+}
