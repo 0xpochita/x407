@@ -22,6 +22,8 @@ export function pairsOf(events: CircleEvent[], epoch: number) {
 
 export const activeEpochs = (events: CircleEvent[]) => [...new Set(events.filter((e) => e.name === "VoucherRegistered").map((e) => Number(e.args.epoch)))].sort((a, b) => b - a);
 
+export const MEMBER_STATUS = ["None", "Pending", "Active", "Suspended"] as const;
+
 export const edgeJson = (e: Edge) => ({ debtor: e.debtor, creditor: e.creditor, cumulative: String(e.cumulative), cleared: String(e.cleared), paid: String(e.paid), remaining: String(remainingOf(e)), nonce: Number(e.nonce) });
 
 /** Totals of an epoch. clearedRatio = share of the signed debt removed by cycles, 4 decimals, null without debt. */
@@ -29,21 +31,25 @@ export function totalsOf(edges: Edge[], events: CircleEvent[], epoch: number) {
   const sum = (f: (e: Edge) => bigint) => edges.reduce((s, e) => s + f(e), ZERO);
   const gross = sum((e) => e.cumulative);
   const cleared = sum((e) => e.cleared);
-  // The contract counts stake slashing as paid; the events tell the two apart.
-  const fromStake = (field: "amount" | "shortfall") => events.filter((e) => e.name === "Slashed" && Number(e.args.epoch) === epoch).reduce((s, e) => s + BigInt(String(e.args[field] ?? 0)), ZERO);
+  // The contract marks a defaulted edge as paid even when part of it is lost, so money is counted from the events.
+  const total = (name: string, field = "amount") => events.filter((e) => e.name === name && Number(e.args.epoch) === epoch).reduce((s, e) => s + BigInt(String(e.args[field])), ZERO);
   return {
     gross: String(gross),
     cleared: String(cleared),
-    paid: String(sum((e) => e.paid)),
-    slashed: String(fromStake("amount")),
-    shortfall: String(fromStake("shortfall")),
+    paid: String(total("Paid")),
+    slashed: String(total("Slashed")),
+    fromReserve: String(total("ReserveUsed")),
+    shortfall: String(total("Slashed", "shortfall")),
     remaining: String(sum(remainingOf)),
     clearedRatio: gross === ZERO ? null : Number((cleared * BigInt(10_000)) / gross) / 10_000,
   };
 }
 
-/** One line per participant of the 207 report: 200 nothing owed, 202 not due yet, 402 pay now, 409 overdue. */
-export function memberLines(edges: Edge[], phase: Phase) {
+/** Debtors whose edge was taken from stake or reserve in the epoch. */
+export const defaultersOf = (events: CircleEvent[], epoch: number) => new Set(events.filter((e) => e.name === "Slashed" && Number(e.args.epoch) === epoch).map((e) => String(e.args.debtor).toLowerCase()));
+
+/** One line per participant of the 207 report: 200 nothing owed, 202 not due yet, 402 pay now, 409 overdue or defaulted. */
+export function memberLines(edges: Edge[], phase: Phase, defaulters = new Set<string>()) {
   const lines = new Map<string, { address: string; owes: bigint; owed: bigint }>();
   const line = (address: string) => {
     const k = address.toLowerCase();
@@ -56,13 +62,13 @@ export function memberLines(edges: Edge[], phase: Phase) {
   }
   return [...lines.values()].map((l) => ({
     address: l.address,
-    status: l.owes === ZERO ? 200 : phase === "Payment" ? 402 : phase === "Final" ? 409 : 202,
+    status: defaulters.has(l.address.toLowerCase()) ? 409 : l.owes === ZERO ? 200 : phase === "Payment" ? 402 : phase === "Final" ? 409 : 202,
     owes: String(l.owes),
     owed: String(l.owed),
   }));
 }
 
-const AUDITED = new Set(["CycleCleared", "Paid", "Slashed"]);
+const AUDITED = new Set(["CycleCleared", "Paid", "Slashed", "ReserveUsed"]);
 
 /** Clearing and settlement events without an HCS audit message, one per transaction and event name. */
 export function unlogged(events: CircleEvent[], logged: Set<string>) {
