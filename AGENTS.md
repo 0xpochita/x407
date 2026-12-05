@@ -21,9 +21,13 @@ pnpm monorepo. Package manager: **pnpm only** (no npm/yarn).
 - Shared code goes in `packages/*`, consumed via `"@x407/<name>": "workspace:*"`.
 - Run `pnpm lint` and `pnpm build` before committing.
 
+## Integration work
+
+Start with `apps/web/PRD/Plan.md` section 0 ("Mulai di sini"), then the workstream you own. `apps/web/PRD/PRD.md` defines behavior.
+
 ## Skills (read before touching Hedera or ENS code)
 
-Project skills live in `.claude/skills/<name>/SKILL.md`. Each one is condensed from the official docs and lists its sources. Before writing or reviewing code in one of these areas, open the matching skill and follow it. If a skill marks something "(verify)", check the linked source before relying on it.
+Project skills live in `.claude/skills/<name>/SKILL.md`. Each one is condensed from the official docs and lists its sources. Before writing or reviewing code in one of these areas, open the matching skill and follow it. If a skill marks something "(verify)", check the linked source before relying on it. If the area you are working on has no skill yet, write one first from official docs only (`.claude/skills/<name>/SKILL.md` with `name`, `description`, a `## Sources` list, and "(verify)" on anything unconfirmed) and add it to the table below in the same PR.
 
 | Task | Skill |
 |---|---|

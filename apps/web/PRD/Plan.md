@@ -9,16 +9,39 @@
 
 ---
 
+## 0. Mulai di sini (wajib, untuk anggota tim dan agent)
+
+Lakukan ini sebelum menulis kode apa pun:
+
+1. `git pull` di `main`, lalu `pnpm install` (memasang hook commit).
+2. Baca `AGENTS.md` di root repo. `CLAUDE.md` sudah memuatnya, tapi agent lain tetap harus membacanya.
+3. Baca skill **`x407-domain`** di `.claude/skills/x407-domain/SKILL.md`: aturan kredit, key ENS, skema HCS, daftar API, dan kontrak data.
+4. Baca skill untuk area yang dikerjakan (daftar lengkap ada di tabel Skills di `AGENTS.md`):
+   - Hedera: `hedera-sdk-js`, `hedera-consensus-service`, `hedera-mirror-node`, `hedera-x402-payments`, `hedera-tokens-scheduled`, `hedera-agent-identity`, `hedera-agent-kit`
+   - ENS: `ens-subname-lifecycle`, `ens-viem-reads`, `ens-agent-discovery`, `ens-agent-records`, `ensv2`, `ens-cli`, `ens-building-with-ai`
+5. **Kalau area yang kamu kerjakan belum punya skill**, buat dulu sebelum menulis kode:
+   - riset hanya dari dokumentasi atau repo resmi;
+   - tulis `.claude/skills/<nama>/SKILL.md` dengan frontmatter `name` dan `description` (kapan skill dipakai), isi ringkas, dan bagian `## Sources` berisi semua URL yang dipakai;
+   - tandai detail yang belum terverifikasi dengan "(verify)";
+   - tambahkan barisnya ke tabel Skills di `AGENTS.md` dalam PR yang sama.
+6. Kalau skill menandai sesuatu "(verify)", cek sumbernya dulu sebelum mengandalkannya.
+7. Ikuti `PRD.md` untuk perilaku, dan dokumen ini untuk urutan kerja. Kalau skill bertentangan dengan PRD, PRD yang menang; perbaiki skill-nya di PR yang sama.
+
+---
+
 ## 1. Kondisi sekarang
 
 Frontend sudah jadi dan berjalan dengan **data mock**. Semua halaman, alur, dan logika keputusan sudah ada. Yang belum: koneksi ke Hedera testnet, ENS Sepolia, dan backend x407.
 
+Semua halaman console ada di route group `src/app/(console)/` dengan layout sidebar bersama. Landing page di `src/app/page.tsx` tanpa sidebar.
+
 | Route | Isi | Data sekarang |
 |---|---|---|
-| `/` | Dashboard monitoring agent | `lib/mock.ts` |
-| `/network`, `/agent/[label]` | Canvas subtree ENS + inspector (Details / For agents), simulasi 402 | `lib/mock.ts` |
-| `/market` | Listing `x407.offer` / `x407.want`, proposal barter | `lib/mock.ts` |
-| `/ledger` | KPI, barcode per stream, tabel transaksi HCS | `lib/mock.ts` |
+| `/` | Landing page ASCII: maskot animasi, pemilih agent, simulasi alur kredit | `lib/mock.ts` (daftar agent) |
+| `/dashboard` | Dashboard monitoring agent | `lib/mock.ts` |
+| `/network`, `/agent/[label]` | Canvas subtree ENS + inspector (Details / For agents), simulasi 402, dialog detail transaksi | `lib/mock.ts` |
+| `/market` | Listing `x407.offer` / `x407.want`, dialog detail listing, proposal barter | `lib/mock.ts` |
+| `/ledger` | KPI, barcode per stream, tabel transaksi HCS + dialog detail | `lib/mock.ts` |
 | `/operator` | Kanban proposal limit LLM, penagihan epoch, gauge adaptive pricing | `lib/mock.ts` |
 | `/join` | Onboarding 4 langkah | statis |
 | `/api/agents`, `/api/agents/[label]` | JSON untuk agent lain | `lib/mock.ts` |
@@ -41,7 +64,7 @@ Tipe data di `lib/mock.ts` (`Agent`, `Listing`, `LedgerEntry`, `Decision`) adala
 ## 2. Prinsip integrasi
 
 1. **Satu lapisan data.** Buat `src/lib/data/` yang mengembalikan tipe yang sama dengan mock. Komponen tidak boleh tahu datanya dari mana.
-2. **Server membaca, client menampilkan.** Saat ini 16 file mengimpor `@/lib/mock` langsung, termasuk komponen client. Ubah jadi: page/layout (server component) memanggil `getSnapshot()` lalu meneruskan data ke komponen client lewat props. Aksi (bayar, setujui, tutup epoch) dari client memanggil route handler.
+2. **Server membaca, client menampilkan.** Saat ini 18 file mengimpor `@/lib/mock` langsung, termasuk komponen client (cek dengan `grep -rln "@/lib/mock" apps/web/src`). Ubah jadi: page/layout (server component) memanggil `getSnapshot()` lalu meneruskan data ke komponen client lewat props. Aksi (bayar, setujui, tutup epoch) dari client memanggil route handler.
 3. **ENS dibaca saat request, tanpa hardcode** (syarat prize ENS, PRD N5). Halaman yang membaca ENS dibungkus `<Suspense>`. Kalau perlu cache, pakai masa cache pendek (detik), bukan build time.
 4. **Hedera dan ENS adalah sumber kebenaran.** Database backend hanya cache dan antrean (PRD 8.3).
 5. **Kunci privat hanya di env server**, tidak pernah di repo, log, atau bundle client (PRD N1).
@@ -153,6 +176,10 @@ Endpoint operator wajib diproteksi (token operator di header atau session). Jang
 | F6 | Hapus banner/label `mock` saat `X407_DATA=live`; tampilkan status koneksi (testnet, ENS) yang sebenarnya |
 | F7 | Update `public/llms.txt` dengan URL produksi |
 | F8 | Form register di halaman Join |
+| F9 | `entry-dialog.tsx`: ganti pembentukan pesan HCS contoh dengan pesan asli dari mirror node; link HashScan dan topik HCS memakai ID asli |
+| F10 | `landing-hero.tsx` dan `how-it-works.tsx`: daftar agent dan angka di landing diambil dari `getSnapshot()` (atau tetap mock khusus landing, tapi beri label "demo") |
+| F11 | Pencarian ENS di sidebar dan Dashboard (`resolve-box.tsx`) memanggil resolver ENS asli, bukan `findAgent()` |
+| F12 | Semua angka HBAR tetap ditampilkan lewat komponen `Hbar` / fungsi `hbar()` di `components/ui.tsx`; jangan menulis simbol mata uang manual |
 
 ---
 
