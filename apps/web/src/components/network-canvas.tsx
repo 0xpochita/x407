@@ -21,6 +21,8 @@ const CHILD_H = 116;
 const ACT_Y = 420;
 const ACT_H = 60;
 const ACT_STEP = 74;
+const MIN = 0.3;
+const MAX = 2.5;
 
 const children = agents.filter((a) => !a.isSelf);
 const W = PAD * 2 + (children.length - 1) * STEP + NODE_W;
@@ -49,39 +51,114 @@ const describe = (e: LedgerEntry, label: string): { icon: IconName; tone: string
 };
 
 export function NetworkCanvas({ selected, layer, onSelect }: { selected: string; layer: Layer; onSelect: (label: string) => void }) {
+  const wrap = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const manual = useRef(false);
-  const [scale, setScale] = useState(1);
+  const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+  const [view, setView] = useState({ s: 1, x: 0, y: 0 });
+  const [full, setFull] = useState(false);
+  const [grabbing, setGrabbing] = useState(false);
+
+  const fitView = (el: HTMLElement) => {
+    const s = Math.min(1, Math.max(MIN, Math.min((el.clientWidth - 32) / W, (el.clientHeight - 32) / H)));
+    return { s, x: (el.clientWidth - W * s) / 2, y: 16 };
+  };
 
   const fit = () => {
-    const w = box.current?.clientWidth ?? W;
-    setScale(Math.min(1, Math.max(0.45, (w - 32) / W)));
+    manual.current = false;
+    if (box.current) setView(fitView(box.current));
+  };
+
+  const zoomAt = (factor: number, px: number, py: number) => {
+    manual.current = true;
+    setView((v) => {
+      const s = Math.min(MAX, Math.max(MIN, v.s * factor));
+      const k = s / v.s;
+      return { s, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
+    });
+  };
+
+  const zoom = (factor: number) => {
+    const el = box.current;
+    if (el) zoomAt(factor, el.clientWidth / 2, el.clientHeight / 2);
   };
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      if (manual.current) return;
-      const w = el.clientWidth;
-      setScale(Math.min(1, Math.max(0.45, (w - 32) / W)));
+      if (!manual.current) setView(fitView(el));
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const mouseWheel = e.deltaMode === 1 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
+      if (e.ctrlKey || e.metaKey || mouseWheel) {
+        const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
+        manual.current = true;
+        setView((v) => {
+          const s = Math.min(MAX, Math.max(MIN, v.s * factor));
+          const k = s / v.s;
+          const px = e.clientX - r.left;
+          const py = e.clientY - r.top;
+          return { s, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
+        });
+      } else {
+        manual.current = true;
+        setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
+      }
+    };
+    const onFull = () => setFull(document.fullscreenElement === wrap.current);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    document.addEventListener("fullscreenchange", onFull);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", onWheel);
+      document.removeEventListener("fullscreenchange", onFull);
+    };
   }, []);
 
-  const zoom = (d: number) => {
+  const toggleFull = () => {
+    manual.current = false;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else wrap.current?.requestFullscreen();
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest("button, a")) return;
+    drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setGrabbing(true);
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
     manual.current = true;
-    setScale((s) => Math.min(1.5, Math.max(0.4, +(s + d).toFixed(2))));
+    setView((v) => ({ ...v, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }));
+  };
+
+  const onPointerUp = () => {
+    drag.current = null;
+    setGrabbing(false);
   };
 
   const self = findAgent("agent")!;
 
   return (
-    <div className="relative min-h-[420px] min-w-0 flex-1">
-      <div ref={box} className="dotted absolute inset-0 overflow-auto">
-        <div style={{ width: W * scale, height: H * scale }} className="mx-auto">
-          <div style={{ width: W, height: H, transform: `scale(${scale})`, transformOrigin: "0 0" }} className="relative">
+    <div ref={wrap} className="relative min-h-[420px] min-w-0 flex-1 bg-bg">
+      <div
+        ref={box}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        className={`dotted absolute inset-0 touch-none overflow-hidden select-none ${grabbing ? "cursor-grabbing" : "cursor-grab"}`}
+        style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${16 * view.s}px ${16 * view.s}px` }}
+      >
+        <div>
+          <div style={{ width: W, height: H, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})`, transformOrigin: "0 0" }} className="relative">
             <svg width={W} height={H} className="absolute inset-0 text-edge" aria-hidden>
               <defs>
                 <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -179,7 +256,7 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
         <div className="pointer-events-auto rounded-lg border border-line bg-panel/90 px-3 py-2 text-[11px] text-muted backdrop-blur">
           {layer === "credit" ? (
             <span className="flex items-center gap-2">
-              <span className="h-px w-5 bg-edge" /> ENS subtree · latest HCS activity per agent
+              <span className="h-px w-5 bg-edge" /> ENS subtree · latest HCS activity per agent · pinch or scroll to zoom, drag to pan
             </span>
           ) : (
             <span className="flex items-center gap-2">
@@ -188,22 +265,22 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
           )}
         </div>
         <div className="pointer-events-auto flex items-center rounded-lg border border-line bg-panel shadow-sm">
-          <button onClick={() => zoom(-0.1)} className="grid size-8 place-items-center hover:bg-surface" aria-label="Zoom out">
+          <button onClick={() => zoom(1 / 1.2)} className="grid size-8 place-items-center hover:bg-surface" aria-label="Zoom out">
             <Icon name="minus" className="size-4" />
           </button>
-          <span className="w-12 text-center font-mono text-[11px] tabular-nums">{Math.round(scale * 100)}%</span>
-          <button onClick={() => zoom(0.1)} className="grid size-8 place-items-center hover:bg-surface" aria-label="Zoom in">
+          <span className="w-12 text-center font-mono text-[11px] tabular-nums">{Math.round(view.s * 100)}%</span>
+          <button onClick={() => zoom(1.2)} className="grid size-8 place-items-center hover:bg-surface" aria-label="Zoom in">
             <Icon name="plus" className="size-4" />
           </button>
           <button
-            onClick={() => {
-              manual.current = false;
-              fit();
-            }}
+            onClick={fit}
             className="grid size-8 place-items-center border-l border-line hover:bg-surface"
             aria-label="Fit to screen"
           >
             <Icon name="fit" className="size-4" />
+          </button>
+          <button onClick={toggleFull} className="grid size-8 place-items-center border-l border-line hover:bg-surface" aria-label={full ? "Exit fullscreen" : "Fullscreen"}>
+            <Icon name={full ? "shrink" : "expand"} className="size-4" />
           </button>
         </div>
       </div>

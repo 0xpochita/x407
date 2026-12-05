@@ -35,10 +35,17 @@ function Ring({ value }: { value: number }) {
   );
 }
 
-function Slant({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+const CUT = 18;
+const chamfer = `polygon(${CUT}px 0, 100% 0, 100% calc(100% - ${CUT}px), calc(100% - ${CUT}px) 100%, 0 100%, 0 ${CUT}px)`;
+
+function Slant({ children, accent, index, className = "" }: { children: React.ReactNode; accent: string; index: number; className?: string }) {
   return (
-    <section className="-skew-x-10 rounded-xl border border-line bg-panel transition hover:border-edge">
-      <div className={`skew-x-10 px-6 py-4 ${className}`}>{children}</div>
+    <section className="group p-px transition-transform hover:-translate-y-0.5" style={{ clipPath: chamfer, background: `linear-gradient(135deg, ${accent}, var(--line) 40%, var(--line) 70%, ${accent})` }}>
+      <div className="relative h-full bg-panel" style={{ clipPath: chamfer, backgroundImage: `radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, ${accent} 12%, transparent), transparent 60%)` }}>
+        <span className="absolute top-0 h-0.5 w-14 transition-all group-hover:w-24" style={{ left: CUT + 6, background: accent, boxShadow: `0 0 12px ${accent}` }} />
+        <div className={`px-6 py-4 ${className}`}>{children}</div>
+        <span className="absolute top-3 right-4 text-[10px] font-medium tracking-widest text-muted tabular-nums">{String(index).padStart(2, "0")}</span>
+      </div>
     </section>
   );
 }
@@ -69,13 +76,13 @@ export default function DashboardPage() {
         <Chip>epoch {epoch.id}</Chip>
       </PageHead>
 
-      <div className="grid gap-4 px-6 sm:grid-cols-2 sm:px-8 xl:grid-cols-4">
-        <Slant>
+      <div className="grid gap-3 px-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
+        <Slant accent="var(--accent)" index={1}>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Agents monitored</div>
           <div className="mt-2 text-4xl font-semibold tabular-nums">{borrowers.length}</div>
           <div className="mt-1 text-sm text-muted">{active} active · {borrowers.length - active} defaulted</div>
         </Slant>
-        <Slant className="flex items-end justify-between gap-3">
+        <Slant accent="#8b5cf6" index={2} className="flex items-end justify-between gap-3">
           <div>
             <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Avg. credit score</div>
             <div className="mt-2 text-4xl font-semibold tabular-nums">{avg}</div>
@@ -86,16 +93,16 @@ export default function DashboardPage() {
           </div>
           <div className="flex h-14 items-end gap-1" aria-hidden>
             {avgScoreHistory.map((v, i) => (
-              <div key={i} className={`w-1.5 rounded-full ${i === avgScoreHistory.length - 1 ? "bg-accent" : "bg-line"}`} style={{ height: `${(v / peak) * 100}%` }} />
+              <div key={i} className="w-1.5 rounded-full bg-line" style={{ height: `${(v / peak) * 100}%`, ...(i === avgScoreHistory.length - 1 && { background: "#8b5cf6", boxShadow: "0 0 10px #8b5cf6" }) }} />
             ))}
           </div>
         </Slant>
-        <Slant>
+        <Slant accent="var(--warn)" index={3}>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Credit outstanding</div>
           <div className="mt-2 text-4xl font-semibold tabular-nums">{hbar(outstanding)}</div>
           <div className="mt-1 text-sm text-muted">of {hbar(capacity)} in published limits</div>
         </Slant>
-        <Slant>
+        <Slant accent="var(--ok)" index={4}>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Demo-period margin</div>
           <div className={`mt-2 text-4xl font-semibold tabular-nums ${m.net >= 0 ? "text-ok" : "text-bad"}`}>{hbar(m.net)}</div>
           <div className="mt-1 text-sm text-muted">fees {hbar(m.fees)} · costs {hbar(m.inputs)}</div>
