@@ -4,14 +4,14 @@ export type Verdict = { ok: true } | { ok: false; reason: string };
 
 export function decide(borrower: Agent, provider: Agent | undefined, amount: number): Verdict {
   if (borrower.status !== "active") return { ok: false, reason: `credit.status = ${borrower.status}` };
-  if (!(amount > 0)) return { ok: false, reason: "Nominal harus > 0" };
-  if (amount > MAX_PRINCIPAL) return { ok: false, reason: `Melebihi pokok maksimum ${MAX_PRINCIPAL} HBAR` };
+  if (!(amount > 0)) return { ok: false, reason: "Amount must be greater than 0" };
+  if (amount > MAX_PRINCIPAL) return { ok: false, reason: `Exceeds the ${MAX_PRINCIPAL} HBAR principal cap` };
   if (borrower.used + amount > borrower.limit)
-    return { ok: false, reason: `Utang ${borrower.used} + ${amount} > credit.limit ${borrower.limit}` };
-  if (!provider) return { ok: false, reason: "Penyedia tidak dikenal" };
+    return { ok: false, reason: `Open debt ${borrower.used} + ${amount} exceeds credit.limit ${borrower.limit}` };
+  if (!provider) return { ok: false, reason: "Unknown provider" };
   if (provider.label === borrower.label || provider.team === borrower.team)
-    return { ok: false, reason: "Anti-wash: penyedia dari tim yang sama" };
-  if (provider.team === "x407") return { ok: false, reason: "Anti-wash: penyedia adalah agent x407" };
+    return { ok: false, reason: "Anti-wash: provider is on the borrower's team" };
+  if (provider.team === "x407") return { ok: false, reason: "Anti-wash: provider is an x407 agent" };
   return { ok: true };
 }
 
