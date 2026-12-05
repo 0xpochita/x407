@@ -1,16 +1,38 @@
 "use client";
 
 import { useState } from "react";
-import { ledger, type Stream } from "@/lib/mock";
-import { hbar, TxLink } from "./ui";
+import { findAgent, ledger, type EntryType, type Stream } from "@/lib/mock";
+import { Icon, type IconName } from "./icons";
+import { Avatar, hbar, TxLink } from "./ui";
 
 const filters: { id: Stream | "all"; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "external-revenue", label: "external-revenue" },
-  { id: "internal-ledger", label: "internal-ledger" },
+  { id: "external-revenue", label: "External revenue" },
+  { id: "internal-ledger", label: "Internal ledger" },
 ];
 
+const kind: Record<EntryType, { icon: IconName; tone: string }> = {
+  loan: { icon: "arrow", tone: "text-accent" },
+  repay: { icon: "check", tone: "text-ok" },
+  default: { icon: "alert", tone: "text-bad" },
+  input: { icon: "bolt", tone: "text-warn" },
+  decision: { icon: "x", tone: "text-bad" },
+  score: { icon: "chevron", tone: "text-accent" },
+  register: { icon: "plus", tone: "text-muted" },
+};
+
 const sign = (type: string) => (type === "repay" ? "text-ok" : type === "input" || type === "default" ? "text-bad" : "");
+
+function Party({ label }: { label?: string }) {
+  const a = label ? findAgent(label) : findAgent("agent");
+  if (!a) return null;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Avatar agent={a} size={20} />
+      {a.isSelf ? "x407" : a.label}
+    </span>
+  );
+}
 
 export function LedgerTable() {
   const [f, setF] = useState<Stream | "all">("all");
@@ -25,50 +47,70 @@ export function LedgerTable() {
   };
 
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-panel">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <div className="flex gap-1.5">
-          {filters.map((x) => (
-            <button key={x.id} onClick={() => setF(x.id)} className={`rounded-md px-2.5 py-1 font-mono text-xs transition ${f === x.id ? "bg-fg text-bg" : "bg-surface text-muted hover:text-fg"}`}>
-              {x.label}
-            </button>
-          ))}
+    <section className="overflow-hidden rounded-2xl border border-line bg-panel">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div>
+          <h2 className="text-base font-semibold">Transactions</h2>
+          <p className="text-xs text-muted">{rows.length} HCS messages, newest first</p>
         </div>
-        <button onClick={csv} className="rounded-md border border-line px-2.5 py-1 text-xs font-medium hover:bg-surface">
-          Export CSV
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-1">
+            {filters.map((x) => (
+              <button key={x.id} onClick={() => setF(x.id)} className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${f === x.id ? "bg-accent text-white" : "bg-surface text-muted hover:text-fg"}`}>
+                {x.label}
+              </button>
+            ))}
+          </div>
+          <button onClick={csv} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-xs font-medium hover:bg-surface">
+            <Icon name="external" className="size-3.5" /> Export CSV
+          </button>
+        </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-sm">
-          <thead className="bg-surface-2 text-left text-xs text-muted">
-            <tr>
-              <th className="px-4 py-2 font-medium">Type</th>
-              <th className="px-4 py-2 font-medium">Stream</th>
-              <th className="px-4 py-2 font-medium">Epoch</th>
-              <th className="px-4 py-2 font-medium">Borrower → provider</th>
-              <th className="px-4 py-2 text-right font-medium">Amount</th>
-              <th className="px-4 py-2 text-right font-medium">Fee</th>
-              <th className="px-4 py-2 font-medium">HashScan</th>
+      <div className="overflow-x-auto px-3 pb-3">
+        <table className="w-full min-w-[760px] text-sm">
+          <thead className="text-left text-[11px] text-muted">
+            <tr className="[&>th]:bg-surface-2 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium [&>th:first-child]:rounded-l-lg [&>th:last-child]:rounded-r-lg">
+              <th>Type</th>
+              <th>Parties</th>
+              <th>Stream</th>
+              <th>Epoch</th>
+              <th className="text-right">Amount</th>
+              <th className="text-right">Fee</th>
+              <th>HashScan</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((e) => (
-              <tr key={e.id} className="align-top">
-                <td className="px-4 py-3">
-                  <div className="font-medium">{e.type}</div>
-                  {e.reason && <div className="max-w-56 text-xs text-muted">{e.reason}</div>}
+              <tr key={e.id} className="align-middle hover:bg-surface-2">
+                <td className="px-3 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className={`grid size-8 shrink-0 place-items-center rounded-full bg-surface ${kind[e.type].tone}`}>
+                      <Icon name={kind[e.type].icon} className="size-4" />
+                    </span>
+                    <div>
+                      <div className="font-medium capitalize">{e.type}</div>
+                      {e.reason && <div className="max-w-60 truncate text-xs text-muted">{e.reason}</div>}
+                    </div>
+                  </div>
                 </td>
-                <td className="px-4 py-3">
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${e.stream === "external-revenue" ? "bg-ok-soft text-ok" : "bg-surface text-muted"}`}>{e.stream}</span>
+                <td className="px-3 py-3">
+                  <div className="flex items-center gap-1.5 text-sm">
+                    <Party label={e.borrower} />
+                    {e.provider && (
+                      <>
+                        <Icon name="arrow" className="size-3 text-muted" />
+                        <Party label={e.provider} />
+                      </>
+                    )}
+                  </div>
                 </td>
-                <td className="px-4 py-3 tabular-nums">{e.epoch}</td>
-                <td className="px-4 py-3">
-                  {e.borrower ?? "x407"}
-                  {e.provider && ` → ${e.provider}`}
+                <td className="px-3 py-3">
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] ${e.stream === "external-revenue" ? "bg-ok-soft text-ok" : "bg-surface text-muted"}`}>{e.stream}</span>
                 </td>
-                <td className={`px-4 py-3 text-right tabular-nums ${sign(e.type)}`}>{e.amount ? hbar(e.amount) : "–"}</td>
-                <td className="px-4 py-3 text-right text-ok tabular-nums">{e.fee ? hbar(e.fee) : "–"}</td>
-                <td className="px-4 py-3">
+                <td className="px-3 py-3 tabular-nums">{e.epoch}</td>
+                <td className={`px-3 py-3 text-right font-medium tabular-nums ${sign(e.type)}`}>{e.amount ? hbar(e.amount) : "–"}</td>
+                <td className="px-3 py-3 text-right text-ok tabular-nums">{e.fee ? `+${hbar(e.fee)}` : "–"}</td>
+                <td className="px-3 py-3">
                   <TxLink tx={e.txId} />
                 </td>
               </tr>
