@@ -9,7 +9,7 @@ import { Icon, type IconName } from "./icons";
 import { Avatar, hbar, StatusDot } from "./ui";
 
 const nav: { href: string; label: string; icon: IconName }[] = [
-  { href: "/", label: "Dashboard", icon: "grid" },
+  { href: "/dashboard", label: "Dashboard", icon: "grid" },
   { href: "/network", label: "Network", icon: "network" },
   { href: "/market", label: "Market", icon: "store" },
   { href: "/ledger", label: "Ledger", icon: "ledger" },
@@ -76,7 +76,7 @@ export function Sidebar() {
 
         <nav className="px-3">
           {nav.map((n) => {
-            const active = n.href === "/" ? path === "/" : n.href === "/network" ? isNet : path.startsWith(n.href);
+            const active = n.href === "/network" ? isNet : path.startsWith(n.href);
             return (
               <Link
                 key={n.href}
@@ -175,6 +175,6 @@ export function Sidebar() {
 
 function Brand() {
   return (
-    <Link href="/" aria-label="x407 home" className="block h-7 w-[82px] bg-fg" style={{ mask: wordmark, WebkitMask: wordmark }} />
+    <Link href="/dashboard" aria-label="x407 dashboard" className="block h-7 w-[82px] bg-fg" style={{ mask: wordmark, WebkitMask: wordmark }} />
   );
 }
