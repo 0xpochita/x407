@@ -33,13 +33,17 @@ const TOOLS = [
   {
     name: "request_credit",
     description:
-      "Forward an x402 paymentRequirements invoice to x407 so x407 evaluates credit eligibility and pays the provider's payTo on Hedera testnet.",
+      "Forward an x402 paymentRequirements invoice to x407 so x407 evaluates credit eligibility and signs the payment to the provider's payTo on Hedera testnet. Live mode needs the x-borrower-key HTTP header on the MCP request.",
     inputSchema: {
       type: "object",
       properties: {
         borrower: {
           type: "string",
           description: "Registered borrower label or ENS name under credit.x407.eth.",
+        },
+        invoiceId: {
+          type: "string",
+          description: "The provider's invoice id. Each id is paid once; keep it the same when retrying.",
         },
         paymentRequirements: {
           type: "object",
@@ -56,7 +60,7 @@ const TOOLS = [
           required: ["scheme", "network", "maxAmountRequired", "payTo"],
         },
       },
-      required: ["borrower", "paymentRequirements"],
+      required: ["borrower", "invoiceId", "paymentRequirements"],
       additionalProperties: false,
     },
   },
@@ -219,19 +223,20 @@ async function handleFindOffers(args: Record<string, unknown>) {
   return toolResult({ offers, source: "mock" });
 }
 
-async function handleRequestCredit(args: Record<string, unknown>, reqUrl: string) {
-  const borrower = typeof args.borrower === "string" ? args.borrower.trim() : "";
+async function handleRequestCredit(args: Record<string, unknown>, reqUrl: string, borrowerKey: string | null) {
+  const borrower = typeof args.borrower === "string" ? args.borrower.trim().replace(/\.credit\.x407\.eth$/, "") : "";
+  const invoiceId = typeof args.invoiceId === "string" ? args.invoiceId.trim() : "";
   const paymentRequirements = args.paymentRequirements;
-  if (!borrower || !paymentRequirements || typeof paymentRequirements !== "object") {
-    return toolResult({ error: "borrower and paymentRequirements are required" }, true);
+  if (!borrower || !invoiceId || !paymentRequirements || typeof paymentRequirements !== "object") {
+    return toolResult({ error: "borrower, invoiceId and paymentRequirements are required" }, true);
   }
 
   const target = new URL("/api/credit/pay", reqUrl);
   try {
     const res = await fetch(target, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ borrower, label: borrower, paymentRequirements }),
+      headers: { "content-type": "application/json", ...(borrowerKey && { "x-borrower-key": borrowerKey }) },
+      body: JSON.stringify({ borrower, invoiceId, paymentRequirements }),
     });
     const text = await res.text();
     let parsed: unknown = text;
@@ -252,7 +257,7 @@ async function handleRequestCredit(args: Record<string, unknown>, reqUrl: string
   }
 }
 
-async function handleRpcMessage(msg: JsonRpcRequest, reqUrl: string) {
+async function handleRpcMessage(msg: JsonRpcRequest, reqUrl: string, borrowerKey: string | null) {
   if (!msg || typeof msg.method !== "string") {
     return rpcErr(msg?.id, -32600, "Invalid Request");
   }
@@ -281,7 +286,7 @@ async function handleRpcMessage(msg: JsonRpcRequest, reqUrl: string) {
         return rpcOk(msg.id, await handleCheckCredit(args));
       }
       if (toolName === "request_credit") {
-        return rpcOk(msg.id, await handleRequestCredit(args, reqUrl));
+        return rpcOk(msg.id, await handleRequestCredit(args, reqUrl, borrowerKey));
       }
       if (toolName === "find_offers") {
         return rpcOk(msg.id, await handleFindOffers(args));
@@ -313,13 +318,13 @@ export async function POST(req: Request) {
 
   if (Array.isArray(body)) {
     const replies = (
-      await Promise.all(body.map((item) => handleRpcMessage(item as JsonRpcRequest, req.url)))
+      await Promise.all(body.map((item) => handleRpcMessage(item as JsonRpcRequest, req.url, req.headers.get("x-borrower-key"))))
     ).filter((r) => r !== null);
     if (replies.length === 0) return new NextResponse(null, { status: 204 });
     return NextResponse.json(replies);
   }
 
-  const reply = await handleRpcMessage(body as JsonRpcRequest, req.url);
+  const reply = await handleRpcMessage(body as JsonRpcRequest, req.url, req.headers.get("x-borrower-key"));
   if (reply === null) return new NextResponse(null, { status: 204 });
   return NextResponse.json(reply);
 }

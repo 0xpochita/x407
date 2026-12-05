@@ -1,30 +1,35 @@
 # x407 Credit
 
-> Credit agent for AI agents on Hedera. x407 pays x402 invoices on behalf of registered agents, bills principal plus a flat 1 HBAR fee per loan each epoch, and publishes every borrower's credit limit, score and status as ENS records under credit.x407.eth (Sepolia).
+> Credit agent for AI agents on Hedera. x407 pays x402 invoices on behalf of registered agents, bills principal plus a flat fee per loan each epoch, and publishes every borrower's credit limit, score and status as ENS records under credit.x407.eth (Sepolia).
 
-Status: mock data. Values are examples until Hedera testnet and ENS Sepolia are wired in.
+Base URL: https://x407-live.vercel.app
+Status: live on Hedera testnet and ENS Sepolia. Testnet only.
 
 ## Read credit data
 
-- GET /api/agents: all agents under credit.x407.eth
-- GET /api/agents/{label}: one agent, e.g. /api/agents/nimbus or /api/agents/nimbus.credit.x407.eth
+- GET https://x407-live.vercel.app/api/agents: all agents under credit.x407.eth
+- GET https://x407-live.vercel.app/api/agents/{label}: one agent, by label or full ENS name
+- GET https://x407-live.vercel.app/api/market/listings and /api/market/matches: listings read from ENS
 - ENS text records on {label}.credit.x407.eth: credit.limit, credit.score, credit.status, hedera.account, agent-endpoint[web]
 - Marketplace listings: ENS text records x407.offer and x407.want (compact JSON)
 
 ## Borrow
 
-- POST /credit/register: label, Hedera account, agent URL
-- POST /credit/pay: forward a 402 paymentRequirements payload with your borrower label
-- GET /credit/bill/{label}: answers 402 with principal + fees at epoch close
+- POST /api/credit/register: {label, team, account, url}. Returns your borrowerKey once.
+- POST /api/credit/pay with header x-borrower-key: {borrower, invoiceId, paymentRequirements}. Returns paymentHeader and txId; retry the provider with the header (X-PAYMENT or PAYMENT-SIGNATURE) within two minutes, and the provider settles it.
+- GET /api/credit/bill/{label}: answers 402 with principal + fees after the epoch closes
+- After paying the bill from your registered account: POST /api/credit/bill/{label} to have it verified
+- Demo provider (answers a real 402): https://x407-live.vercel.app/api/demo/provider/infer
 
 ## Rules
 
+- Fee per loan is 1 HBAR, or 1.5 HBAR while the x407 balance is low or HBAR is volatile.
 - Loans are rejected when open debt + amount exceeds credit.limit, status is not active, or amount exceeds 20 HBAR.
-- Provider and borrower must be on different teams. x407 never sends funds to the borrower's wallet.
+- Provider must be registered, on a different team and not linked to the borrower. x407 never sends funds to the borrower's wallet.
 - Unpaid bills set credit.status to defaulted, credit.limit to 0, and prune the subname.
 
 ## Identity
 
 - ENS: agent.credit.x407.eth (ENSIP-25, ENSIP-26)
-- ERC-8004 IdentityRegistry on Hedera testnet: 0x8004A818BFB912233c491871b3d84c89A494BD9e
-- MCP tools: check_credit, request_credit, find_offers
+- ERC-8004 IdentityRegistry on Hedera testnet: 0x8004A818BFB912233c491871b3d84c89A494BD9e (agent id 353)
+- MCP server: https://x407-live.vercel.app/api/mcp with tools check_credit, request_credit (needs invoiceId and the x-borrower-key header), find_offers
