@@ -15,7 +15,8 @@
     "@x402/hedera": "^2.33.0",
     "next": "16.5.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "viem": "^2.58.10"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
