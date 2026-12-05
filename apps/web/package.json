@@ -10,6 +10,9 @@
     "test": "bun src/lib/credit.test.ts && bun src/lib/data/engine.test.ts && bun src/lib/data/llm.test.ts"
   },
   "dependencies": {
+    "@hiero-ledger/sdk": "^2.91.0",
+    "@x402/core": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
