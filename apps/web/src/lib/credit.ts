@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, MAX_PRINCIPAL, type Agent, type LedgerEntry } from "./mock";
+import { APPROVAL_THRESHOLD, MAX_PRINCIPAL, type Agent, type LedgerEntry, type Listing } from "./mock";
 
 export type Verdict = { ok: true } | { ok: false; reason: string };
 
@@ -42,4 +42,39 @@ export function matches(list: Agent[]) {
       if (same) out.push({ seller, buyer });
     }
   return out;
+}
+
+export type Leg = { from: string; to: string; what: string; revenue: boolean };
+
+export type BarterPlan =
+  | { ok: false; reason: string }
+  | { ok: true; legs: Leg[]; valueA: number; valueB: number; gap: number; gapPayer: string | null; gapLoan: boolean; fees: number };
+
+export const barterQty = (l: Listing) => (l.kind === "hts-nft" ? 1 : Math.min(l.amount ?? 1, 5));
+
+export function barter(a: Agent, b: Agent, fee: number): BarterPlan {
+  const oa = a.offer;
+  const ob = b.offer;
+  if (!oa || !ob) return { ok: false, reason: "Both agents need an x407.offer listing" };
+  if (oa.kind === "service" || ob.kind === "service") return { ok: false, reason: "Only HTS tokens and NFTs can be bartered" };
+  if (a.team === b.team) return { ok: false, reason: "Anti-wash: both parties are on the same team" };
+  if (a.team === "x407" || b.team === "x407") return { ok: false, reason: "Anti-wash: x407 agents cannot barter" };
+  if (oa.priceHbar === undefined || ob.priceHbar === undefined) return { ok: false, reason: "Missing price data for valuation" };
+  const qa = barterQty(oa);
+  const qb = barterQty(ob);
+  const valueA = +(oa.priceHbar * qa).toFixed(2);
+  const valueB = +(ob.priceHbar * qb).toFixed(2);
+  const gap = +Math.abs(valueA - valueB).toFixed(2);
+  const payer = gap === 0 ? null : valueA > valueB ? b : a;
+  const receiver = payer === a ? b : a;
+  const gapLoan = !!payer && payer.status === "active" && payer.used + gap <= payer.limit;
+  if (payer && !gapLoan) return { ok: false, reason: `${payer.label} cannot cover the ${gap} HBAR gap within credit.limit` };
+  const legs: Leg[] = [
+    { from: a.label, to: b.label, what: `${qa} × ${oa.title} (${oa.token})`, revenue: false },
+    { from: b.label, to: a.label, what: `${qb} × ${ob.title} (${ob.token})`, revenue: false },
+    { from: a.label, to: "x407", what: `${fee} HBAR fee`, revenue: true },
+    { from: b.label, to: "x407", what: `${fee} HBAR fee`, revenue: true },
+  ];
+  if (payer) legs.push({ from: "x407", to: receiver.label, what: `${gap} HBAR gap, billed to ${payer.label}`, revenue: false });
+  return { ok: true, legs, valueA, valueB, gap, gapPayer: payer?.label ?? null, gapLoan, fees: fee * 2 };
 }

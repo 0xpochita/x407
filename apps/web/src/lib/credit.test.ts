@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { decide, margin, matches, review } from "./credit";
+import { barter, decide, margin, matches, review } from "./credit";
 import { agents, findAgent, hcsFees, ledger } from "./mock";
 
 const nimbus = findAgent("nimbus")!;
@@ -24,5 +24,20 @@ assert.deepEqual(margin(ledger, hcsFees), { fees: 2, inputs: 0.45, losses: 0, ne
 
 const m = matches(agents).map((x) => `${x.seller.label}->${x.buyer.label}`);
 assert.deepEqual(m.sort(), ["atlas->quill", "lumen->nimbus"]);
+
+const atlas = findAgent("atlas")!;
+const quill = findAgent("quill")!;
+const plan = barter(atlas, nimbus, 0.5);
+assert.ok(plan.ok);
+if (plan.ok) {
+  assert.equal(plan.valueA, 1.5);
+  assert.equal(plan.valueB, 2);
+  assert.equal(plan.gap, 0.5);
+  assert.equal(plan.gapPayer, "atlas");
+  assert.equal(plan.legs.filter((l) => l.revenue).length, 2);
+  assert.equal(plan.legs.length, 5);
+}
+assert.equal(barter(atlas, quill, 0.5).ok, false);
+assert.equal(barter(atlas, test, 0.5).ok, false);
 
 console.log("credit ok");
