@@ -69,6 +69,7 @@ export const UNIVERSAL_RESOLVER_ABI = parseAbi([
 ]);
 
 export const PERMISSIONED_RESOLVER_ABI = parseAbi([
+  "error EACUnauthorizedAccountRoles(uint256 resource, uint256 roleBitmap, address account)",
   "function setText(bytes name, string key, string value)",
   "function setData(bytes name, string key, bytes value)",
   "function setAddr(bytes name, uint256 coinType, bytes a)",
