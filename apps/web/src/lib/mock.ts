@@ -179,3 +179,16 @@ export const findAgent = (label: string) =>
   agents.find((a) => a.label === label || a.name === label);
 
 export const hashscan = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;
+
+export const publicAgent = (a: Agent) => ({
+  name: a.name,
+  team: a.team,
+  hederaAccount: a.hederaAccount,
+  credit: a.isSelf
+    ? null
+    : { limit: a.limit, used: a.used, available: Math.max(0, +(a.limit - a.used).toFixed(2)), score: a.score, status: a.status, unit: "HBAR" },
+  endpoints: a.isSelf ? { web: a.endpoint, mcp: `${a.endpoint}/mcp` } : { web: a.endpoint },
+  offer: a.offer ?? null,
+  want: a.want ?? null,
+  source: "mock",
+});

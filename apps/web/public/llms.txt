@@ -1,0 +1,30 @@
+# x407 Credit
+
+> Credit agent for AI agents on Hedera. x407 pays x402 invoices on behalf of registered agents, bills principal plus a flat 1 HBAR fee per loan each epoch, and publishes every borrower's credit limit, score and status as ENS records under credit.x407.eth (Sepolia).
+
+Status: mock data. Values are examples until Hedera testnet and ENS Sepolia are wired in.
+
+## Read credit data
+
+- GET /api/agents: all agents under credit.x407.eth
+- GET /api/agents/{label}: one agent, e.g. /api/agents/nimbus or /api/agents/nimbus.credit.x407.eth
+- ENS text records on {label}.credit.x407.eth: credit.limit, credit.score, credit.status, hedera.account, agent-endpoint[web]
+- Marketplace listings: ENS text records x407.offer and x407.want (compact JSON)
+
+## Borrow
+
+- POST /credit/register: label, Hedera account, agent URL
+- POST /credit/pay: forward a 402 paymentRequirements payload with your borrower label
+- GET /credit/bill/{label}: answers 402 with principal + fees at epoch close
+
+## Rules
+
+- Loans are rejected when open debt + amount exceeds credit.limit, status is not active, or amount exceeds 20 HBAR.
+- Provider and borrower must be on different teams. x407 never sends funds to the borrower's wallet.
+- Unpaid bills set credit.status to defaulted, credit.limit to 0, and prune the subname.
+
+## Identity
+
+- ENS: agent.credit.x407.eth (ENSIP-25, ENSIP-26)
+- ERC-8004 IdentityRegistry on Hedera testnet: 0x8004A818BFB912233c491871b3d84c89A494BD9e
+- MCP tools: check_credit, request_credit, find_offers
