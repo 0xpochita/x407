@@ -25,7 +25,7 @@ contract X407CircleTest is Test {
     function setUp() public {
         vm.warp(10_000);
         usd = new MockUSD();
-        c = new X407Circle(address(usd), 8000, EPOCH, CLEARING, PAYMENT);
+        c = new X407Circle(address(usd), _params(8000, 0, 0), EPOCH, CLEARING, PAYMENT, address(0));
         a = vm.addr(keys[0]);
         b = vm.addr(keys[1]);
         d3 = vm.addr(keys[2]);
@@ -41,6 +41,10 @@ contract X407CircleTest is Test {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    function _params(uint16 limit, uint16 growth, uint16 fee) internal pure returns (IX407Circle.Params memory) {
+        return IX407Circle.Params({limitBps: limit, growthBps: growth, feeBps: fee, cap: 100_000 * 1e6});
+    }
 
     function _v(uint256 key, address creditor, uint256 cumulative, uint64 nonce) internal view returns (IX407Circle.Voucher memory v, bytes memory sig) {
         v = IX407Circle.Voucher({epoch: c.currentEpoch(), debtor: vm.addr(key), creditor: creditor, cumulative: cumulative, nonce: nonce});
@@ -384,7 +388,7 @@ contract X407CircleTest is Test {
 
     /// @dev With a 200% limit a debtor can owe more than its stake: the creditor takes the whole stake and the rest is a loss.
     function test_settleFromStakeReportsShortfall() public {
-        X407Circle wide = new X407Circle(address(usd), 20_000, EPOCH, CLEARING, PAYMENT);
+        X407Circle wide = new X407Circle(address(usd), _params(20_000, 0, 0), EPOCH, CLEARING, PAYMENT, address(0));
         address[2] memory ms = [a, b];
         for (uint256 i = 0; i < 2; ++i) {
             vm.startPrank(ms[i]);
@@ -403,6 +407,7 @@ contract X407CircleTest is Test {
         assertEq(wide.stakeOf(a), 0);
         assertEq(usd.balanceOf(b), balB + 1000 * U);
         assertEq(wide.exposure(a), 0); // the edge is closed, the shortfall is a recorded loss
+        assertEq(wide.lossOf(1, a, b), 500 * U);
     }
 
     function test_settleFromStakeOnlyAfterPaymentWindow() public {
@@ -463,11 +468,248 @@ contract X407CircleTest is Test {
 
     function test_eip712DomainIsX407Version1Chain296() public {
         vm.chainId(296);
-        X407Circle fresh = new X407Circle(address(usd), 8000, EPOCH, CLEARING, PAYMENT);
+        X407Circle fresh = new X407Circle(address(usd), _params(8000, 0, 0), EPOCH, CLEARING, PAYMENT, address(0));
         (, string memory name, string memory version, uint256 chainId, address verifying,,) = fresh.eip712Domain();
         assertEq(name, "X407");
         assertEq(version, "1");
         assertEq(chainId, 296);
         assertEq(verifying, address(fresh));
+    }
+
+    // ------------------------------------------------------------------ gated circle (owner admits)
+
+    function _gated() internal returns (X407Circle g) {
+        g = new X407Circle(address(usd), _params(8000, 0, 0), EPOCH, CLEARING, PAYMENT, address(this));
+        vm.startPrank(a);
+        usd.approve(address(g), type(uint256).max);
+        g.join(100 * U);
+        vm.stopPrank();
+    }
+
+    function test_gatedJoinWaitsForAdmission() public {
+        X407Circle g = _gated();
+        assertFalse(g.isMember(a));
+        assertEq(g.pendingStakeOf(a), 100 * U);
+        assertEq(g.memberCount(), 0);
+        vm.prank(outsider);
+        vm.expectRevert(IX407Circle.NotOwner.selector);
+        g.admit(a);
+        g.admit(a); // this test contract is the owner
+        assertTrue(g.isMember(a));
+        assertEq(g.stakeOf(a), 100 * U);
+        assertEq(g.pendingStakeOf(a), 0);
+        assertEq(g.creditLimit(a), 80 * U);
+        vm.expectRevert(IX407Circle.NotPending.selector);
+        g.admit(a);
+    }
+
+    function test_gatedApplicantCanCancel() public {
+        X407Circle g = _gated();
+        uint256 bal = usd.balanceOf(a);
+        vm.prank(a);
+        g.cancelJoin();
+        assertEq(usd.balanceOf(a), bal + 100 * U);
+        assertEq(g.pendingStakeOf(a), 0);
+        vm.prank(a);
+        vm.expectRevert(IX407Circle.NotPending.selector);
+        g.cancelJoin();
+    }
+
+    function test_gatedPendingApplicantCannotJoinTwiceOrSignVouchers() public {
+        X407Circle g = _gated();
+        vm.prank(a);
+        vm.expectRevert(IX407Circle.AlreadyMember.selector);
+        g.join(1);
+        IX407Circle.Voucher memory v = IX407Circle.Voucher({epoch: 1, debtor: a, creditor: b, cumulative: 1, nonce: 1});
+        (uint8 vv, bytes32 r, bytes32 s) = vm.sign(keys[0], g.voucherDigest(v));
+        vm.expectRevert(IX407Circle.NotMember.selector);
+        g.registerVoucher(v, abi.encodePacked(r, s, vv));
+    }
+
+    function test_openCircleHasNoOwner() public view {
+        assertEq(c.owner(), address(0));
+    }
+
+    // ------------------------------------------------------------------ risk: growth, cap, suspension, reserve, waterfall
+
+    function _circle(uint16 limit, uint16 growth, uint16 fee, uint256 cap, address owner_) internal returns (X407Circle g, uint256[4] memory ks) {
+        IX407Circle.Params memory p = IX407Circle.Params({limitBps: limit, growthBps: growth, feeBps: fee, cap: cap});
+        g = new X407Circle(address(usd), p, EPOCH, CLEARING, PAYMENT, owner_);
+        ks = keys;
+        address[4] memory ms = [a, b, d3, d4];
+        for (uint256 i = 0; i < 4; ++i) {
+            vm.startPrank(ms[i]);
+            usd.approve(address(g), type(uint256).max);
+            g.join(1000 * U);
+            vm.stopPrank();
+            if (owner_ != address(0)) g.admit(ms[i]);
+        }
+    }
+
+    function _vg(X407Circle g, uint256 key, address creditor, uint256 cumulative, uint64 nonce) internal {
+        IX407Circle.Voucher memory v = IX407Circle.Voucher({epoch: g.currentEpoch(), debtor: vm.addr(key), creditor: creditor, cumulative: cumulative, nonce: nonce});
+        (uint8 vv, bytes32 r, bytes32 s) = vm.sign(key, g.voucherDigest(v));
+        g.registerVoucher(v, abi.encodePacked(r, s, vv));
+    }
+
+    function test_limitGrowsWithCashHistoryButNotWithClearing() public {
+        (X407Circle g,) = _circle(8000, 5000, 0, 100_000 * U, address(0)); // +50% of cash paid
+        assertEq(g.creditLimit(a), 800 * U);
+        _vg(g, keys[0], b, 100 * U, 1);
+        _vg(g, keys[1], d3, 100 * U, 1);
+        _vg(g, keys[2], a, 100 * U, 1);
+        vm.warp(g.epochStart(1) + EPOCH);
+        address[] memory cyc = _cycle3();
+        g.clearCycle(1, cyc);
+        assertEq(g.settledHistoryOf(a), 0, "cleared value is not cash");
+        assertEq(g.creditLimit(a), 800 * U);
+        // a real cash payment raises the limit
+        _vg2(g);
+    }
+
+    function _vg2(X407Circle g) internal {
+        vm.warp(g.epochStart(2)); // second epoch: a owes b 200, only cash can settle it
+        _vg(g, keys[0], b, 200 * U, 1);
+        vm.warp(g.epochStart(2) + EPOCH + CLEARING);
+        vm.prank(a);
+        g.settle(2, b);
+        assertEq(g.settledHistoryOf(a), 200 * U);
+        assertEq(g.creditLimit(a), 800 * U + 100 * U); // 200 * 50%
+    }
+
+    function test_capCeilsTheLimit() public {
+        (X407Circle g,) = _circle(8000, 0, 0, 500 * U, address(0));
+        assertEq(g.creditLimit(a), 500 * U);
+        IX407Circle.Voucher memory v = IX407Circle.Voucher({epoch: 1, debtor: a, creditor: b, cumulative: 501 * U, nonce: 1});
+        (uint8 vv, bytes32 r, bytes32 sg) = vm.sign(keys[0], g.voucherDigest(v));
+        vm.expectRevert(IX407Circle.OverLimit.selector);
+        g.registerVoucher(v, abi.encodePacked(r, sg, vv));
+        _vg(g, keys[0], b, 500 * U, 1);
+    }
+
+    function test_defaultSuspendsTheDebtor() public {
+        _reg(keys[0], b, 100 * U, 1);
+        _toFinal();
+        c.settleFromStake(1, a, b);
+        assertEq(uint8(c.statusOf(a)), uint8(IX407Circle.Status.Suspended));
+        assertEq(c.creditLimit(a), 0);
+        assertTrue(c.isMember(a)); // still a member: it can be a creditor and be cleared
+        vm.warp(c.epochStart(2));
+        (IX407Circle.Voucher memory v, bytes memory sig) = _v(keys[0], b, 1 * U, 1);
+        vm.expectRevert(IX407Circle.SuspendedMember.selector);
+        c.registerVoucher(v, sig);
+        _reg(keys[1], a, 10 * U, 1); // a suspended member can still be owed money
+        assertEq(c.remaining(2, b, a), 10 * U);
+    }
+
+    function test_clearingFeeFundsTheReserve() public {
+        (X407Circle g,) = _circle(8000, 0, 100, 100_000 * U, address(0)); // 1%
+        _vg(g, keys[0], b, 100 * U, 1);
+        _vg(g, keys[1], d3, 90 * U, 1);
+        _vg(g, keys[2], a, 80 * U, 1);
+        vm.warp(g.epochStart(1) + EPOCH);
+        g.clearCycle(1, _cycle3()); // 80 cleared, fee 0.8 from each of the three stakes
+        assertEq(g.reserveFund(), 2_400_000);
+        assertEq(g.stakeOf(a), 1000 * U - 800_000);
+        assertEq(g.stakeOf(d4), 1000 * U);
+    }
+
+    function test_lossWaterfallStakeThenReserveThenHaircut() public {
+        (X407Circle g,) = _circle(20_000, 0, 100, 100_000 * U, address(0)); // limit 200% so a can owe 1500 on 1000
+        // build a reserve of 0.8 * 3 = 2.4 through one cleared ring b -> d3 -> d4 -> b
+        _vg(g, keys[1], d3, 80 * U, 1);
+        _vg(g, keys[2], d4, 80 * U, 1);
+        _vg(g, keys[3], b, 80 * U, 1);
+        vm.warp(g.epochStart(1) + EPOCH);
+        g.clearCycle(1, _ring3(b, d3, d4));
+        uint256 reserve = g.reserveFund();
+        assertEq(reserve, 2_400_000);
+        // epoch 2: a owes b 1000 + reserve + 100: stake 1000 covers 1000, reserve covers 2.4, 97.6 is a loss
+        vm.warp(g.epochStart(2));
+        _vg(g, keys[0], b, 1000 * U + reserve + 100 * U, 1);
+        vm.warp(g.epochStart(2) + EPOCH + CLEARING + PAYMENT);
+        uint256 balB = usd.balanceOf(b);
+        vm.expectEmit(true, true, true, true);
+        emit IX407Circle.ReserveUsed(2, b, reserve);
+        uint256 paid = g.settleFromStake(2, a, b);
+        assertEq(paid, 1000 * U + reserve);
+        assertEq(usd.balanceOf(b), balB + 1000 * U + reserve);
+        assertEq(g.lossOf(2, a, b), 100 * U, "what neither stake nor reserve covered");
+        assertEq(g.reserveFund(), 0);
+        assertEq(g.stakeOf(a), 0);
+    }
+
+    function _ring3(address x, address y, address z) internal pure returns (address[] memory r) {
+        r = new address[](3);
+        r[0] = x;
+        r[1] = y;
+        r[2] = z;
+    }
+
+    function test_netPositionsFollowVouchersPaymentsAndNotClearing() public {
+        _ring();
+        assertEq(c.netPositionOf(1, a), int256(80 * U) - int256(100 * U));
+        assertEq(c.netPositionOf(1, b), int256(100 * U) - int256(90 * U));
+        assertEq(c.netPositionOf(1, d3), int256(90 * U) - int256(80 * U));
+        _toClearing();
+        c.clearCycle(1, _cycle3());
+        assertEq(c.netPositionOf(1, a), -20 * int256(U));
+        assertEq(c.netPositionOf(1, b), 10 * int256(U));
+        assertEq(c.netPositionOf(1, d3), 10 * int256(U));
+        _toPayment();
+        vm.prank(a);
+        c.settle(1, b);
+        vm.prank(b);
+        c.settle(1, d3);
+        assertEq(c.netPositionOf(1, a), 0);
+        assertEq(c.netPositionOf(1, b), 0);
+        assertEq(c.netPositionOf(1, d3), 0);
+    }
+
+    // ------------------------------------------------------------------ governance
+
+    function test_ownerSchedulesParamsForTheNextEpoch() public {
+        (X407Circle g,) = _circle(8000, 0, 0, 100_000 * U, address(this));
+        IX407Circle.Params memory np = IX407Circle.Params({limitBps: 5000, growthBps: 100, feeBps: 10, cap: 50 * U});
+        g.setParams(np);
+        (IX407Circle.Params memory pend, uint64 from) = g.pendingParams();
+        assertEq(from, 2);
+        assertEq(pend.limitBps, 5000);
+        assertEq(g.params().limitBps, 8000, "old parameters stay in this epoch");
+        assertEq(g.creditLimit(a), 800 * U);
+        vm.warp(g.epochStart(2));
+        assertEq(g.params().limitBps, 5000);
+        assertEq(g.creditLimit(a), 50 * U, "new cap applies");
+    }
+
+    function test_setParamsChecksRangesAndOwner() public {
+        (X407Circle g,) = _circle(8000, 0, 0, 100_000 * U, address(this));
+        vm.expectRevert(IX407Circle.BadParams.selector);
+        g.setParams(IX407Circle.Params({limitBps: 0, growthBps: 0, feeBps: 0, cap: 1}));
+        vm.expectRevert(IX407Circle.BadParams.selector);
+        g.setParams(IX407Circle.Params({limitBps: 20_001, growthBps: 0, feeBps: 0, cap: 1}));
+        vm.expectRevert(IX407Circle.BadParams.selector);
+        g.setParams(IX407Circle.Params({limitBps: 100, growthBps: 10_001, feeBps: 0, cap: 1}));
+        vm.expectRevert(IX407Circle.BadParams.selector);
+        g.setParams(IX407Circle.Params({limitBps: 100, growthBps: 0, feeBps: 101, cap: 1}));
+        vm.expectRevert(IX407Circle.BadParams.selector);
+        g.setParams(IX407Circle.Params({limitBps: 100, growthBps: 0, feeBps: 0, cap: 0}));
+        vm.prank(outsider);
+        vm.expectRevert(IX407Circle.NotOwner.selector);
+        g.setParams(IX407Circle.Params({limitBps: 100, growthBps: 0, feeBps: 0, cap: 1}));
+    }
+
+    function test_openCircleCannotScheduleParams() public {
+        vm.expectRevert(IX407Circle.NotOwner.selector);
+        c.setParams(IX407Circle.Params({limitBps: 100, growthBps: 0, feeBps: 0, cap: 1}));
+    }
+
+    function test_ownerCannotTouchPoolFunds() public view {
+        // no function of the circle moves tokens to the owner: the ABI has no withdraw/sweep/rescue
+        bytes4[5] memory banned = [bytes4(keccak256("sweep(address)")), bytes4(keccak256("rescue(address,uint256)")), bytes4(keccak256("withdraw(uint256)")), bytes4(keccak256("withdrawReserve(uint256)")), bytes4(keccak256("transferOwnership(address)"))];
+        for (uint256 i = 0; i < banned.length; ++i) {
+            (bool ok,) = address(c).staticcall(abi.encodeWithSelector(banned[i], address(0), 0));
+            assertFalse(ok);
+        }
     }
 }

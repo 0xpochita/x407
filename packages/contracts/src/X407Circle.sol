@@ -12,8 +12,10 @@ import {ClearingRules} from "./ClearingRules.sol";
 /// @title X407Circle
 /// @notice A circle of AI agents that trade on credit. Members stake a settlement token to get a credit limit and sign
 /// cumulative vouchers to each other. After an epoch an open solver may clear closed cycles of debt (A owes B owes C
-/// owes A) which removes the same amount from every edge, the remaining edges are paid by the debtors, and an edge
-/// that is not paid in time is taken from the debtor's stake.
+/// owes A) which removes the same amount from every edge, the remaining edges are paid by the debtors in cash, and an
+/// edge that is not paid in time is covered from the debtor's stake, then from the reserve fund, and the rest is a loss
+/// of the creditor. A debtor that defaults is suspended. The owner (which can be a timelock) only sets bounded
+/// parameters and admits applicants; no function lets the owner move pool funds.
 contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -25,48 +27,83 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
     uint64 public immutable override epochLength;
     uint64 public immutable override clearingWindow;
     uint64 public immutable override paymentWindow;
-    uint16 public immutable override limitBps;
+    address public immutable override owner;
 
-    mapping(address => bool) private _isMember;
+    Params private _params;
+    Params private _pendingParams;
+    uint64 private _pendingFrom; // 0 = nothing scheduled
+
+    mapping(address => Status) private _status;
     mapping(address => uint256) private _stake;
+    mapping(address => uint256) private _pending;
     mapping(address => uint256) private _exposure;
+    mapping(address => uint256) private _history; // cash paid as a debtor
+    uint256 private _reserve;
     address[] private _members;
-    // epoch => debtor => creditor => edge
+    // epoch => debtor => creditor => edge / loss
     mapping(uint64 => mapping(address => mapping(address => Edge))) private _edges;
+    mapping(uint64 => mapping(address => mapping(address => uint256))) private _lost;
+    mapping(uint64 => mapping(address => int256)) private _net;
 
     /// @param token_ settlement token (6 decimals, e.g. MockUSD)
-    /// @param limitBps_ credit limit as basis points of the stake, 1..20_000
+    /// @param params_ initial risk parameters, see `setParams` for the ranges
     /// @param epochLength_ seconds of the Open phase, > 0
     /// @param clearingWindow_ seconds of the Clearing phase, > 0
     /// @param paymentWindow_ seconds of the Payment phase, > 0
-    constructor(address token_, uint16 limitBps_, uint64 epochLength_, uint64 clearingWindow_, uint64 paymentWindow_)
-        EIP712("X407", "1")
-    {
+    /// @param owner_ zero = open circle (join makes a member at once); otherwise this address admits applicants and
+    /// schedules parameters
+    constructor(
+        address token_,
+        Params memory params_,
+        uint64 epochLength_,
+        uint64 clearingWindow_,
+        uint64 paymentWindow_,
+        address owner_
+    ) EIP712("X407", "1") {
         if (token_.code.length == 0) revert BadAmount();
-        if (limitBps_ == 0 || limitBps_ > 20_000) revert BadAmount();
         if (epochLength_ == 0 || clearingWindow_ == 0 || paymentWindow_ == 0) revert BadAmount();
+        _checkParams(params_);
         _token = IERC20(token_);
-        limitBps = limitBps_;
+        _params = params_;
         epochLength = epochLength_;
         clearingWindow = clearingWindow_;
         paymentWindow = paymentWindow_;
         genesis = uint64(block.timestamp);
+        owner = owner_;
     }
 
     // ---------------------------------------------------------------------------------------------- membership
 
     function join(uint256 stakeAmount) external nonReentrant {
-        if (_isMember[msg.sender]) revert AlreadyMember();
+        if (_status[msg.sender] != Status.None || _pending[msg.sender] != 0) revert AlreadyMember();
         if (stakeAmount == 0) revert BadAmount();
-        _isMember[msg.sender] = true;
-        _members.push(msg.sender);
-        _stake[msg.sender] = stakeAmount;
         _token.safeTransferFrom(msg.sender, address(this), stakeAmount);
-        emit Joined(msg.sender, stakeAmount);
+        if (owner == address(0)) {
+            _activate(msg.sender, stakeAmount);
+        } else {
+            _pending[msg.sender] = stakeAmount;
+        }
+    }
+
+    function admit(address applicant) external {
+        if (msg.sender != owner) revert NotOwner();
+        uint256 amount = _pending[applicant];
+        if (amount == 0) revert NotPending();
+        _pending[applicant] = 0;
+        _activate(applicant, amount);
+        emit Admitted(applicant);
+    }
+
+    function cancelJoin() external nonReentrant {
+        uint256 amount = _pending[msg.sender];
+        if (amount == 0) revert NotPending();
+        _pending[msg.sender] = 0;
+        _token.safeTransfer(msg.sender, amount);
+        emit JoinCancelled(msg.sender, amount);
     }
 
     function addStake(uint256 amount) external nonReentrant {
-        if (!_isMember[msg.sender]) revert NotMember();
+        if (!isMember(msg.sender)) revert NotMember();
         if (amount == 0) revert BadAmount();
         _stake[msg.sender] += amount;
         _token.safeTransferFrom(msg.sender, address(this), amount);
@@ -75,31 +112,63 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
 
     /// @notice Withdrawal must leave a credit limit that still covers the open exposure.
     function withdrawStake(uint256 amount) external nonReentrant {
-        if (!_isMember[msg.sender]) revert NotMember();
+        if (!isMember(msg.sender)) revert NotMember();
         if (amount == 0 || amount > _stake[msg.sender]) revert BadAmount();
         uint256 left = _stake[msg.sender] - amount;
-        if (ClearingRules.creditLimit(left, limitBps) < _exposure[msg.sender]) revert StakeLocked();
+        if (_limit(msg.sender, left) < _exposure[msg.sender]) revert StakeLocked();
         _stake[msg.sender] = left;
         _token.safeTransfer(msg.sender, amount);
         emit StakeWithdrawn(msg.sender, amount, left);
+    }
+
+    function _activate(address m, uint256 stakeAmount) private {
+        _status[m] = Status.Active;
+        _members.push(m);
+        _stake[m] = stakeAmount;
+        emit Joined(m, stakeAmount);
+    }
+
+    // ---------------------------------------------------------------------------------------------- governance
+
+    /// @notice Ranges: limitBps 1..20_000, growthBps 0..10_000, feeBps 0..100, cap > 0. Applies from the next epoch.
+    function setParams(Params calldata p) external {
+        if (msg.sender != owner) revert NotOwner();
+        _checkParams(p);
+        _pendingParams = p;
+        _pendingFrom = currentEpoch() + 1;
+        emit ParamsScheduled(_pendingFrom, p);
+    }
+
+    function _checkParams(Params memory p) private pure {
+        if (p.limitBps == 0 || p.limitBps > 20_000 || p.growthBps > 10_000 || p.feeBps > 100 || p.cap == 0) revert BadParams();
+    }
+
+    function _p() private view returns (Params memory) {
+        if (_pendingFrom != 0 && currentEpoch() >= _pendingFrom) return _pendingParams;
+        return _params;
     }
 
     // ---------------------------------------------------------------------------------------------- vouchers
 
     function registerVoucher(Voucher calldata v, bytes calldata signature) external {
         if (v.epoch == 0 || v.epoch != currentEpoch() || phaseOf(v.epoch) != Phase.Open) revert WrongPhase();
-        if (!_isMember[v.debtor] || !_isMember[v.creditor] || v.debtor == v.creditor) revert NotMember();
+        if (v.debtor == v.creditor || !isMember(v.creditor)) revert NotMember();
+        Status st = _status[v.debtor];
+        if (st == Status.Suspended) revert SuspendedMember();
+        if (st != Status.Active) revert NotMember();
         address signer = ECDSA.recover(_hashTypedDataV4(_structHash(v)), signature);
         if (signer != v.debtor) revert BadSignature();
 
         Edge storage e = _edges[v.epoch][v.debtor][v.creditor];
         if (v.cumulative <= e.cumulative || v.nonce <= e.nonce) revert StaleVoucher();
         uint256 increase = v.cumulative - e.cumulative;
-        if (_exposure[v.debtor] + increase > ClearingRules.creditLimit(_stake[v.debtor], limitBps)) revert OverLimit();
+        if (_exposure[v.debtor] + increase > _limit(v.debtor, _stake[v.debtor])) revert OverLimit();
 
         e.cumulative = v.cumulative;
         e.nonce = v.nonce;
         _exposure[v.debtor] += increase;
+        _net[v.epoch][v.debtor] -= int256(increase);
+        _net[v.epoch][v.creditor] += int256(increase);
         emit VoucherRegistered(v.epoch, v.debtor, v.creditor, v.cumulative, v.nonce, increase);
     }
 
@@ -112,14 +181,23 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
         uint256 n = c.length;
         uint256[] memory rem = new uint256[](n);
         for (uint256 i = 0; i < n; ++i) {
-            if (!_isMember[c[i]]) revert BadCycle();
+            if (!isMember(c[i])) revert BadCycle();
             rem[i] = _remaining(epoch, c[i], c[(i + 1) % n]);
         }
         amount = ClearingRules.clearableAmount(rem);
         if (amount == 0) revert EmptyEdge();
+        uint256 fee = ClearingRules.clearingFee(amount, _p().feeBps);
         for (uint256 i = 0; i < n; ++i) {
             _edges[epoch][c[i]][c[(i + 1) % n]].cleared += amount;
             _exposure[c[i]] -= amount;
+            if (fee != 0) {
+                uint256 take = fee < _stake[c[i]] ? fee : _stake[c[i]];
+                if (take != 0) {
+                    _stake[c[i]] -= take;
+                    _reserve += take;
+                    emit ReserveFunded(epoch, c[i], take);
+                }
+            }
         }
         emit CycleCleared(epoch, msg.sender, c, amount);
     }
@@ -130,6 +208,7 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
         Phase p = phaseOf(epoch);
         if (p != Phase.Payment && p != Phase.Final) revert WrongPhase();
         amount = _close(epoch, msg.sender, creditor);
+        _history[msg.sender] += amount;
         _token.safeTransferFrom(msg.sender, creditor, amount);
         emit Paid(epoch, msg.sender, creditor, amount);
     }
@@ -137,10 +216,21 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
     function settleFromStake(uint64 epoch, address debtor, address creditor) external nonReentrant returns (uint256 amount) {
         if (phaseOf(epoch) != Phase.Final) revert WrongPhase();
         uint256 owed = _close(epoch, debtor, creditor);
-        amount = owed < _stake[debtor] ? owed : _stake[debtor];
-        _stake[debtor] -= amount;
+        uint256 fromStake = owed < _stake[debtor] ? owed : _stake[debtor];
+        _stake[debtor] -= fromStake;
+        uint256 rest = owed - fromStake;
+        uint256 fromReserve = rest < _reserve ? rest : _reserve;
+        _reserve -= fromReserve;
+        uint256 loss = rest - fromReserve;
+        if (loss != 0) _lost[epoch][debtor][creditor] += loss;
+        if (_status[debtor] == Status.Active) {
+            _status[debtor] = Status.Suspended;
+            emit Suspended(debtor);
+        }
+        amount = fromStake + fromReserve;
         if (amount != 0) _token.safeTransfer(creditor, amount);
-        emit Slashed(epoch, debtor, creditor, amount, owed - amount);
+        emit Slashed(epoch, debtor, creditor, fromStake, loss);
+        if (fromReserve != 0) emit ReserveUsed(epoch, creditor, fromReserve);
     }
 
     /// @dev Marks the whole remaining edge as paid and lowers the debtor's exposure. Reverts when nothing is left.
@@ -149,12 +239,26 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
         if (owed == 0) revert NothingToSettle();
         _edges[epoch][debtor][creditor].paid += owed;
         _exposure[debtor] -= owed;
+        _net[epoch][debtor] += int256(owed);
+        _net[epoch][creditor] -= int256(owed);
     }
 
     // ---------------------------------------------------------------------------------------------- views
 
     function token() external view returns (address) {
         return address(_token);
+    }
+
+    function params() external view returns (Params memory) {
+        return _p();
+    }
+
+    function pendingParams() external view returns (Params memory p, uint64 fromEpoch) {
+        return (_pendingParams, _pendingFrom);
+    }
+
+    function limitBps() external view returns (uint16) {
+        return _p().limitBps;
     }
 
     function currentEpoch() public view returns (uint64) {
@@ -178,16 +282,25 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
         return Phase.Final;
     }
 
+    function statusOf(address member) external view returns (Status) {
+        return _status[member];
+    }
+
     function stakeOf(address member) external view returns (uint256) {
         return _stake[member];
     }
 
-    function isMember(address member) external view returns (bool) {
-        return _isMember[member];
+    function pendingStakeOf(address applicant) external view returns (uint256) {
+        return _pending[applicant];
+    }
+
+    function isMember(address member) public view returns (bool) {
+        Status s = _status[member];
+        return s == Status.Active || s == Status.Suspended;
     }
 
     function creditLimit(address member) public view returns (uint256) {
-        return ClearingRules.creditLimit(_stake[member], limitBps);
+        return _limit(member, _stake[member]);
     }
 
     function exposure(address member) external view returns (uint256) {
@@ -199,12 +312,28 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
         return limit > _exposure[member] ? limit - _exposure[member] : 0;
     }
 
+    function settledHistoryOf(address member) external view returns (uint256) {
+        return _history[member];
+    }
+
+    function reserveFund() external view returns (uint256) {
+        return _reserve;
+    }
+
     function edge(uint64 epoch, address debtor, address creditor) external view returns (Edge memory) {
         return _edges[epoch][debtor][creditor];
     }
 
     function remaining(uint64 epoch, address debtor, address creditor) external view returns (uint256) {
         return _remaining(epoch, debtor, creditor);
+    }
+
+    function lossOf(uint64 epoch, address debtor, address creditor) external view returns (uint256) {
+        return _lost[epoch][debtor][creditor];
+    }
+
+    function netPositionOf(uint64 epoch, address member) external view returns (int256) {
+        return _net[epoch][member];
     }
 
     function memberCount() external view returns (uint256) {
@@ -220,6 +349,13 @@ contract X407Circle is IX407Circle, EIP712, ReentrancyGuard {
     }
 
     // ---------------------------------------------------------------------------------------------- internals
+
+    /// @dev A member that is not Active (pending, suspended) has no credit limit.
+    function _limit(address member, uint256 stake) private view returns (uint256) {
+        if (_status[member] != Status.Active) return 0;
+        Params memory p = _p();
+        return ClearingRules.creditLimit(stake, p.limitBps, _history[member], p.growthBps, p.cap);
+    }
 
     function _remaining(uint64 epoch, address debtor, address creditor) private view returns (uint256) {
         Edge storage e = _edges[epoch][debtor][creditor];

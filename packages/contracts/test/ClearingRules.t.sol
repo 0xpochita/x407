@@ -50,7 +50,16 @@ contract ClearingRulesTest is Test {
         assertTrue(m == a || m == b || m == c);
     }
 
-    function testFuzz_creditLimit(uint128 stake, uint16 bps) public pure {
-        assertEq(ClearingRules.creditLimit(stake, bps), (uint256(stake) * bps) / 10_000);
+    function testFuzz_creditLimit(uint128 stake, uint16 bps, uint128 history, uint16 growth, uint128 cap) public pure {
+        uint256 raw = (uint256(stake) * bps) / 10_000 + (uint256(history) * growth) / 10_000;
+        uint256 got = ClearingRules.creditLimit(stake, bps, history, growth, cap);
+        assertEq(got, raw < cap ? raw : cap);
+        assertLe(got, cap);
+    }
+
+    function test_clearingFee() public pure {
+        assertEq(ClearingRules.clearingFee(80_000_000, 100), 800_000);
+        assertEq(ClearingRules.clearingFee(80_000_000, 0), 0);
+        assertEq(ClearingRules.clearingFee(99, 100), 0);
     }
 }

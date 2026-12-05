@@ -31,8 +31,19 @@ library ClearingRules {
         }
     }
 
-    /// @notice Credit limit of a member: `stake * limitBps / 10_000`.
-    function creditLimit(uint256 stake, uint16 limitBps) internal pure returns (uint256) {
-        return (stake * limitBps) / 10_000;
+    /// @notice Credit limit: `min(cap, stake * limitBps / 10_000 + settledHistory * growthBps / 10_000)`.
+    /// Only cash that was really paid counts as history, cleared value does not.
+    function creditLimit(uint256 stake, uint16 limitBps, uint256 settledHistory, uint16 growthBps, uint256 cap)
+        internal
+        pure
+        returns (uint256)
+    {
+        uint256 raw = (stake * limitBps) / 10_000 + (settledHistory * growthBps) / 10_000;
+        return raw < cap ? raw : cap;
+    }
+
+    /// @notice Fee on a cleared amount, in token units.
+    function clearingFee(uint256 amount, uint16 feeBps) internal pure returns (uint256) {
+        return (amount * feeBps) / 10_000;
     }
 }
