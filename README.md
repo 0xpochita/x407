@@ -100,7 +100,7 @@ AI tools assisted with `apps/web/src/lib/data/llm.ts` and `llm.test.ts`, the San
 
 ### Testnet run, 5 December 2026
 
-All three borrowers and the provider below are builder-owned test accounts, so every message is `internal-ledger`. None of this is revenue or an independent user.
+Both borrowers and the provider below are builder-owned test accounts, so every message is `internal-ledger`. None of this is revenue or an independent user.
 
 - x407 account [0.0.11747695](https://hashscan.io/testnet/account/0.0.11747695), HCS topic [0.0.11747733](https://hashscan.io/testnet/topic/0.0.11747733) (messages 3 to 15 are this run).
 - Registration on ENS Sepolia: `borrower` [credit keys](https://sepolia.etherscan.io/tx/0x97fcb40c286bb86e3a8f982918b617941699bf85e0cae4bb9640b882dde365c4), [profile](https://sepolia.etherscan.io/tx/0x118a21c06d8ca811288c4802479180044809adfcc910ba9f61bd1385fb3588b1); `provider` [credit keys](https://sepolia.etherscan.io/tx/0xe9cbf65dd671c8b0d53bcfadc3b4886f7e145a494f1844fb4f149d628d99a89a); `test` [credit keys](https://sepolia.etherscan.io/tx/0xc77e99e34797714aae1e51f825e319cea3975191b1b97fe8bb921f703718c355).
