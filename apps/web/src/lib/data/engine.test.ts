@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { hbarToTinybar } from "./contracts";
 import type { HcsRecord } from "./contracts";
-import { createEngine, dedupe, openDebt, pendingDecisions, toSdkTxId } from "./engine";
+import { createEngine, dedupe, markInternal, openDebt, pendingDecisions, toSdkTxId } from "./engine";
 import { createStubs, STUB_SELF_ACCOUNT } from "./stubs";
 
 let clock = Date.parse("2026-12-05T10:00:00Z");
@@ -194,5 +194,10 @@ assert.equal(openDebt(await y.read(), "buyer"), 2);
 clock += 6 * 60_000;
 assert.equal((await y.bill("buyer"))!.principalTinybar, hbarToTinybar(1));
 assert.equal(openDebt(await y.read(), "buyer"), 1);
+
+// a register logged as external is corrected once its account is listed as ours
+const old: HcsRecord = { v: 1, type: "register", stream: "external-revenue", epoch: 2, borrower: { label: "ext-test", account: "0.0.9999001", team: "ExtTest" }, ts: "", sequenceNumber: 24, consensusTimestamp: "" };
+assert.equal(markInternal([old], ["0.0.9999001"])[0].stream, "internal-ledger");
+assert.equal(markInternal([old], [])[0].stream, "external-revenue");
 
 console.log("engine ok");
