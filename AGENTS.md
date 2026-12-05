@@ -21,6 +21,27 @@ pnpm monorepo. Package manager: **pnpm only** (no npm/yarn).
 - Shared code goes in `packages/*`, consumed via `"@x407/<name>": "workspace:*"`.
 - Run `pnpm lint` and `pnpm build` before committing.
 
+## Skills (read before touching Hedera or ENS code)
+
+Project skills live in `.claude/skills/<name>/SKILL.md`. Each one is condensed from the official docs and lists its sources. Before writing or reviewing code in one of these areas, open the matching skill and follow it. If a skill marks something "(verify)", check the linked source before relying on it.
+
+| Task | Skill |
+|---|---|
+| Hedera client, keys, HBAR transfers, receipts, transaction IDs, HashScan links | `hedera-sdk-js` |
+| HCS topics, logging decisions, message size/chunking, replaying the ledger | `hedera-consensus-service` |
+| Balances, transaction lookups, topic messages, verifying a repayment landed | `hedera-mirror-node` |
+| HTS tokens, association, atomic swaps, scheduled transactions for barter | `hedera-tokens-scheduled` |
+| ENS record keys and encoding: ENSIP-25, 26, 28, 31, ERC-7930, text vs data records | `ens-agent-records` |
+| ENSv2 registries, resolvers, subnames, Enhanced Access Control, pruning, Sepolia addresses | `ensv2` |
+| Registering names, creating subnames, setting records from a shell | `ens-cli` |
+| Fresh ENS docs context (llms.txt, MCP servers) | `ens-building-with-ai` |
+
+Key facts from the skills that affect x407:
+
+- New Hedera code imports `@hiero-ledger/sdk` (same class names as `@hashgraph/sdk`). Read balances from the mirror node; `AccountBalanceQuery` no longer works.
+- Give the `credit.x407.eth` subtree its own resolver instance. Delegated record keys apply to every name on that resolver.
+- Keys and secrets come from environment variables only. Never commit them or paste them into a skill.
+
 ## Hooks & CI
 
 - Husky `pre-commit` runs `pnpm lint`; `commit-msg` runs `scripts/check-commit-msg.sh` (Conventional Commits, no AI/agent mentions). Don't bypass with `--no-verify`.
