@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { review } from "@/lib/credit";
-import { agents, decisions, epoch, FEE_PER_LOAN, ledger, x407Balance } from "@/lib/mock";
-import { Icon } from "./icons";
-import { hbar, Panel } from "./ui";
+import { review, type Review } from "@/lib/credit";
+import { agents, decisions, epoch, FEE_PER_LOAN, findAgent, ledger, MAX_PRINCIPAL, x407Balance, type Decision } from "@/lib/mock";
+import { Icon, type IconName } from "./icons";
+import { Avatar, hbar } from "./ui";
 
 const bills = agents
   .filter((a) => !a.isSelf)
@@ -15,108 +15,210 @@ const bills = agents
   })
   .filter((b) => b.count > 0);
 
+const LOW = 20;
 const tag = "rounded-md px-2 py-0.5 text-[11px] font-medium";
+
+type Column = { id: Review | "approved" | "rejected"; title: string; dot: string; hint: string };
+
+const columns: Column[] = [
+  { id: "needs-approval", title: "Needs approval", dot: "bg-warn", hint: "Above 10 ℏ" },
+  { id: "auto", title: "Applied", dot: "bg-ok", hint: "Within guardrails" },
+  { id: "rejected", title: "Blocked", dot: "bg-bad", hint: "Guardrail or operator" },
+];
+
+function Kpi({ icon, label, value, pill, tone }: { icon: IconName; label: string; value: string; pill: string; tone: "ok" | "warn" | "bad" | "muted" }) {
+  const pillTone = tone === "ok" ? "bg-ok-soft text-ok" : tone === "warn" ? "bg-warn-soft text-warn" : tone === "bad" ? "bg-bad-soft text-bad" : "bg-surface text-muted";
+  return (
+    <div className="rounded-2xl border border-line bg-panel p-4">
+      <div className="flex items-start justify-between">
+        <span className="grid size-9 place-items-center rounded-full bg-surface text-muted">
+          <Icon name={icon} className="size-4" />
+        </span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${pillTone}`}>{pill}</span>
+      </div>
+      <div className="mt-4 text-xs text-muted">{label}</div>
+      <div className="text-2xl font-semibold tabular-nums">{value}</div>
+    </div>
+  );
+}
+
+function Gauge({ value }: { value: number }) {
+  const ticks = 64;
+  const sweep = 270;
+  const on = Math.round((value / 100) * ticks);
+  const low = Math.round((LOW / 100) * ticks);
+  return (
+    <svg viewBox="0 0 200 200" className="mx-auto size-56" aria-label={`balance ${value} HBAR`}>
+      {Array.from({ length: ticks }, (_, i) => {
+        const a = ((-sweep / 2 + (i / (ticks - 1)) * sweep - 90) * Math.PI) / 180;
+        const r1 = i === low ? 70 : 76;
+        const color = i < on ? (value < LOW ? "var(--warn)" : "var(--accent)") : i === low ? "var(--warn)" : "var(--line)";
+        const pt = (r: number, f: (x: number) => number) => (100 + r * f(a)).toFixed(2);
+        return <line key={i} x1={pt(r1, Math.cos)} y1={pt(r1, Math.sin)} x2={pt(92, Math.cos)} y2={pt(92, Math.sin)} stroke={color} strokeWidth={2.4} strokeLinecap="round" />;
+      })}
+      <text x="100" y="96" textAnchor="middle" className="fill-fg text-[26px] font-semibold">
+        {hbar(value)}
+      </text>
+      <text x="100" y="118" textAnchor="middle" className="fill-muted text-[10px]">
+        x407 balance
+      </text>
+    </svg>
+  );
+}
+
+function ProposalCard({ d, status, onDecide }: { d: Decision; status: Column["id"]; onDecide?: (v: "approved" | "rejected") => void }) {
+  const a = findAgent(d.borrower)!;
+  const grow = Math.round(((d.proposal.limit - d.currentLimit) / d.currentLimit) * 100);
+  const blocked = status === "rejected";
+  return (
+    <article className="rounded-xl border border-line bg-panel p-3.5 shadow-sm">
+      <div className="flex items-center gap-2 text-[11px] text-muted">
+        <Avatar agent={a} size={18} />
+        {a.name}
+      </div>
+      <div className="mt-2 text-sm font-semibold tabular-nums">
+        {hbar(d.currentLimit)} → {hbar(d.proposal.limit)}
+      </div>
+      <p className="mt-1 text-xs text-muted">{d.proposal.reason}</p>
+      <div className="mt-3 flex items-center justify-between">
+        <span className={`${tag} ${grow > 50 ? "bg-bad-soft text-bad" : grow > 25 ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent"}`}>+{grow}%</span>
+        <span className="text-[11px] text-muted tabular-nums">
+          {d.proposal.limit}/{MAX_PRINCIPAL} ℏ cap
+        </span>
+      </div>
+      <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface">
+        <div className={`h-full rounded-full ${blocked ? "bg-bad" : "bg-accent"}`} style={{ width: `${Math.min(100, (d.proposal.limit / MAX_PRINCIPAL) * 100)}%` }} />
+      </div>
+      <div className="mt-3 flex items-center gap-1.5 border-t border-line pt-3">
+        {onDecide ? (
+          <>
+            <button onClick={() => onDecide("approved")} className="inline-flex items-center gap-1 rounded-md bg-fg px-2.5 py-1 text-xs font-medium text-bg">
+              <Icon name="check" className="size-3" /> Approve
+            </button>
+            <button onClick={() => onDecide("rejected")} className="inline-flex items-center gap-1 rounded-md border border-line px-2.5 py-1 text-xs font-medium">
+              <Icon name="x" className="size-3" /> Reject
+            </button>
+          </>
+        ) : (
+          <span className="text-[11px] text-muted">score {d.proposal.score}</span>
+        )}
+        <span className="ml-auto text-[10px] text-muted">logged to HCS</span>
+      </div>
+    </article>
+  );
+}
 
 export function OperatorPanel() {
   const [closed, setClosed] = useState(false);
   const [paid, setPaid] = useState<Record<string, "paid" | "defaulted">>({});
   const [verdicts, setVerdicts] = useState<Record<string, "approved" | "rejected">>({});
   const [balance, setBalance] = useState(x407Balance);
-  const low = balance < 20;
+  const low = balance < LOW;
+
+  const statusOf = (d: Decision): Column["id"] => {
+    const r = review(d.currentLimit, d.proposal.limit);
+    if (r !== "needs-approval") return r;
+    const v = verdicts[d.id];
+    return v === "approved" ? "auto" : v === "rejected" ? "rejected" : "needs-approval";
+  };
+
+  const pending = decisions.filter((d) => statusOf(d) === "needs-approval").length;
+  const owed = bills.filter((b) => !paid[b.agent.label]).reduce((s, b) => s + b.total, 0);
 
   return (
-    <div className="grid gap-3 px-4 sm:px-6 lg:grid-cols-2">
-      <Panel title={`Epoch ${epoch.id}`} sub={`Due ${new Date(epoch.dueAt).toUTCString().replace("GMT", "UTC")}`}>
-        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <span className="text-xs text-muted">{closed ? "Bills issued as 402 responses" : `${bills.length} borrowers with open loans`}</span>
-          <button onClick={() => setClosed(true)} disabled={closed} className="rounded-lg bg-fg px-3 py-1.5 text-xs font-semibold text-bg transition hover:brightness-110 disabled:opacity-40">
-            {closed ? "Epoch closed" : "Close epoch"}
-          </button>
+    <div className="space-y-3 px-4 sm:px-6">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi icon="ledger" label={`Epoch ${epoch.id} bills`} value={hbar(owed)} pill={closed ? "billed" : "open"} tone={closed ? "warn" : "muted"} />
+        <Kpi icon="operator" label="Proposals pending" value={String(pending)} pill={pending ? "action needed" : "clear"} tone={pending ? "warn" : "ok"} />
+        <Kpi icon="bolt" label="x407 balance" value={hbar(balance)} pill={low ? "conserve" : "healthy"} tone={low ? "warn" : "ok"} />
+        <Kpi icon="check" label="Fee per loan" value={low ? "1.5 ℏ" : "1 ℏ"} pill="adaptive" tone="muted" />
+      </div>
+
+      <section className="rounded-2xl border border-line bg-panel p-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">Limit proposals</h2>
+            <p className="text-xs text-muted">The LLM proposes, code enforces: max 20 ℏ, at most +50% per epoch, operator approval above 10 ℏ.</p>
+          </div>
         </div>
-        <ul className="divide-y divide-line">
-          {bills.map((b) => {
-            const st = paid[b.agent.label];
+        <div className="mt-4 grid gap-3 lg:grid-cols-3">
+          {columns.map((c) => {
+            const list = decisions.filter((d) => statusOf(d) === c.id);
             return (
-              <li key={b.agent.label} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                <div>
-                  <div className="font-mono text-sm">{b.agent.name}</div>
-                  <div className="text-xs text-muted">
-                    {b.count} loan{b.count > 1 ? "s" : ""} · principal {hbar(b.principal)} + fee {hbar(b.count * FEE_PER_LOAN)}
-                  </div>
+              <div key={c.id} className="rounded-xl bg-surface-2 p-2.5">
+                <div className="flex items-center gap-2 px-1 pb-2.5">
+                  <span className={`size-2 rounded-full ${c.dot}`} />
+                  <span className="text-sm font-medium">{c.title}</span>
+                  <span className="rounded-full bg-surface px-1.5 text-[11px] text-muted tabular-nums">{list.length}</span>
+                  <span className="ml-auto text-[11px] text-muted">{c.hint}</span>
                 </div>
-                {!closed ? (
-                  <span className="font-mono text-sm text-muted tabular-nums">{hbar(b.total)}</span>
-                ) : st ? (
-                  <span className={`${tag} ${st === "paid" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{st === "paid" ? "Repaid · limit +25%" : "Defaulted · limit 0 · subname pruned"}</span>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <span className={`${tag} mr-1 bg-warn-soft font-mono text-warn`}>402 · {hbar(b.total)}</span>
-                    <button onClick={() => setPaid({ ...paid, [b.agent.label]: "paid" })} className="rounded-md border border-line px-2 py-0.5 text-xs font-medium hover:bg-surface">
-                      Mark repaid
-                    </button>
-                    <button onClick={() => setPaid({ ...paid, [b.agent.label]: "defaulted" })} className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-bad hover:bg-surface">
-                      Mark default
-                    </button>
-                  </div>
-                )}
-              </li>
+                <div className="space-y-2.5">
+                  {list.map((d) => (
+                    <ProposalCard key={d.id} d={d} status={c.id} onDecide={c.id === "needs-approval" ? (v) => setVerdicts({ ...verdicts, [d.id]: v }) : undefined} />
+                  ))}
+                  {list.length === 0 && <div className="rounded-xl border border-dashed border-line px-3 py-6 text-center text-xs text-muted">Nothing here</div>}
+                </div>
+              </div>
             );
           })}
-        </ul>
-        {closed && <p className="border-t border-line px-4 py-3 text-xs text-muted">GET /credit/bill/:label now answers 402. Repayments are verified on the mirror node before they are marked repaid.</p>}
-      </Panel>
+        </div>
+      </section>
 
-      <Panel title="Limit proposals from the LLM" sub="Guardrails: max 20 ℏ, at most +50% per epoch, operator approval above 10 ℏ.">
-        <ul className="divide-y divide-line">
-          {decisions.map((d) => {
-            const r = review(d.currentLimit, d.proposal.limit);
-            const v = verdicts[d.id];
-            return (
-              <li key={d.id} className="px-4 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-sm">{d.borrower}.credit.x407.eth</span>
-                  <span className="font-mono text-sm tabular-nums">
-                    {hbar(d.currentLimit)} → <b>{hbar(d.proposal.limit)}</b>
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-muted">“{d.proposal.reason}”</p>
-                <div className="mt-2 flex items-center gap-1.5">
-                  {r === "rejected" && <span className={`${tag} bg-bad-soft text-bad`}>Blocked by guardrail</span>}
-                  {r === "auto" && <span className={`${tag} bg-ok-soft text-ok`}>Applied automatically</span>}
-                  {r === "needs-approval" &&
-                    (v ? (
-                      <span className={`${tag} ${v === "approved" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{v === "approved" ? "Approved by operator" : "Rejected by operator"}</span>
-                    ) : (
-                      <>
-                        <button onClick={() => setVerdicts({ ...verdicts, [d.id]: "approved" })} className="inline-flex items-center gap-1 rounded-md bg-fg px-2 py-0.5 text-xs font-medium text-bg">
-                          <Icon name="check" className="size-3" /> Approve
-                        </button>
-                        <button onClick={() => setVerdicts({ ...verdicts, [d.id]: "rejected" })} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-xs font-medium">
-                          <Icon name="x" className="size-3" /> Reject
-                        </button>
-                      </>
-                    ))}
-                  <span className="ml-auto font-mono text-[10px] text-muted">logged to HCS</span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </Panel>
+      <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr]">
+        <section className="rounded-2xl border border-line bg-panel">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+            <div>
+              <h2 className="text-base font-semibold">Epoch {epoch.id} billing</h2>
+              <p className="text-xs text-muted">Due {new Date(epoch.dueAt).toUTCString().replace("GMT", "UTC")}</p>
+            </div>
+            <button onClick={() => setClosed(true)} disabled={closed} className="rounded-full bg-fg px-4 py-1.5 text-xs font-semibold text-bg transition hover:brightness-110 disabled:opacity-40">
+              {closed ? "Epoch closed" : "Close epoch"}
+            </button>
+          </div>
+          <ul className="divide-y divide-line">
+            {bills.map((b) => {
+              const st = paid[b.agent.label];
+              return (
+                <li key={b.agent.label} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <Avatar agent={b.agent} size={36} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">{b.agent.name}</div>
+                    <div className="text-xs text-muted">
+                      {b.count} loan{b.count > 1 ? "s" : ""} · principal {hbar(b.principal)} + fee {hbar(b.count * FEE_PER_LOAN)}
+                    </div>
+                  </div>
+                  {!closed ? (
+                    <span className="text-sm font-medium tabular-nums">{hbar(b.total)}</span>
+                  ) : st ? (
+                    <span className={`${tag} ${st === "paid" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{st === "paid" ? "Repaid · limit +25%" : "Defaulted · subname pruned"}</span>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <span className={`${tag} bg-warn-soft text-warn`}>402 · {hbar(b.total)}</span>
+                      <button onClick={() => setPaid({ ...paid, [b.agent.label]: "paid" })} className="rounded-md border border-line px-2 py-0.5 text-xs font-medium hover:bg-surface">
+                        Repaid
+                      </button>
+                      <button onClick={() => setPaid({ ...paid, [b.agent.label]: "defaulted" })} className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-bad hover:bg-surface">
+                        Default
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {closed && <p className="border-t border-line px-4 py-3 text-xs text-muted">GET /credit/bill/:label now answers 402. Repayments are verified on the mirror node before they are marked repaid.</p>}
+        </section>
 
-      <Panel title="Adaptive pricing" sub="Drag the balance to see how the agent reacts." className="lg:col-span-2">
-        <div className="px-4 py-4">
-          <div className="flex justify-end">
+        <section className="rounded-2xl border border-line bg-panel p-4">
+          <h2 className="text-base font-semibold">Adaptive pricing</h2>
+          <p className="text-xs text-muted">Below {LOW} ℏ the agent raises its fee and tightens new limits.</p>
+          <Gauge value={balance} />
+          <input type="range" min={0} max={100} step={0.5} value={balance} onChange={(e) => setBalance(Number(e.target.value))} className="w-full accent-[var(--accent)]" aria-label="x407 balance" />
+          <div className="mt-2 flex justify-center">
             <span className={`${tag} ${low ? "bg-warn-soft text-warn" : "bg-ok-soft text-ok"}`}>{low ? "Conserve mode: fee 1.5 ℏ, new limits tightened" : "Healthy: fee 1 ℏ, limits may grow"}</span>
           </div>
-          <input type="range" min={0} max={100} step={0.5} value={balance} onChange={(e) => setBalance(Number(e.target.value))} className="mt-3 w-full accent-[var(--accent)]" aria-label="x407 balance" />
-          <div className="flex justify-between font-mono text-[11px] text-muted tabular-nums">
-            <span>0 ℏ</span>
-            <span className="text-fg">balance {hbar(balance)}</span>
-            <span>100 ℏ</span>
-          </div>
-        </div>
-      </Panel>
+        </section>
+      </div>
     </div>
   );
 }
