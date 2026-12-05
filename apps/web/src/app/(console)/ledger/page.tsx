@@ -1,5 +1,5 @@
 import { LedgerTable } from "@/components/ledger-table";
-import { Chip, hbar, PageHead } from "@/components/ui";
+import { Chip, PageHead, Hbar } from "@/components/ui";
 import { margin } from "@/lib/credit";
 import { HCS_TOPIC, hcsFees, ledger, x407Balance, type LedgerEntry } from "@/lib/mock";
 
@@ -45,10 +45,10 @@ export default function LedgerPage() {
       <div className="px-4 sm:px-6">
         <section className="grid divide-line rounded-2xl border border-line bg-panel sm:grid-cols-2 sm:divide-x xl:grid-cols-4">
           {[
-            { label: "Demo-period margin", value: hbar(m.net), pill: m.net >= 0 ? "positive" : "negative", tone: m.net >= 0 ? "ok" : "bad" },
-            { label: "x407 account balance", value: hbar(x407Balance), pill: "self-funded", tone: "muted" },
-            { label: "Principal lent", value: hbar(lent), pill: `${ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").length} loans`, tone: "muted" },
-            { label: "Fee per loan", value: "1 ℏ", pill: "max 20 ℏ / borrower", tone: "muted" },
+            { label: "Demo-period margin", value: <Hbar n={m.net} />, pill: m.net >= 0 ? "positive" : "negative", tone: m.net >= 0 ? "ok" : "bad" },
+            { label: "x407 account balance", value: <Hbar n={x407Balance} />, pill: "self-funded", tone: "muted" },
+            { label: "Principal lent", value: <Hbar n={lent} />, pill: `${ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").length} loans`, tone: "muted" },
+            { label: "Fee per loan", value: <Hbar n={1} />, pill: "max 20 HBAR / borrower", tone: "muted" },
           ].map((k) => (
             <div key={k.label} className="border-b border-line p-5 last:border-b-0 sm:border-b-0">
               <div className="text-xs text-muted">{k.label}</div>
@@ -67,7 +67,7 @@ export default function LedgerPage() {
                 <span className="h-3 w-0.5 rounded-full" style={{ background: s.color }} />
                 {s.title}
               </div>
-              <div className="mt-1 text-xl font-semibold tabular-nums">{hbar(s.total)}</div>
+              <div className="mt-1 text-xl font-semibold tabular-nums"><Hbar n={s.total} /></div>
               <Barcode color={s.color} match={s.match} />
               <div className="mt-2 text-[11px] text-muted">{s.note}</div>
             </div>
@@ -78,7 +78,7 @@ export default function LedgerPage() {
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <div className="text-xs text-muted">Where the margin comes from</div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums">{hbar(gross)} gross flow</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums"><Hbar n={gross} /> gross flow</div>
             </div>
             <div className="flex gap-4 text-xs text-muted">
               {parts.map((p) => (
@@ -97,7 +97,7 @@ export default function LedgerPage() {
                   <div key={p.label} style={{ flex: p.value }} className="min-w-12">
                     <div className="mb-2 border-l border-line pl-2 text-sm font-medium tabular-nums">{pct}%</div>
                     <div className="h-2 rounded-full" style={{ background: p.color }} />
-                    <div className="mt-1.5 text-[11px] text-muted tabular-nums">{hbar(p.value)}</div>
+                    <div className="mt-1.5 text-[11px] text-muted tabular-nums"><Hbar n={p.value} /></div>
                   </div>
                 );
               })}

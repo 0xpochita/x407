@@ -11,7 +11,7 @@ const agentEndpoints = [
 
 const rules = [
   "Provider and borrower must be on different teams. x407 agents are never providers.",
-  "Max principal is 20 ℏ per borrower.",
+  "Max principal is 20 HBAR per borrower.",
   "Default: credit.status becomes defaulted, limit drops to 0, subname is pruned.",
   "HTS barter: associate the token first, or enable auto-association.",
 ];

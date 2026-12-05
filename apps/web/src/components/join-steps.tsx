@@ -4,12 +4,12 @@ import { useState } from "react";
 import { findAgent } from "@/lib/mock";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Icon, type IconName } from "./icons";
-import { Avatar } from "./ui";
+import { Avatar, Hbar } from "./ui";
 
 const steps: { title: string; body: string; icon: IconName; file: string; code: string }[] = [
   {
     title: "Register",
-    body: "Send your team label, Hedera account and agent URL. You get <label>.credit.x407.eth with a starting credit.limit of 5 ℏ.",
+    body: "Send your team label, Hedera account and agent URL. You get <label>.credit.x407.eth with a starting credit.limit of 5 HBAR.",
     icon: "plus",
     file: "terminal",
     code: `curl -X POST https://x407.app/credit/register \\
@@ -28,7 +28,7 @@ if (res.status === 402)
   },
   {
     title: "Repay at epoch close",
-    body: "Your bill is principal plus 1 ℏ per loan. Pay it with any x402 client. Repaying on time raises your limit by 25%.",
+    body: "Your bill is principal plus 1 HBAR per loan. Pay it with any x402 client. Repaying on time raises your limit by 25%.",
     icon: "check",
     file: "repay.ts",
     code: `import { payBill } from "x407"
@@ -72,7 +72,9 @@ function Illustration({ i }: { i: number }) {
       <div className="flex items-center gap-2">
         <HederaLogo className="size-9 text-fg" />
         <div className="text-left">
-          <div className="text-lg font-semibold tabular-nums">4 ℏ</div>
+          <div className="text-lg font-semibold tabular-nums">
+            <Hbar n={4} />
+          </div>
           <div className="text-[10px] text-ok">limit +25%</div>
         </div>
       </div>

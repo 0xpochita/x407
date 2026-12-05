@@ -6,7 +6,7 @@ import { useState } from "react";
 import { agents, epoch, findAgent, HCS_TOPIC } from "@/lib/mock";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Icon, type IconName } from "./icons";
-import { Avatar, hbar, StatusDot } from "./ui";
+import { Avatar, StatusDot, Hbar } from "./ui";
 
 const nav: { href: string; label: string; icon: IconName }[] = [
   { href: "/dashboard", label: "Dashboard", icon: "grid" },
@@ -120,7 +120,7 @@ export function Sidebar() {
                     </span>
                   </span>
                   <span className="flex-1 truncate font-mono text-[13px]">{a.label}</span>
-                  <span className="font-mono text-[11px] text-muted tabular-nums">{hbar(a.limit)}</span>
+                  <span className="font-mono text-[11px] text-muted tabular-nums"><Hbar n={a.limit} /></span>
                 </Link>
               </li>
             ))}

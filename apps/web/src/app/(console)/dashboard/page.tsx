@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { HederaLogo } from "@/components/brand";
 import { ResolveBox } from "@/components/resolve-box";
-import { Avatar, Chip, hbar, PageHead, StatusPill } from "@/components/ui";
+import { Avatar, Chip, PageHead, StatusPill, Hbar } from "@/components/ui";
 import { margin } from "@/lib/credit";
 import { agents, avgScoreHistory, epoch, hcsFees, ledger, NOW, type Agent } from "@/lib/mock";
 
@@ -99,13 +99,13 @@ export default function DashboardPage() {
         </Slant>
         <Slant accent="var(--warn)" index={3}>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Credit outstanding</div>
-          <div className="mt-2 text-4xl font-semibold tabular-nums">{hbar(outstanding)}</div>
-          <div className="mt-1 text-sm text-muted">of {hbar(capacity)} in published limits</div>
+          <div className="mt-2 text-4xl font-semibold tabular-nums"><Hbar n={outstanding} /></div>
+          <div className="mt-1 text-sm text-muted">of <Hbar n={capacity} /> in published limits</div>
         </Slant>
         <Slant accent="var(--ok)" index={4}>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Demo-period margin</div>
-          <div className={`mt-2 text-4xl font-semibold tabular-nums ${m.net >= 0 ? "text-ok" : "text-bad"}`}>{hbar(m.net)}</div>
-          <div className="mt-1 text-sm text-muted">fees {hbar(m.fees)} · costs {hbar(m.inputs)}</div>
+          <div className={`mt-2 text-4xl font-semibold tabular-nums ${m.net >= 0 ? "text-ok" : "text-bad"}`}><Hbar n={m.net} /></div>
+          <div className="mt-1 text-sm text-muted">fees <Hbar n={m.fees} /> · costs <Hbar n={m.inputs} /></div>
         </Slant>
       </div>
 
@@ -159,8 +159,8 @@ export default function DashboardPage() {
                         <span className="w-10 text-right tabular-nums">{util}%</span>
                       </div>
                     </td>
-                    <td className="px-4 py-3 tabular-nums">{hbar(a.limit)}</td>
-                    <td className="px-4 py-3 tabular-nums">{hbar(a.used)}</td>
+                    <td className="px-4 py-3 tabular-nums"><Hbar n={a.limit} /></td>
+                    <td className="px-4 py-3 tabular-nums"><Hbar n={a.used} /></td>
                     <td className="px-4 py-3">
                       <StatusPill status={a.status} test={a.isTest} />
                     </td>

@@ -1,9 +1,22 @@
 import Image from "next/image";
 import { Fragment } from "react";
 import { hashscan, type Agent, type Status } from "@/lib/mock";
+import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
 
-export const hbar = (n: number) => `${+n.toFixed(2)} ℏ`;
+export const hbar = (n: number) => `${+n.toFixed(2)} HBAR`;
+
+export function Hbar({ n, sign = "" }: { n: number; sign?: string }) {
+  return (
+    <span className="inline-flex items-center gap-[0.3em] whitespace-nowrap">
+      <HederaLogo className="size-[0.9em] shrink-0" />
+      <span>
+        {sign}
+        {+n.toFixed(2)} HBAR
+      </span>
+    </span>
+  );
+}
 
 export const shortTx = (tx: string) => {
   const [acc, ts] = tx.split("@");
@@ -53,7 +66,7 @@ export function TxLink({ tx }: { tx: string }) {
   );
 }
 
-export function Stat({ label, value, tone }: { label: string; value: string; tone?: "ok" | "bad" | "accent" }) {
+export function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "ok" | "bad" | "accent" }) {
   const color = tone === "ok" ? "text-ok" : tone === "bad" ? "text-bad" : tone === "accent" ? "text-accent" : "";
   return (
     <div className="rounded-xl border border-line bg-panel p-3">

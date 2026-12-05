@@ -6,7 +6,7 @@ import { agents, ERC8004, hcsFees, ledger, publicAgent, x407Balance, type Agent 
 import { BorrowSim } from "./borrow-sim";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Icon } from "./icons";
-import { Avatar, hbar, Stat, StatusPill, TxLink } from "./ui";
+import { Avatar, Stat, StatusPill, TxLink, Hbar } from "./ui";
 
 type Rec = { key: string; value: string; std: string; by: string; verified?: boolean };
 
@@ -92,18 +92,18 @@ function Detail({ agent }: { agent: Agent }) {
 
       {agent.isSelf ? (
         <div className="grid grid-cols-2 gap-2">
-          <Stat label="Balance" value={hbar(x407Balance)} />
-          <Stat label="Demo-period margin" value={hbar(m.net)} tone={m.net >= 0 ? "ok" : "bad"} />
+          <Stat label="Balance" value={<Hbar n={x407Balance} />} />
+          <Stat label="Demo-period margin" value={<Hbar n={m.net} />} tone={m.net >= 0 ? "ok" : "bad"} />
           <Stat label="ERC-8004 agent ID" value={`#${ERC8004.agentId}`} />
           <Stat label="Active borrowers" value={String(agents.filter((a) => !a.isSelf && a.status === "active").length)} />
         </div>
       ) : (
         <div>
           <div className="grid grid-cols-2 gap-2">
-            <Stat label="credit.limit" value={hbar(agent.limit)} />
+            <Stat label="credit.limit" value={<Hbar n={agent.limit} />} />
             <Stat label="credit.score" value={String(agent.score)} tone="accent" />
-            <Stat label="Open debt" value={hbar(agent.used)} />
-            <Stat label="Available" value={hbar(Math.max(0, agent.limit - agent.used))} tone={agent.limit - agent.used > 0 ? "ok" : "bad"} />
+            <Stat label="Open debt" value={<Hbar n={agent.used} />} />
+            <Stat label="Available" value={<Hbar n={Math.max(0, agent.limit - agent.used)} />} tone={agent.limit - agent.used > 0 ? "ok" : "bad"} />
           </div>
           <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface">
             <div className={`h-full rounded-full ${util >= 100 ? "bg-bad" : "bg-accent"}`} style={{ width: `${util}%` }} />
@@ -155,8 +155,8 @@ function Detail({ agent }: { agent: Agent }) {
             <li key={e.id} className="flex items-start justify-between gap-3 text-sm">
               <div className="min-w-0">
                 <span className="font-medium">{e.type}</span>
-                {e.amount > 0 && <span className="ml-1.5 tabular-nums">{hbar(e.amount)}</span>}
-                {e.fee ? <span className="ml-1 text-ok">+{hbar(e.fee)}</span> : null}
+                {e.amount > 0 && <span className="ml-1.5 tabular-nums"><Hbar n={e.amount} /></span>}
+                {e.fee ? <span className="ml-1 text-ok">+<Hbar n={e.fee} /></span> : null}
                 {e.reason && <div className="text-xs text-muted">{e.reason}</div>}
                 <div className="font-mono text-[10px] text-muted">
                   epoch {e.epoch} · {e.stream}

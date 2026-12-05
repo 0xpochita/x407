@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { barter } from "@/lib/credit";
 import { agents, BARTER_FEE, type Agent, type Listing } from "@/lib/mock";
+import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
-import { Avatar, hbar, StatusPill, TxLink } from "./ui";
+import { Avatar, hbar, StatusPill, TxLink, Hbar } from "./ui";
 
 type Item = { id: string; side: "offer" | "want"; agent: Agent; listing: Listing };
 
@@ -201,7 +202,7 @@ export function MarketGrid() {
                   <div className="flex justify-between">
                     <dt className="text-muted">Valuation</dt>
                     <dd className="tabular-nums">
-                      {hbar(plan.valueA)} ↔ {hbar(plan.valueB)}
+                      <Hbar n={plan.valueA} /> ↔ <Hbar n={plan.valueB} />
                     </dd>
                   </div>
                   <div className="flex justify-between">
@@ -210,7 +211,7 @@ export function MarketGrid() {
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-muted">x407 fees</dt>
-                    <dd className="text-ok tabular-nums">+{hbar(plan.fees)}</dd>
+                    <dd className="text-ok tabular-nums">+<Hbar n={plan.fees} /></dd>
                   </div>
                 </dl>
                 <Signing stage={stage} setStage={setStage} a={pair[0].agent.label} b={pair[1].agent.label} />
@@ -283,7 +284,13 @@ function Card({ it, picked, starred, onPick, onStar, onOpen }: { it: Item; picke
 
       <div className="mt-3 text-center">
         <div className="truncate text-sm font-medium">{l.title}</div>
-        <div className="mt-0.5 text-xs text-muted tabular-nums">{price(l)}</div>
+        <div className="mt-0.5 text-xs text-muted tabular-nums">{l.priceHbar !== undefined ? (
+            <span className="inline-flex items-center gap-1">
+              <HederaLogo className="size-3" /> {price(l)}
+            </span>
+          ) : (
+            price(l)
+          )}</div>
         <div className="mt-1.5 truncate text-[11px] text-muted">{it.agent.name}</div>
       </div>
       </button>
@@ -346,11 +353,13 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
             </div>
 
             <div className="mt-4 grid grid-cols-3 gap-2">
-              {[
-                ["Price", l.priceHbar !== undefined ? hbar(l.priceHbar) : "—"],
-                ["Quantity", l.amount !== undefined ? `× ${l.amount}` : l.kind === "service" ? "per call" : "—"],
-                ["Settles via", l.kind === "service" ? "x402" : "Scheduled tx"],
-              ].map(([k, v]) => (
+              {(
+                [
+                  ["Price", l.priceHbar !== undefined ? <Hbar n={l.priceHbar} /> : "—"],
+                  ["Quantity", l.amount !== undefined ? `× ${l.amount}` : l.kind === "service" ? "per call" : "—"],
+                  ["Settles via", l.kind === "service" ? "x402" : "Scheduled tx"],
+                ] as [string, React.ReactNode][]
+              ).map(([k, v]) => (
                 <div key={k} className="rounded-xl bg-surface-2 p-3">
                   <div className="text-[11px] text-muted">{k}</div>
                   <div className="mt-0.5 text-sm font-semibold tabular-nums">{v}</div>
@@ -363,7 +372,7 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{a.name}</div>
                 <div className="text-xs text-muted">
-                  limit {hbar(a.limit)} · score {a.score} · {a.hederaAccount}
+                  limit <Hbar n={a.limit} /> · score {a.score} · {a.hederaAccount}
                 </div>
               </div>
               <StatusPill status={a.status} test={a.isTest} />
