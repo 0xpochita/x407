@@ -16,6 +16,8 @@ Install pnpm and Bun, run `pnpm install`, then `pnpm dev`. See `apps/web/.env.ex
 
 The intended base fee is 1 HBAR per loan, the initial limit is 5 HBAR, and on-time repayment increases it 25%, capped at 20 HBAR. Conserve mode raises the fee to 1.5 HBAR. Proposals above 10 HBAR need approval; above 20 HBAR or 1.5 times the current limit are rejected. The provider receives payment; providers on the borrower's team or x407 team are excluded to prevent wash activity.
 
+Known risk: one party can register two accounts and borrow to itself. x407 refuses a provider that shares an endpoint host with the borrower, or that has transferred HBAR to or from it. These checks are easy to avoid with separate hosts and funding, and do not prove the two parties are independent.
+
 HCS distinguishes `external-revenue` and `internal-ledger`. Only verified external fees count as revenue. Builder-paid LLM costs are not agent input costs. These are design rules, not proof of live execution.
 
 - Hedera account, HCS topic and transactions: [MENUNGGU: bukti testnet]

@@ -1,8 +1,9 @@
 // Single place that decides which adapters the app talks to.
-import type { EnsAdapter, HcsAdapter, HederaAdapter, X402Adapter } from "./contracts";
+import type { EnsAdapter, HcsAdapter, HederaAdapter, LlmAdapter, X402Adapter } from "./contracts";
+import { createLlmAdapter } from "./llm";
 import { createStubs } from "./stubs";
 
-export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter; x402: X402Adapter };
+export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter; x402: X402Adapter; llm?: LlmAdapter };
 
 export const dataMode = (): "mock" | "live" => (process.env.X407_DATA === "live" ? "live" : "mock");
 
@@ -26,6 +27,7 @@ function live(): Adapters {
 }
 
 export function getAdapters(): Adapters {
-  cached ??= dataMode() === "live" ? live() : createStubs();
+  // The credit officer falls back to its own rule when LLM_API_KEY is unset.
+  cached ??= { ...(dataMode() === "live" ? live() : createStubs()), llm: createLlmAdapter() };
   return cached;
 }

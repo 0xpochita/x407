@@ -71,4 +71,51 @@ await e.approveDecision(String(sequenceNumber), true);
 assert.equal((await s.ens.getCredit("beta"))!.limit, 7);
 await assert.rejects(e.approveDecision(String(sequenceNumber), true), status(409));
 
+// credit officer: review() decides, one raise per repayment
+const t = createStubs([]);
+let next = { limit: 6, score: 70, reason: 'source: "rule"; review: auto; x' };
+let down = false;
+const o = createEngine({ ...t, llm: { proposeLimit: async () => (down ? Promise.reject(new Error("down")) : next) } }, { now: () => new Date(clock) });
+await o.register({ label: "ann", account: "0.0.1", url: "https://ann.example" });
+await o.register({ label: "bob", account: "0.0.2", url: "https://bob.example" });
+await o.register({ label: "sock", account: "0.0.3", url: "https://www.ann.example/x" });
+await o.register({ label: "kin", account: "0.0.4", url: "https://kin.example" });
+t.payments.push({ from: "0.0.4", to: "0.0.1", tinybar: 5, ts: "2026-12-05T00:00:00Z", txId: "k" });
+const ann = (payTo: string, id: string) => o.pay({ label: "ann", invoiceId: id, requirements: req(payTo, 1) });
+for (const [payTo, why] of [["0.0.3", /endpoint host/], ["0.0.4", /transferred HBAR/]] as const) {
+  const r = await ann(payTo, `w${payTo}`);
+  assert.ok(!r.ok && why.test(r.reason));
+}
+const cycle = async (n: number) => {
+  clock += 1000;
+  assert.equal((await ann("0.0.2", `p${n}`)).ok, true);
+  await o.closeEpoch(3600);
+  clock += 1000;
+  t.payments.push({ from: "0.0.1", to: STUB_SELF_ACCOUNT, tinybar: (await o.bill("ann"))!.totalTinybar, ts: new Date(clock).toISOString(), txId: `repay-${n}` });
+  const res = await o.settle("ann");
+  assert.equal(res.ok, true);
+  return res;
+};
+const limit = async () => (await t.ens.getCredit("ann"))!.limit;
+const pending = async () => pendingDecisions(await o.read(), new Map([["ann", await limit()]]));
+await cycle(1);
+assert.equal(await limit(), 6);
+next = { ...next, limit: 7 };
+assert.equal((await o.reviewLimit("ann")).verdict, "rejected");
+assert.equal(await limit(), 6);
+const blocked = (await pending())[0];
+await assert.rejects(o.approveDecision(blocked.id, true), status(409));
+next = { ...next, limit: 20 };
+await cycle(2);
+assert.equal(await limit(), 6);
+await t.ens.setCredit("ann", { limit: 8 });
+next = { ...next, limit: 11 };
+await cycle(3);
+assert.equal(await limit(), 8);
+await o.approveDecision((await pending())[0].id, true);
+assert.equal(await limit(), 11);
+down = true;
+await cycle(4);
+assert.equal(await limit(), 13.75);
+
 console.log("engine ok");

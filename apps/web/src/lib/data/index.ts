@@ -48,7 +48,7 @@ export function toLedger(records: HcsRecord[]): LedgerEntry[] {
       fee: r.type === "repay" ? tinybarToHbar(r.feeTinybar ?? 0) : undefined,
       txId: r.txId ?? "",
       ts: r.ts,
-      reason: r.type === "register" ? undefined : (r.reason ?? r.proposal?.reason),
+      reason: r.type === "register" ? undefined : [r.reason, r.proposal?.reason].filter(Boolean).join(" · ") || undefined,
       origin: r.origin,
     }));
 }
