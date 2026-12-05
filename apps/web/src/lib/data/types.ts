@@ -9,6 +9,8 @@ export type Snapshot = {
   epoch: { id: number; openedAt: string; dueAt: string };
   balance: number;
   hcsFees: number;
+  /** Live mode: x407 endpoints as read from its ENS records. */
+  selfEndpoints?: { web?: string; mcp?: string; a2a?: string };
   /** Fee quoted for the next loan (F10.1). */
   feeHbar: number;
   avgScoreHistory: number[];
@@ -22,9 +24,9 @@ export type Snapshot = {
 };
 
 /** Public JSON of an agent. Live mode never advertises an endpoint that was not read from ENS. */
-export const liveAgent = (a: Agent, mode: Snapshot["mode"]) => ({
+export const liveAgent = (a: Agent, mode: Snapshot["mode"], self: Snapshot["selfEndpoints"] = {}) => ({
   ...publicAgent(a),
-  ...(mode === "live" && a.isSelf && { endpoints: a.endpoint ? { web: a.endpoint } : {} }),
+  ...(mode === "live" && a.isSelf && { endpoints: self }),
   source: mode,
 });
 

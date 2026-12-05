@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { margin } from "@/lib/credit";
-import type { Snapshot } from "@/lib/data/types";
-import { publicAgent, type Agent } from "@/lib/mock";
+import { liveAgent, type Snapshot } from "@/lib/data/types";
+import type { Agent } from "@/lib/mock";
 import { BorrowSim } from "./borrow-sim";
 import { useData } from "./data";
 import { EnsLogo, HederaLogo } from "./brand";
@@ -12,12 +12,14 @@ import { Avatar, Stat, StatusPill, TxLink, Hbar } from "./ui";
 
 type Rec = { key: string; value: string; std: string; by: string; verified?: boolean };
 
-function records(a: Agent, { mode, erc8004 }: Snapshot): Rec[] {
+function records(a: Agent, { mode, erc8004, selfEndpoints }: Snapshot): Rec[] {
   // Live mode lists only what was read from ENS; nothing is assumed to be set or verified.
   if (a.isSelf && mode === "live")
     return [
       { key: "agent-context", value: a.context, std: "ENSIP-26", by: "owner" },
       { key: "agent-endpoint[web]", value: a.endpoint, std: "ENSIP-26", by: "owner" },
+      { key: "agent-endpoint[mcp]", value: selfEndpoints?.mcp ?? "", std: "ENSIP-26", by: "owner" },
+      { key: "agent-endpoint[a2a]", value: selfEndpoints?.a2a ?? "", std: "ENSIP-26", by: "owner" },
       { key: "hedera.account", value: a.hederaAccount, std: "text", by: "owner" },
     ].filter((r) => r.value);
   if (a.isSelf)
@@ -124,7 +126,7 @@ function Detail({ agent }: { agent: Agent }) {
 
       {!agent.isSelf && <BorrowSim borrower={agent} />}
 
-      {agent.isSelf && mode === "mock" && (
+      {agent.isSelf && (mode === "mock" || snapshot.selfEndpoints?.mcp) && (
         <Section title="MCP tools">
           <ul className="space-y-1.5 font-mono text-xs">
             <li className="rounded-lg bg-surface-2 px-3 py-2">check_credit(name)</li>
@@ -183,12 +185,12 @@ function Detail({ agent }: { agent: Agent }) {
 }
 
 function AgentView({ agent }: { agent: Agent }) {
-  const { mode } = useData();
+  const { mode, selfEndpoints } = useData();
   const [copied, setCopied] = useState("");
-  const json = JSON.stringify({ ...publicAgent(agent), source: mode }, null, 2);
+  const json = JSON.stringify(liveAgent(agent, mode, selfEndpoints), null, 2);
   const blocks = [
     { id: "json", title: `GET /api/agents/${agent.label}`, body: json },
-    { id: "curl", title: "curl", body: `curl https://x407.app/api/agents/${agent.label}` },
+    { id: "curl", title: "curl", body: `curl ${mode === "live" ? "https://x407-live.vercel.app" : "https://x407.app"}/api/agents/${agent.label}` },
     {
       id: "sdk",
       title: "SDK (reads ENS directly, no x407 backend)",
