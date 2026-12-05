@@ -113,3 +113,27 @@ body {
     opacity: 0;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ascii-float {
+    animation: ascii-float 4.5s ease-in-out infinite;
+  }
+}
+
+@keyframes ascii-float {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .caret {
+    animation: caret 1s steps(1) infinite;
+  }
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
