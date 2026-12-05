@@ -175,6 +175,6 @@ export function Sidebar() {
 
 function Brand() {
   return (
-    <Link href="/dashboard" aria-label="x407 dashboard" className="block h-7 w-[82px] bg-fg" style={{ mask: wordmark, WebkitMask: wordmark }} />
+    <Link href="/" aria-label="x407 home" className="block h-7 w-[82px] bg-fg" style={{ mask: wordmark, WebkitMask: wordmark }} />
   );
 }
