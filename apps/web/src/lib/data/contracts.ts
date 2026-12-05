@@ -21,8 +21,7 @@ export type HcsType =
   | "offer"
   | "barter-propose"
   | "barter-executed"
-  | "barter-expired"
-  | "epoch"; // barter circle epoch event: reason = event name, txId = EVM tx hash
+  | "barter-expired";
 
 export type HcsStream = "external-revenue" | "internal-ledger";
 
