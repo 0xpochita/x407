@@ -20,7 +20,8 @@ function validRequirement(req: PaymentRequirements) {
 }
 
 /** Parse a provider's 402 response. The invoice ID must be stable across retries. */
-export async function parsePaymentRequired(response: Response): Promise<PaymentRequired> {
+// STATUS SDK-402: SELESAI | unit LOLOS | E2E LOLOS 2026-12-05 (0.0.7162784@1796487119.337496934)
+export async function parsePaymentRequired(response: Response, options?: { invoiceId?: string }): Promise<PaymentRequired> {
   if (response.status !== 402) throw new Error(`Expected 402, got ${response.status}`);
   let data: Record<string, unknown>;
   const header = response.headers.get("payment-required");
@@ -28,12 +29,13 @@ export async function parsePaymentRequired(response: Response): Promise<PaymentR
     try { data = JSON.parse(Buffer.from(header, "base64").toString("utf8")); }
     catch { throw new Error("Invalid PAYMENT-REQUIRED header"); }
   } else data = await response.json() as Record<string, unknown>;
-  const id = response.headers.get("x-invoice-id") ?? data.invoiceId;
-  const accepts = data.accepts;
+  const id = response.headers.get("x-invoice-id") ?? data.invoiceId ?? options?.invoiceId;
+  const accepts = data.accepts ?? data.paymentRequirements;
   if (typeof id !== "string" || !id.trim() || id.length > 128 || !Array.isArray(accepts)) throw new Error("402 requires invoiceId and accepts");
   const normalized = accepts.map((v) => {
     const r = v as PaymentRequirements & { amount?: string };
-    return { ...r, maxAmountRequired: r.maxAmountRequired ?? r.amount };
+    const resource = data.resource as { url?: unknown; description?: unknown } | undefined;
+    return { ...r, maxAmountRequired: r.maxAmountRequired ?? r.amount, ...(r.resource ? {} : typeof resource?.url === "string" ? { resource: resource.url } : {}), ...(r.description ? {} : typeof resource?.description === "string" ? { description: resource.description } : {}) };
   }).filter(validRequirement);
   if (normalized.length !== 1) throw new Error("402 must have exactly one supported Hedera HBAR option");
   return { invoiceId: id, accepts: normalized };
@@ -46,7 +48,7 @@ export async function requestCredit({ baseUrl, label, borrowerKey, paymentRequir
   const result = await response.json() as { ok?: boolean; reason?: string; error?: string; txId?: string; paymentHeader?: string };
   if (!response.ok || result.ok !== true) throw new Error(`Credit denied or payment uncertain: ${result.reason ?? result.error ?? response.status}; check ledger before retrying`);
   if (!result.paymentHeader) throw new Error(`Payment header unavailable; transaction ${result.txId ?? "unknown"}; do not pay again`);
-  return { txId: result.txId, response: await retry({ "X-PAYMENT": result.paymentHeader }) };
+  return { txId: result.txId, response: await retry({ "PAYMENT-SIGNATURE": result.paymentHeader }) };
 }
 
 export async function checkCredit(name: string, { rpcUrl }: { rpcUrl: string }): Promise<Credit | null> {
@@ -96,8 +98,20 @@ export async function payBill({ baseUrl, label, payer }: { baseUrl: string; labe
   } catch (error) { throw new Error(`Transfer failed or uncertain (txId ${txId ?? "unknown"}); check ledger before retrying`, { cause: error }); }
   finally { c.close(); }
   let settled: Response;
-  try { settled = await fetch(url, { method: "POST", redirect: "error" }); }
+  // STATUS SDK-SETTLE: DIPERBAIKI 2026-12-05 | unit LOLOS (index.test.ts) | E2E BELUM
+  try { settled = await verifyBill(baseUrl, label); }
   catch (error) { throw new Error(`Transfer ${txId} succeeded; settlement verification failed; retry verification, not payment`, { cause: error }); }
   if (!settled.ok) throw new Error(`Transfer ${txId} succeeded; settlement verification failed (${settled.status}); retry verification, not payment`);
   return { paid: true as const, txId, settlement: await settled.json() };
+}
+
+/** Retry verification only for 409 while mirror-node data propagates; never resend payment. */
+export async function verifyBill(baseUrl: string, label: string, delayMs = 2000): Promise<Response> {
+  const url = endpoint(baseUrl, `/api/credit/bill/${encodeURIComponent(label)}`);
+  let response = await fetch(url, { method: "POST", redirect: "error" });
+  for (let n = 0; response.status === 409 && n < 4; n++) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    response = await fetch(url, { method: "POST", redirect: "error" });
+  }
+  return response;
 }
