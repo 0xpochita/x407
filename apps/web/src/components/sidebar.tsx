@@ -51,7 +51,7 @@ export function Sidebar() {
       </div>
 
       <aside className={`${open ? "flex" : "hidden"} max-h-[calc(100dvh-3rem)] w-full shrink-0 flex-col overflow-y-auto border-r border-line bg-panel lg:flex lg:max-h-none lg:w-64`}>
-        <div className="hidden items-center justify-between border-b border-line px-4 py-3 lg:flex">
+        <div className="hidden h-14 items-center justify-center gap-3 border-b border-line px-4 lg:flex">
           <Brand />
           <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent">TESTNET</span>
         </div>
@@ -170,6 +170,6 @@ export function Sidebar() {
 
 function Brand() {
   return (
-    <Link href="/" aria-label="x407 home" className="block h-6 w-[70px] bg-fg" style={{ mask: wordmark, WebkitMask: wordmark }} />
+    <Link href="/" aria-label="x407 home" className="block h-7 w-[82px] bg-fg" style={{ mask: wordmark, WebkitMask: wordmark }} />
   );
 }
