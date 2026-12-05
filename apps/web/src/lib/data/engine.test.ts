@@ -174,4 +174,25 @@ assert.equal((await v.read()).filter((r) => r.type === "input").length, 1);
 const dear = await v.pay({ label: "vol", invoiceId: "v1", requirements: req("0.0.2", 1) });
 assert.ok(dear.ok && dear.fee === 1.5);
 
+// F2.5 sign-only: the loan counts while in flight and is voided if it never lands
+const x = createStubs([]);
+const state = new Map<string, "success" | "failed" | "missing">();
+const y = createEngine(
+  { ...x, x402: { pay: async () => { throw new Error("must not settle"); }, signPayment: async (_r, id) => ({ txId: `s-${id}`, paymentHeader: "h" }) }, txStatus: async (id) => state.get(id) ?? "missing" },
+  { now: () => new Date(clock) },
+);
+await y.register({ label: "buyer", account: "0.0.1", url: "https://b1.example" });
+await y.register({ label: "seller", account: "0.0.2", url: "https://s1.example" });
+for (const id of ["landed", "lost"]) {
+  const r = await y.pay({ label: "buyer", invoiceId: id, requirements: req("0.0.2", 1) });
+  assert.ok(r.ok && r.settledBy === "provider" && r.txId === `s-${id}`);
+}
+state.set("s-landed", "success");
+await y.closeEpoch(3600);
+await assert.rejects(y.bill("buyer"), status(409));
+assert.equal(openDebt(await y.read(), "buyer"), 2);
+clock += 6 * 60_000;
+assert.equal((await y.bill("buyer"))!.principalTinybar, hbarToTinybar(1));
+assert.equal(openDebt(await y.read(), "buyer"), 1);
+
 console.log("engine ok");

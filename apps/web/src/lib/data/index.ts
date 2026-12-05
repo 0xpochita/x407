@@ -4,7 +4,7 @@ import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, FEE_P
 import { dataMode, getAdapters } from "./adapters";
 import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
 import { getAgentIdentity, listCreditSubnames } from "./ens";
-import { borrowersOf, CLAIM, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
+import { borrowersOf, CLAIM, liveLoans, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
 import type { Snapshot } from "./types";
 
 const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -36,8 +36,9 @@ const SHOWN = new Set(["register", "loan", "repay", "default", "score", "decisio
 
 export function toLedger(records: HcsRecord[]): LedgerEntry[] {
   const labels = new Map([...borrowersOf(records).values()].map((b) => [b.account, b.label]));
+  const counted = new Set(liveLoans(records));
   return records
-    .filter((r) => SHOWN.has(r.type) && !(r.type === "decision" && (!r.borrower || r.reason === CLAIM)))
+    .filter((r) => (r.type !== "loan" || counted.has(r)) && SHOWN.has(r.type) && !(r.type === "decision" && (!r.borrower || r.reason === CLAIM)))
     .map((r) => ({
       id: String(r.sequenceNumber),
       type: r.type as LedgerEntry["type"],
@@ -50,7 +51,7 @@ export function toLedger(records: HcsRecord[]): LedgerEntry[] {
       fee: r.type === "repay" ? tinybarToHbar(r.feeTinybar ?? 0) : undefined,
       txId: r.txId ?? "",
       ts: r.ts,
-      reason: r.type === "register" ? undefined : [r.reason, r.proposal?.reason].filter(Boolean).join(" · ") || undefined,
+      reason: r.type === "register" || r.type === "loan" ? undefined : [r.reason, r.proposal?.reason].filter(Boolean).join(" · ") || undefined,
       origin: r.origin,
     }));
 }

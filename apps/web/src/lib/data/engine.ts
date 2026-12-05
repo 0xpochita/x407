@@ -71,7 +71,7 @@ const sum = (rs: HcsRecord[], f: (r: HcsRecord) => number | undefined) => rs.red
 /** Open principal in HBAR: loans minus repaid and written-off principal. */
 export function openDebt(records: HcsRecord[], label: string) {
   const mine = of(records, label);
-  const lent = sum(mine.filter((r) => r.type === "loan"), (r) => r.amountTinybar);
+  const lent = sum(liveLoans(mine), (r) => r.amountTinybar);
   const settled = sum(mine.filter((r) => r.type === "repay" || r.type === "default"), (r) => r.amountTinybar);
   return tinybarToHbar(Math.max(0, lent - settled));
 }
@@ -83,7 +83,7 @@ export function billOf(records: HcsRecord[], label: string) {
   if (!last) return null;
   const mine = of(records, label);
   const settledAt = Math.max(0, ...mine.filter((r) => r.type === "repay" || r.type === "default").map((r) => r.sequenceNumber));
-  const loans = mine.filter((r) => r.type === "loan" && r.sequenceNumber > settledAt && r.epoch <= last.id);
+  const loans = liveLoans(mine).filter((r) => r.sequenceNumber > settledAt && r.epoch <= last.id);
   if (!loans.length) return null;
   const principalTinybar = sum(loans, (r) => r.amountTinybar);
   // Each loan carries the fee quoted when it was made.
@@ -107,6 +107,18 @@ const host = (url: string) => {
 // A payment claim is written before money moves. HCS orders claims across server instances.
 export const CLAIM = "claim";
 const CLAIM_HOLDS_LIMIT_MS = 5 * 60_000;
+
+/** Loan signed by x407 and left for the provider to settle. */
+export const SIGNED = "signed";
+const VOID = "void: transfer never reached the ledger";
+// A signed Hedera transaction expires after two minutes; allow for mirror lag too.
+const VOID_AFTER_MS = 5 * 60_000;
+
+/** Loans that count: signed transfers that never happened are left out. */
+export function liveLoans(records: HcsRecord[]) {
+  const dead = new Set(records.filter((r) => r.reason === VOID).map((r) => r.invoiceId));
+  return records.filter((r) => r.type === "loan" && !dead.has(r.invoiceId));
+}
 
 /** Concurrent instances can log the same settlement twice; only the first one counts. */
 export function dedupe(records: HcsRecord[]) {
@@ -186,6 +198,23 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       if (Date.now() > deadline) throw new EngineError("The ledger is lagging. Nothing was paid; retry with a new invoiceId.", 503);
       await new Promise((r) => setTimeout(r, 1000));
     }
+  }
+
+  const confirmed = new Set<string>(); // cache only
+  /** Check signed loans on the mirror node. Returns the borrowers that still have one in flight. */
+  async function reconcile() {
+    const waiting = new Set<string>();
+    if (!a.txStatus) return waiting;
+    const records = await read();
+    for (const loan of liveLoans(records)) {
+      if (loan.reason !== SIGNED || !loan.txId || confirmed.has(loan.txId)) continue;
+      const status = await a.txStatus(loan.txId);
+      if (status === "success") confirmed.add(loan.txId);
+      else if (status === "failed" || now().getTime() - Date.parse(loan.ts) > VOID_AFTER_MS)
+        await publish({ type: "decision", stream: loan.stream, epoch: epochsOf(records).current, borrower: loan.borrower, invoiceId: loan.invoiceId, txId: loan.txId, reason: VOID });
+      else waiting.add(loan.borrower!.label!);
+    }
+    return waiting;
   }
 
   const pricing = async (records?: HcsRecord[]) => {
@@ -321,6 +350,7 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     const amount = tinybarToHbar(tinybar);
 
     return locked(async () => {
+      await reconcile();
       const records = await read();
       const borrowers = borrowersOf(records);
       const b = borrowers.get(input.label);
@@ -376,15 +406,17 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       }
       claimed.add(invoiceId);
       // A failed or unknown payment keeps the invoice claimed: it may have reached the network.
-      const paid = await a.x402.pay(req, invoiceId);
-      const log = await publish({ ...base, type: "loan", provider: { account: req.payTo, team: provider!.team }, feeTinybar: hbarToTinybar(price.fee), txId: paid.txId, origin: input.origin === "marketplace" ? "marketplace" : "direct" });
-      return { ok: true as const, txId: paid.txId, paymentHeader: paid.paymentHeader, amount, fee: price.fee, openDebt: round(borrower.used + amount), limit: borrower.limit, hcs: log };
+      const signOnly = a.x402.signPayment && a.txStatus;
+      const paid = signOnly ? await a.x402.signPayment!(req, invoiceId) : await a.x402.pay(req, invoiceId);
+      const log = await publish({ ...base, type: "loan", provider: { account: req.payTo, team: provider!.team }, feeTinybar: hbarToTinybar(price.fee), txId: paid.txId, ...(signOnly && { reason: SIGNED }), origin: input.origin === "marketplace" ? "marketplace" : "direct" });
+      return { ok: true as const, txId: paid.txId, paymentHeader: paid.paymentHeader, settledBy: signOnly ? ("provider" as const) : ("x407" as const), amount, fee: price.fee, openDebt: round(borrower.used + amount), limit: borrower.limit, hcs: log };
     });
   }
 
   async function closeEpoch(dueInSeconds = 24 * 3600) {
     if (!Number.isFinite(dueInSeconds) || dueInSeconds < 0 || dueInSeconds > 30 * 86400) throw new EngineError("dueInSeconds must be between 0 and 2592000");
     return locked(async () => {
+      await reconcile();
       const id = epochsOf(await read()).current;
       const dueAt = new Date(now().getTime() + dueInSeconds * 1000).toISOString();
       await publish({ type: "decision", stream: "internal-ledger", epoch: id, reason: `epoch ${id} closed; due ${dueAt}` });
@@ -395,6 +427,8 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
   }
 
   async function bill(label: string) {
+    const waiting = await locked(reconcile);
+    if (waiting.has(label)) throw new EngineError("A signed payment is still awaiting settlement. Try again in a few minutes.", 409);
     const records = await read();
     if (!borrowersOf(records).has(label)) throw new EngineError("Unknown borrower", 404);
     const found = billOf(records, label);
@@ -406,7 +440,8 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     const records = await read();
     const b = borrowersOf(records).get(label);
     if (!b) throw new EngineError("Unknown borrower", 404);
-    const due = billOf(records, label);
+    if ((await reconcile()).has(label)) return { ok: false as const, reason: "A signed payment is still awaiting settlement" };
+    const due = billOf(await read(), label);
     if (!due) return { ok: false as const, reason: "Nothing is owed" };
     const lastRepay = of(records, label).filter((r) => r.type === "repay").at(-1);
     const sinceIso = lastRepay && lastRepay.ts > due.closedAt ? lastRepay.ts : due.closedAt;
@@ -461,6 +496,7 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     return locked(async () => {
       const results: { label: string; outcome: "repaid" | "defaulted" | "failed"; detail?: string }[] = [];
       for (const b of borrowersOf(await read()).values()) {
+        if ((await reconcile()).has(b.label)) continue;
         const due = billOf(await read(), b.label);
         if (!due) continue;
         const forced = opts.force === b.label && b.stream === "internal-ledger";

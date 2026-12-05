@@ -1,15 +1,19 @@
 // Single place that decides which adapters the app talks to.
-import type { EnsAdapter, HcsAdapter, HederaAdapter, LlmAdapter, X402Adapter } from "./contracts";
+import type { EnsAdapter, HcsAdapter, HederaAdapter, LlmAdapter, PaymentRequirements, X402Adapter } from "./contracts";
 import { createEnsAdapter } from "./ens";
 import { createHcsAdapter } from "./hcs";
-import { createHederaAdapter } from "./hedera";
+import { createHederaAdapter, mirror, toMirrorTxId } from "./hedera";
 import { createLlmAdapter } from "./llm";
 import { buyInput, createX402Adapter, type InvoiceStore, type PaidInvoice } from "./x402";
 import { hbarToTinybar } from "./contracts";
 import { MAX_PRINCIPAL } from "../mock";
 import { createStubs } from "./stubs";
 
-export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter; x402: X402Adapter; llm?: LlmAdapter; buyQuote?: BuyQuote };
+/** F2.5: sign only, the provider settles. The transaction id is fixed at signing time. */
+export type X402 = X402Adapter & { signPayment?: (req: PaymentRequirements, invoiceId: string) => Promise<{ txId: string; paymentHeader?: string }> };
+export type TxStatus = "success" | "failed" | "missing";
+
+export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter; x402: X402; txStatus?: (txId: string) => Promise<TxStatus>; llm?: LlmAdapter; buyQuote?: BuyQuote };
 
 export type PurchasedQuote = { payTo: string; tinybar: number; txId: string; data: unknown };
 /** x407 buys a market quote over x402 (F8.1). */
@@ -42,6 +46,11 @@ function live(): Adapters {
     ens: createEnsAdapter(),
     hcs,
     hedera: createHederaAdapter(),
+    txStatus: async (txId) => {
+      const found = await mirror<{ transactions: { result: string }[] }>(`/api/v1/transactions/${toMirrorTxId(txId)}`);
+      if (!found?.transactions.length) return "missing";
+      return found.transactions.some((t) => t.result === "SUCCESS") ? "success" : "failed";
+    },
     buyQuote: (invoiceId) => buyInput(process.env.X407_QUOTE_URL || QUOTE_URL, invoiceId),
     // The adapter defaults to 1 HBAR per payment; the credit rules allow up to the principal cap.
     x402: createX402Adapter({ store: hcsInvoiceStore(hcs), maxTinybar: BigInt(hbarToTinybar(MAX_PRINCIPAL)) }),
