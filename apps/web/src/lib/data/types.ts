@@ -11,6 +11,8 @@ export type Snapshot = {
   hcsFees: number;
   /** Live mode: x407 endpoints as read from its ENS records. */
   selfEndpoints?: { web?: string; mcp?: string; a2a?: string };
+  /** Live mode: x407 identity records as read from ENS. */
+  selfIdentity?: SelfIdentity;
   /** Fee quoted for the next loan (F10.1). */
   feeHbar: number;
   avgScoreHistory: number[];
@@ -23,10 +25,16 @@ export type Snapshot = {
   errors: string[];
 };
 
+export type SelfIdentity = {
+  registration?: { key: string; agentId: number; verified: boolean };
+  paymentPreference?: string;
+  ownedAccounts?: { address: string; verified: boolean }[];
+};
+
 /** Public JSON of an agent. Live mode never advertises an endpoint that was not read from ENS. */
-export const liveAgent = (a: Agent, mode: Snapshot["mode"], self: Snapshot["selfEndpoints"] = {}) => ({
+export const liveAgent = (a: Agent, mode: Snapshot["mode"], self: Snapshot["selfEndpoints"] = {}, identity?: SelfIdentity) => ({
   ...publicAgent(a),
-  ...(mode === "live" && a.isSelf && { endpoints: self }),
+  ...(mode === "live" && a.isSelf && { endpoints: self, ...(identity && { identity }) }),
   source: mode,
 });
 

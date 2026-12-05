@@ -68,6 +68,9 @@ export function epochsOf(records: HcsRecord[]) {
 const of = (records: HcsRecord[], label: string) => records.filter((r) => r.borrower?.label === label);
 const sum = (rs: HcsRecord[], f: (r: HcsRecord) => number | undefined) => rs.reduce((s, r) => s + (f(r) ?? 0), 0);
 
+/** True once a borrower has a real loan or default on HCS. */
+export const hasBorrowed = (records: HcsRecord[], label: string) => liveLoans(of(records, label)).length > 0 || of(records, label).some((r) => r.type === "default");
+
 /** Open principal in HBAR: loans minus repaid and written-off principal. */
 export function openDebt(records: HcsRecord[], label: string) {
   const mine = of(records, label);
