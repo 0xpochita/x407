@@ -44,7 +44,8 @@ const describe = (e: LedgerEntry, label: string): { icon: IconName; tone: string
   if (e.type === "repay") return { icon: "check", tone: "text-ok", text: `Repaid ${hbar(e.amount)} + ${hbar(e.fee ?? 0)} fee` };
   if (e.type === "default") return { icon: "alert", tone: "text-bad", text: `Defaulted on ${hbar(e.amount)}` };
   if (e.type === "input") return { icon: "bolt", tone: "text-ok", text: `Sold risk score to x407 · ${hbar(e.amount)}` };
-  return { icon: "x", tone: "text-bad", text: "Loan rejected · anti-wash" };
+  if (e.reason?.startsWith("review ")) return { icon: "chevron", tone: "text-accent", text: `Limit review · ${e.reason.split(" ")[1]}` };
+  return { icon: "x", tone: "text-bad", text: "Loan rejected" };
 };
 
 export function NetworkCanvas({ selected, layer, onSelect }: { selected: string; layer: Layer; onSelect: (label: string) => void }) {

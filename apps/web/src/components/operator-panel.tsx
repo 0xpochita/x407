@@ -169,6 +169,18 @@ export function OperatorPanel() {
       </div>
 
       <section className="rounded-2xl border border-line bg-panel p-4">
+        {live && (
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted">Request a limit review:</span>
+            {snapshot.agents
+              .filter((a) => !a.isSelf && a.status === "active")
+              .map((a) => (
+                <button key={a.label} disabled={busy} onClick={() => void call("/api/decision/review", { label: a.label })} className="rounded-md border border-line px-2 py-0.5 text-xs font-medium hover:bg-surface disabled:opacity-40">
+                  {a.label}
+                </button>
+              ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold">Limit proposals</h2>

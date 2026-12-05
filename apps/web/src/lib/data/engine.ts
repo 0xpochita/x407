@@ -23,6 +23,7 @@ export type Config = {
   /** Builder-owned borrower accounts: internal ledger only (F9.2). */
   internalAccounts?: string[];
   now?: () => Date;
+  llmTimeoutMs?: number;
 };
 
 export type Borrower = { label: string; account: string; team: string; url: string; stream: HcsStream };
@@ -79,6 +80,17 @@ export function billOf(records: HcsRecord[], label: string) {
   return { label, loans: loans.length, principalTinybar, feeTinybar, totalTinybar: principalTinybar + feeTinybar, epoch: last.id, closedAt: first.closedAt, dueAt: first.dueAt };
 }
 
+// Engine-written reason of a reviewed proposal; keeps the limit the verdict was computed against.
+const REVIEWED = /^review (auto|needs-approval|rejected) at ([\d.]+)/;
+
+const host = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+
 export function pendingDecisions(records: HcsRecord[], limits: Map<string, number>): Decision[] {
   const resolved = new Set(records.flatMap((r) => /^decision (\d+) (?:approved|rejected)/.exec(r.reason ?? "")?.[1] ?? []));
   const latest = new Map<string, HcsRecord>();
@@ -86,7 +98,9 @@ export function pendingDecisions(records: HcsRecord[], limits: Map<string, numbe
   return [...latest].flatMap(([label, r]) => {
     const currentLimit = limits.get(label);
     if (currentLimit === undefined || resolved.has(String(r.sequenceNumber))) return [];
-    return [{ id: String(r.sequenceNumber), borrower: label, currentLimit, proposal: r.proposal! }];
+    // Applied and blocked proposals keep the limit they were reviewed against.
+    const past = REVIEWED.exec(r.reason ?? "");
+    return [{ id: String(r.sequenceNumber), borrower: label, currentLimit: past && past[1] !== "needs-approval" ? Number(past[2]) : currentLimit, proposal: r.proposal! }];
   });
 }
 
@@ -134,6 +148,51 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     context: c?.context ?? "",
     hue: ["#d4d4d4", "#525252"],
   });
+
+  // Cheap checks against one party registering twice. They do not prove independence.
+  async function linkedParties(borrower: Borrower, provider: Borrower) {
+    if (host(borrower.url) && host(borrower.url) === host(provider.url)) return "provider and borrower share an endpoint host";
+    for (const [from, to] of [[borrower.account, provider.account], [provider.account, borrower.account]])
+      if (await a.hedera.findPayment({ from, to, tinybar: 1, sinceIso: "2026-01-01T00:00:00Z" })) return "provider and borrower have transferred HBAR to each other";
+    return null;
+  }
+
+  /** F7: ask the credit officer, then let review() decide what happens. */
+  async function reviewLimit(label: string) {
+    if (!a.llm) throw new EngineError("No credit officer is configured", 503);
+    const records = await read();
+    const b = borrowersOf(records).get(label);
+    if (!b) throw new EngineError("Unknown borrower", 404);
+    const before = await a.ens.getCredit(`${label}.${PARENT}`);
+    if (!before || before.status !== "active") throw new EngineError("Borrower is not active", 409);
+
+    // The model call stays outside the lock so it never delays payments.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const proposal = await Promise.race([
+      a.llm.proposeLimit({ label, currentLimit: before.limit, history: of(records, label) }),
+      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("credit officer timed out")), cfg.llmTimeoutMs ?? 20_000))),
+    ]).finally(() => clearTimeout(timer));
+    const { limit, score } = proposal;
+    if (!Number.isFinite(limit) || limit < 0 || !Number.isFinite(score) || score < 0 || score > 100) throw new EngineError("Invalid proposal", 502);
+
+    return locked(async () => {
+      const latest = await read();
+      const credit = await a.ens.getCredit(`${label}.${PARENT}`);
+      if (!credit || credit.status !== "active") throw new EngineError("Borrower is not active", 409);
+      // One raise per repayment, so repeated reviews cannot compound the limit.
+      const mine = of(latest, label);
+      const lastRepay = Math.max(0, ...mine.filter((r) => r.type === "repay").map((r) => r.sequenceNumber));
+      const lastRaise = Math.max(0, ...mine.filter((r) => r.type === "score").map((r) => r.sequenceNumber));
+      const unearned = limit > credit.limit && lastRepay <= lastRaise;
+      const verdict = unearned ? "rejected" : review(credit.limit, limit);
+      let ensTxHash: string | undefined;
+      if (verdict === "auto") ensTxHash = (await a.ens.setCredit(label, { limit, score })).txHash;
+      const base = { stream: b.stream, epoch: epochsOf(latest).current, borrower: party(b) };
+      await publish({ ...base, type: "decision", proposal: { limit, score, reason: proposal.reason.slice(0, 240) }, reason: `review ${verdict} at ${credit.limit}${unearned ? ": no new repayment since the last raise" : ""}` });
+      if (verdict === "auto" && limit > credit.limit) await publish({ ...base, type: "score", reason: `credit.limit ${credit.limit} → ${limit}, score ${credit.score} → ${score}` });
+      return { verdict, limit: verdict === "auto" ? limit : credit.limit, proposal, ensTxHash };
+    });
+  }
 
   async function register(input: { label: string; team?: string; account: string; url: string }) {
     const label = String(input.label ?? "").trim().toLowerCase();
@@ -188,7 +247,11 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       const epoch = epochsOf(records).current;
       const base = { stream: b.stream, epoch, borrower: party(b), invoiceId, amountTinybar: tinybar };
       const overdue = billOf(records, b.label);
-      const verdict = overdue && Date.parse(overdue.dueAt) < now().getTime() ? ({ ok: false, reason: "Previous bill is overdue" } as const) : decide(borrower, provider, amount);
+      let verdict = overdue && Date.parse(overdue.dueAt) < now().getTime() ? ({ ok: false, reason: "Previous bill is overdue" } as const) : decide(borrower, provider, amount);
+      if (verdict.ok && match) {
+        const linked = await linkedParties(b, match);
+        if (linked) verdict = { ok: false, reason: `Anti-wash: ${linked}` };
+      }
       if (!verdict.ok) {
         await publish({ ...base, type: "decision", reason: `Rejected: ${verdict.reason}` });
         return { ok: false as const, reason: verdict.reason };
@@ -238,6 +301,8 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     if (!credit || credit.status !== "active") return { ok: true as const, txId: found.txId, limit: 0 };
     // Late payment still clears the debt but earns no raise.
     if (Date.parse(due.dueAt) < now().getTime()) return { ok: true as const, txId: found.txId, limit: credit.limit };
+    // With a credit officer the new limit is reviewed after this lock is released.
+    if (a.llm) return { ok: true as const, txId: found.txId, limit: credit.limit, needsReview: true };
     const limit = Math.min(MAX_PRINCIPAL, round(credit.limit * 1.25));
     const score = Math.min(100, credit.score + 8);
     const ens = await a.ens.setCredit(label, { limit, score });
@@ -245,7 +310,33 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     return { ok: true as const, txId: found.txId, limit, score, ensTxHash: ens.txHash };
   }
 
-  const settle = (label: string) => locked(() => settleLocked(label));
+  /** Fallback when the credit officer fails: the fixed +25% rule (F3.5). */
+  async function fixedRaise(label: string) {
+    return locked(async () => {
+      const records = await read();
+      const b = borrowersOf(records).get(label)!;
+      const credit = await a.ens.getCredit(`${label}.${PARENT}`);
+      if (!credit || credit.status !== "active") return { limit: 0 };
+      const limit = Math.min(MAX_PRINCIPAL, round(credit.limit * 1.25));
+      const score = Math.min(100, credit.score + 8);
+      const ens = await a.ens.setCredit(label, { limit, score });
+      await publish({ type: "score", stream: b.stream, epoch: epochsOf(records).current, borrower: party(b), reason: `credit.limit ${credit.limit} → ${limit}, score ${credit.score} → ${score}` });
+      return { limit, score, ensTxHash: ens.txHash };
+    });
+  }
+
+  async function settle(label: string) {
+    const res = await locked(() => settleLocked(label));
+    if (!res.ok || !("needsReview" in res)) return res;
+    try {
+      return { ok: true as const, txId: res.txId, ...(await reviewLimit(label)) };
+    } catch (e) {
+      console.error(`limit review for ${label}`, e);
+      // The repayment is already recorded; a failed review must not turn it into an error.
+      const raised = await fixedRaise(label).catch(() => ({ limit: res.limit, reviewError: true }));
+      return { ok: true as const, txId: res.txId, ...raised };
+    }
+  }
 
   /** Default every overdue unpaid bill (F4). `force` skips the deadline for internal TEST borrowers only. */
   async function settleDefaults(opts: { force?: string } = {}) {
@@ -284,7 +375,8 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       if (!r || !b) throw new EngineError("Unknown decision", 404);
       const credit = await a.ens.getCredit(`${b.label}.${PARENT}`);
       if (!credit || credit.status !== "active") throw new EngineError("Borrower is not active", 409);
-      if (!pendingDecisions(records, new Map([[b.label, credit.limit]])).some((d) => d.id === id)) throw new EngineError("Decision is no longer pending", 409);
+      const verdict = REVIEWED.exec(r.reason ?? "")?.[1];
+      if ((verdict && verdict !== "needs-approval") || !pendingDecisions(records, new Map([[b.label, credit.limit]])).some((d) => d.id === id)) throw new EngineError("Decision is no longer pending", 409);
       const { limit, score } = r.proposal!;
       // Guardrails run again against the limit that is on ENS now (F7.2).
       if (approve && (review(credit.limit, limit) === "rejected" || !(limit >= 0) || !(score >= 0 && score <= 100))) throw new EngineError("Proposal violates the guardrails", 409);
@@ -304,7 +396,7 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     });
   }
 
-  return { register, pay, closeEpoch, bill, settle, settleDefaults, approveDecision, proposeBarter, read };
+  return { register, pay, reviewLimit, closeEpoch, bill, settle, settleDefaults, approveDecision, proposeBarter, read };
 }
 
 export type Engine = ReturnType<typeof createEngine>;
