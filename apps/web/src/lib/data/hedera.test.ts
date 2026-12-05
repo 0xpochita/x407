@@ -55,4 +55,9 @@ const cheap = b64json({ accepted: { ...terms, amount: "1" } });
 const r = await verifyAndSettle(cheap, terms, "u", nofetch);
 assert.equal(r.ok === false && r.status, 402);
 
+// sign-only keeps the same guards (no network, no facilitator)
+const signer = createX402Adapter({ fetchImpl: (async () => { throw new Error("network must not be called"); }) as never });
+await assert.rejects(signer.signPayment({ ...base, payTo: "0.0.11747695" }, "s1"), /x402 account|x407 account/);
+await assert.rejects(signer.pay({ ...base, maxAmountRequired: "0" }, "s2", { settle: false }), /outside/);
+
 console.log("hedera/hcs/x402 offline tests passed");

@@ -4,7 +4,7 @@
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
-import { createClientHederaSigner, PrivateKey } from "@x402/hedera";
+import { createClientHederaSigner, PrivateKey, Transaction } from "@x402/hedera";
 import type { PaymentRequirements, X402Adapter } from "./contracts";
 import { parseKey } from "./hedera";
 
@@ -31,13 +31,20 @@ export type X402Options = {
 
 const normalizeNetwork = (n: string) => (n === "hedera-testnet" ? NETWORK : n);
 
-export function createX402Adapter(opts: X402Options = {}): X402Adapter {
+export type X402SignOptions = { /** false = sign only: the provider settles (F2.5). Default true (reseller/test). */ settle?: boolean };
+export type X402Signer = {
+  pay(req: PaymentRequirements, invoiceId: string, o?: X402SignOptions): Promise<PaidInvoice>;
+  /** Sign an x402 `exact` HBAR payment for req.payTo WITHOUT calling the facilitator. Returns the header and the deterministic txId. */
+  signPayment(req: PaymentRequirements, invoiceId: string): Promise<PaidInvoice>;
+};
+
+export function createX402Adapter(opts: X402Options = {}): X402Signer {
   const store = opts.store ?? memoryInvoiceStore();
   const max = opts.maxTinybar ?? BigInt(100000000);
   const f = opts.fetchImpl ?? fetch;
   const inflight = new Map<string, Promise<PaidInvoice>>();
 
-  async function run(req: PaymentRequirements, invoiceId: string): Promise<PaidInvoice> {
+  async function run(req: PaymentRequirements, invoiceId: string, settle: boolean): Promise<PaidInvoice> {
     const network = normalizeNetwork(req.network);
     if (req.scheme !== "exact" || network !== NETWORK) throw new Error(`unsupported payment ${req.scheme}/${req.network}`);
     if (req.asset && req.asset !== "0.0.0") throw new Error("only HBAR (asset 0.0.0) is supported");
@@ -61,6 +68,13 @@ export function createX402Adapter(opts: X402Options = {}): X402Adapter {
     const accepted = { scheme: "exact", network: NETWORK, amount: amount.toString(), asset: "0.0.0", payTo: req.payTo, maxTimeoutSeconds: 120, extra: { feePayer } };
     const required = { x402Version: 2, resource: { url: req.resource ?? `x407:invoice:${invoiceId}`, description: req.description ?? "x407 loan disbursement", mimeType: "application/json" }, accepts: [accepted] };
     const payload = await http.createPaymentPayload(required as never);
+    const header = http.encodePaymentSignatureHeader(payload) as Record<string, string>;
+    const paymentHeader = header["PAYMENT-SIGNATURE"];
+    // The Hedera transaction id is fixed at signing time, so it is known before anyone settles.
+    const b64 = (payload.payload as { transaction: string }).transaction;
+    const signedTxId = Transaction.fromBytes(Buffer.from(b64, "base64")).transactionId!.toString();
+    if (!settle) return { txId: signedTxId, paymentHeader };
+
     const body = JSON.stringify({ x402Version: 2, paymentPayload: payload, paymentRequirements: accepted });
     const post = async (path: string) => {
       const r = await f(base + path, { method: "POST", headers: { "content-type": "application/json" }, body });
@@ -72,18 +86,18 @@ export function createX402Adapter(opts: X402Options = {}): X402Adapter {
     const s = await post("/settle");
     const txId = (s.json.transaction ?? s.json.transactionId) as string | undefined;
     if (!s.ok || s.json.success !== true || !txId) throw new Error(`facilitator settle failed: ${JSON.stringify(s.json)}`);
-    const header = http.encodePaymentSignatureHeader(payload) as Record<string, string>;
-    return { txId, paymentHeader: header["PAYMENT-SIGNATURE"] };
+    return { txId, paymentHeader };
   }
 
   return {
-    async pay(req, invoiceId) {
+    async pay(req: PaymentRequirements, invoiceId: string, o?: X402SignOptions) {
+      const settle = o?.settle ?? true;
       if (!invoiceId) throw new Error("invoiceId required");
       const done = await store.get(invoiceId);
       if (done) return done; // N3: idempotent, never pays twice
       const pending = inflight.get(invoiceId);
       if (pending) return pending;
-      const p = run(req, invoiceId)
+      const p = run(req, invoiceId, settle)
         .then(async (r) => {
           await store.set(invoiceId, r);
           return r;
@@ -91,6 +105,9 @@ export function createX402Adapter(opts: X402Options = {}): X402Adapter {
         .finally(() => inflight.delete(invoiceId));
       inflight.set(invoiceId, p);
       return p;
+    },
+    signPayment(req: PaymentRequirements, invoiceId: string) {
+      return this.pay(req, invoiceId, { settle: false });
     },
   };
 }
@@ -151,3 +168,6 @@ export async function buyInput(
   if (store) await store.set(invoiceId, { txId });
   return { url, payTo: pick.payTo, tinybar: Number(pick.amount), txId, data };
 }
+
+// Compile-time guarantee: the signer is still a valid X402Adapter (contracts.ts).
+export const _asAdapter: X402Adapter = {} as X402Signer;
