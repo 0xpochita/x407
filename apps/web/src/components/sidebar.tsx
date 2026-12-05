@@ -113,7 +113,12 @@ export function Sidebar() {
                   onClick={() => setOpen(false)}
                   className={`flex h-8 items-center gap-2 rounded-lg px-2 text-sm ${selected === a.label ? "bg-accent-soft text-accent" : "hover:bg-surface-2"}`}
                 >
-                  <StatusDot status={a.status} />
+                  <span className="relative shrink-0">
+                    <Avatar agent={a} size={20} />
+                    <span className="absolute -right-0.5 -bottom-0.5 rounded-full ring-2 ring-panel">
+                      <StatusDot status={a.status} />
+                    </span>
+                  </span>
                   <span className="flex-1 truncate font-mono text-[13px]">{a.label}</span>
                   <span className="font-mono text-[11px] text-muted tabular-nums">{hbar(a.limit)}</span>
                 </Link>
