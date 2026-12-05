@@ -12,6 +12,22 @@ importers:
         specifier: ^9.1.7
         version: 9.1.7
 
+  apps/agents:
+    dependencies:
+      '@x407/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      viem:
+        specifier: ^2.58.10
+        version: 2.58.10(typescript@5.9.3)(zod@4.6.7)
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.43
+      typescript:
+        specifier: ^5.0.0
+        version: 5.9.3
+
   apps/web:
     dependencies:
       '@hiero-ledger/sdk':
@@ -26,6 +42,9 @@ importers:
       '@x402/hedera':
         specifier: ^2.33.0
         version: 2.33.0(protobufjs@8.6.6)
+      '@x407/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       next:
         specifier: 16.5.0
         version: 16.5.0(@babel/core@7.29.17)(@types/node@20.19.43)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

@@ -1,0 +1,56 @@
+import { checkCircleVoucher, circleAbi, registerVoucher } from "@x407/sdk/barter";
+import { createPublicClient, createWalletClient, defineChain, http, isAddress, type Address, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { parseKey } from "./hedera";
+import { EngineError } from "./engine";
+
+const chain = defineChain({ id: 296, name: "Hedera testnet", nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 }, rpcUrls: { default: { http: ["https://testnet.hashio.io/api"] } }, testnet: true });
+const rpc = () => process.env.HEDERA_RPC_URL?.trim() || "https://testnet.hashio.io/api";
+export function circleAddress(): Address {
+  const value = process.env.X407_CIRCLE_ADDRESS;
+  if (!value || !isAddress(value)) throw new EngineError("X407_CIRCLE_ADDRESS is not configured", 503);
+  return value;
+}
+export const publicClient = () => createPublicClient({ chain, transport: http(rpc()) });
+
+function input(body: Record<string, unknown>) {
+  const r = body.paymentRequirements;
+  if (!r || typeof r !== "object" || Array.isArray(r)) throw new EngineError("Invalid payment requirements", 400);
+  const req = r as Record<string, unknown>;
+  if (req.scheme !== "x407-credit" || req.network !== "eip155:296" || typeof req.amount !== "string" || !/^[1-9]\d{0,77}$/.test(req.amount) || typeof req.payTo !== "string" || !isAddress(req.payTo) || typeof req.asset !== "string" || !isAddress(req.asset)) throw new EngineError("Invalid credit requirements", 400);
+  return { payment: body.paymentPayload, terms: { circle: circleAddress(), seller: req.payTo, token: req.asset, amount: req.amount, resource: "https://x407.invalid/" } };
+}
+export async function verifyCredit(body: Record<string, unknown>) {
+  const { payment, terms } = input(body);
+  const result = await checkCircleVoucher(publicClient(), payment, terms);
+  return result.ok ? { isValid: true } : { isValid: false, invalidReason: result.reason };
+}
+export async function settleCredit(body: Record<string, unknown>) {
+  const { payment, terms } = input(body);
+  const raw = process.env.HEDERA_PRIVATE_KEY;
+  if (!raw) throw new Error("Relayer key not configured");
+  const key = parseKey(raw).toStringRaw().replace(/^0x/, "");
+  const account = privateKeyToAccount(`0x${key}` as Hex);
+  const wallet = createWalletClient({ account, chain, transport: http(rpc()) });
+  const client = publicClient();
+  const result = await checkCircleVoucher(client, payment, terms);
+  if (!result.ok) return { success: false, errorReason: result.reason };
+  const transaction = await registerVoucher(wallet, result.circle, result.voucher, result.signature);
+  const receipt = await client.waitForTransactionReceipt({ hash: transaction });
+  return receipt.status === "success" ? { success: true, transaction, network: "eip155:296" } : { success: false, transaction, errorReason: "registration reverted" };
+}
+export async function headroom(address: Address) {
+  const client = publicClient();
+  if (await client.getChainId() !== 296) throw new Error("Unexpected RPC chain");
+  const result = await client.readContract({ address: circleAddress(), abi: circleAbi, functionName: "headroom", args: [address] });
+  return { address, headroom: result.toString(), unit: "MockUSD base units", decimals: 6 };
+}
+
+/** The external facilitator remains authoritative for the separate exact HBAR scheme. */
+export async function proxyExact(path: "verify" | "settle", body: Record<string, unknown>) {
+  const req = body.paymentRequirements as Record<string, unknown> | undefined;
+  if (!req || req.scheme !== "exact" || req.network !== "hedera:testnet" || req.asset !== "0.0.0") throw new EngineError("Unsupported exact payment", 400);
+  const root = process.env.X402_FACILITATOR_URL ?? "https://api.testnet.blocky402.com";
+  const response = await fetch(new URL(`/${path}`, root), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000) });
+  return Response.json(await response.json(), { status: response.status });
+}
