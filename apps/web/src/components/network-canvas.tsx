@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { margin, matches } from "@/lib/credit";
 import { agents, ERC8004, findAgent, hcsFees, ledger, x407Balance, type Agent, type LedgerEntry } from "@/lib/mock";
 import { EnsLogo, HederaLogo } from "./brand";
+import { EntryDialog } from "./entry-dialog";
 import { Icon, type IconName } from "./icons";
 import { Avatar, hbar, StatusDot, TxLink, Hbar } from "./ui";
 
@@ -58,6 +59,7 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
   const [view, setView] = useState({ s: 1, x: 0, y: 0 });
   const [full, setFull] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
+  const [entry, setEntry] = useState<LedgerEntry | null>(null);
 
   const fitView = (el: HTMLElement) => {
     const s = Math.min(1, Math.max(MIN, Math.min((el.clientWidth - 32) / W, (el.clientHeight - 32) / H)));
@@ -220,14 +222,17 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
                 activity(a.label).map((e, k) => {
                   const d = describe(e, a.label);
                   return (
-                    <div key={e.id} className="absolute flex items-center gap-2.5 rounded-lg border border-line bg-panel px-3 shadow-sm" style={{ left: left(i), top: ACT_Y + k * ACT_STEP, width: NODE_W, height: ACT_H }}>
+                    <div key={e.id} className="group absolute flex items-center gap-2.5 rounded-lg border border-line bg-panel px-3 shadow-sm transition hover:border-accent hover:shadow-md" style={{ left: left(i), top: ACT_Y + k * ACT_STEP, width: NODE_W, height: ACT_H }}>
+                      <button onClick={() => setEntry(e)} className="absolute inset-0 rounded-lg" aria-label={`Details: ${d.text}`} />
                       <span className={`relative grid size-7 shrink-0 place-items-center rounded-md bg-surface ${d.tone}`}>
                         <Icon name={d.icon} className="size-3.5" />
                         <HederaLogo className="absolute -right-1 -bottom-1 size-3 rounded-full bg-panel text-fg" />
                       </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-medium">{d.text}</div>
-                        <TxLink tx={e.txId} />
+                      <div className="pointer-events-none min-w-0">
+                        <div className="truncate text-xs font-medium group-hover:text-accent">{d.text}</div>
+                        <span className="relative [&_a]:pointer-events-auto">
+                          <TxLink tx={e.txId} />
+                        </span>
                       </div>
                     </div>
                   );
@@ -284,6 +289,7 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
           </button>
         </div>
       </div>
+      <EntryDialog entry={entry} onClose={() => setEntry(null)} />
     </div>
   );
 }

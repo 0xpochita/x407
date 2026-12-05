@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { findAgent, ledger, type EntryType, type Stream } from "@/lib/mock";
-import { Icon, type IconName } from "./icons";
+import { findAgent, ledger, type LedgerEntry, type Stream } from "@/lib/mock";
+import { EntryDialog, kind } from "./entry-dialog";
+import { Icon } from "./icons";
 import { Avatar, TxLink, Hbar } from "./ui";
 
 const filters: { id: Stream | "all"; label: string }[] = [
@@ -11,15 +12,6 @@ const filters: { id: Stream | "all"; label: string }[] = [
   { id: "internal-ledger", label: "Internal ledger" },
 ];
 
-const kind: Record<EntryType, { icon: IconName; tone: string }> = {
-  loan: { icon: "arrow", tone: "text-accent" },
-  repay: { icon: "check", tone: "text-ok" },
-  default: { icon: "alert", tone: "text-bad" },
-  input: { icon: "bolt", tone: "text-warn" },
-  decision: { icon: "x", tone: "text-bad" },
-  score: { icon: "chevron", tone: "text-accent" },
-  register: { icon: "plus", tone: "text-muted" },
-};
 
 const sign = (type: string) => (type === "repay" ? "text-ok" : type === "input" || type === "default" ? "text-bad" : "");
 
@@ -36,6 +28,7 @@ function Party({ label }: { label?: string }) {
 
 export function LedgerTable() {
   const [f, setF] = useState<Stream | "all">("all");
+  const [entry, setEntry] = useState<LedgerEntry | null>(null);
   const rows = ledger.filter((e) => f === "all" || e.stream === f).toReversed();
 
   const csv = () => {
@@ -81,7 +74,7 @@ export function LedgerTable() {
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((e) => (
-              <tr key={e.id} className="align-middle hover:bg-surface-2">
+              <tr key={e.id} tabIndex={0} onClick={(ev) => !(ev.target as HTMLElement).closest("a") && setEntry(e)} onKeyDown={(ev) => ev.key === "Enter" && setEntry(e)} className="cursor-pointer align-middle outline-none hover:bg-surface-2 focus-visible:bg-surface-2">
                 <td className="px-3 py-3">
                   <div className="flex items-center gap-2.5">
                     <span className={`grid size-8 shrink-0 place-items-center rounded-full bg-surface ${kind[e.type].tone}`}>
@@ -118,6 +111,7 @@ export function LedgerTable() {
           </tbody>
         </table>
       </div>
+      <EntryDialog entry={entry} onClose={() => setEntry(null)} />
     </section>
   );
 }
