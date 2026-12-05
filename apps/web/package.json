@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "bun src/lib/credit.test.ts && bun src/lib/data/engine.test.ts"
+    "test": "bun src/lib/credit.test.ts && bun src/lib/data/engine.test.ts && bun src/lib/data/llm.test.ts"
   },
   "dependencies": {
     "next": "16.5.0",
