@@ -3,9 +3,9 @@ import { PageHead } from "@/components/ui";
 
 export default function OperatorPage() {
   return (
-    <main className="pb-10">
-      <PageHead title="Operator" sub="Tutup epoch, tagih peminjam, setujui perubahan batas besar. Semua aksi dicatat ke HCS." />
+    <div className="pb-10">
+      <PageHead title="Operator" sub="Close epochs, bill borrowers, and approve large limit changes. Every action is logged to HCS." />
       <OperatorPanel />
-    </main>
+    </div>
   );
 }
