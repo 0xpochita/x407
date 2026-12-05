@@ -120,6 +120,17 @@ export function liveLoans(records: HcsRecord[]) {
   return records.filter((r) => r.type === "loan" && !dead.has(r.invoiceId));
 }
 
+// STATUS ext-test-stream: DIPERBAIKI 2026-12-05 | unit LOLOS (engine.test.ts) | E2E BELUM
+/** Team accounts are internal even when an older message was logged as external revenue. */
+export function markInternal(records: HcsRecord[], accounts: string[]) {
+  const ours = new Set(accounts);
+  return records.map((r) =>
+    r.stream === "external-revenue" && (ours.has(r.borrower?.account ?? "") || (r.type === "loan" && ours.has(r.provider?.account ?? "")))
+      ? { ...r, stream: "internal-ledger" as const, streamAsLogged: r.stream }
+      : r,
+  );
+}
+
 /** Concurrent instances can log the same settlement twice; only the first one counts. */
 export function dedupe(records: HcsRecord[]) {
   const seen = new Set<string>();
@@ -179,7 +190,7 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     // Setup smoke messages on the topic use epoch 0 and are not part of the ledger.
     const seen = (await a.hcs.read()).filter((r) => r.epoch >= 1 || r.type === "input");
     for (const r of seen) unseen.delete(r.sequenceNumber);
-    return dedupe([...seen, ...unseen.values()].sort((x, y) => x.sequenceNumber - y.sequenceNumber));
+    return markInternal(dedupe([...seen, ...unseen.values()].sort((x, y) => x.sequenceNumber - y.sequenceNumber)), cfg.internalAccounts ?? []);
   };
 
   const publish = async (m: Omit<HcsMessage, "v" | "ts">) => {
