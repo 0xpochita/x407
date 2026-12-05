@@ -1,5 +1,5 @@
 // Client-safe types and helpers for the data layer (no server imports here).
-import type { Agent, Decision, LedgerEntry } from "../mock";
+import { publicAgent, type Agent, type Decision, type LedgerEntry } from "../mock";
 
 export type Snapshot = {
   mode: "mock" | "live";
@@ -9,6 +9,8 @@ export type Snapshot = {
   epoch: { id: number; openedAt: string; dueAt: string };
   balance: number;
   hcsFees: number;
+  /** Fee quoted for the next loan (F10.1). */
+  feeHbar: number;
   avgScoreHistory: number[];
   now: string;
   hcsTopic: string;
@@ -18,5 +20,12 @@ export type Snapshot = {
   /** Read failures in live mode. Never filled with mock values instead. */
   errors: string[];
 };
+
+/** Public JSON of an agent. Live mode never advertises an endpoint that was not read from ENS. */
+export const liveAgent = (a: Agent, mode: Snapshot["mode"]) => ({
+  ...publicAgent(a),
+  ...(mode === "live" && a.isSelf && { endpoints: a.endpoint ? { web: a.endpoint } : {} }),
+  source: mode,
+});
 
 export const findIn = (agents: Agent[], label: string) => agents.find((a) => a.label === label || a.name === label);

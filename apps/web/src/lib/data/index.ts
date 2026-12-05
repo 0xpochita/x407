@@ -1,9 +1,10 @@
 // Server-only entry point: one snapshot for pages and one engine for route handlers.
 import { connection } from "next/server";
-import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, HCS_TOPIC, hcsFees, ledger, NOW, x407Balance, type Agent, type LedgerEntry } from "../mock";
+import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, FEE_PER_LOAN, HCS_TOPIC, hcsFees, ledger, NOW, x407Balance, type Agent, type LedgerEntry } from "../mock";
 import { dataMode, getAdapters } from "./adapters";
 import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
-import { borrowersOf, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
+import { getAgentIdentity } from "./ens";
+import { borrowersOf, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
 import type { Snapshot } from "./types";
 
 const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -23,6 +24,7 @@ const mockSnapshot = (): Snapshot => ({
   epoch,
   balance: x407Balance,
   hcsFees,
+  feeHbar: FEE_PER_LOAN,
   avgScoreHistory,
   now: NOW,
   hcsTopic: HCS_TOPIC,
@@ -84,7 +86,8 @@ async function liveSnapshot(): Promise<Snapshot> {
     ...extra,
   });
 
-  const self = await attempt("ENS record of agent", () => a.ens.getCredit(`agent.${PARENT}`), null);
+  // x407 has identity records, not credit records.
+  const self = await attempt("ENS record of agent", () => getAgentIdentity(`agent.${PARENT}`), null);
   const account = await attempt("x407 account", () => a.hedera.accountId(), "");
   const borrowers = await Promise.all(
     [...borrowersOf(records).values()].map(async (b) => {
@@ -94,11 +97,13 @@ async function liveSnapshot(): Promise<Snapshot> {
       return failed ? null : toAgent(b.label, b.team, c, { used: openDebt(records, b.label), hederaAccount: c?.hederaAccount ?? b.account, endpoint: c?.endpoint ?? b.url, isTest: b.stream === "internal-ledger" });
     }),
   );
-  const agents = [toAgent("agent", "x407", self, { hederaAccount: self?.hederaAccount || account, status: "active", isSelf: true }), ...borrowers.filter((x) => x !== null)];
+  const agents = [toAgent("agent", "x407", null, { hederaAccount: self?.hederaAccount || account, context: self?.context ?? "", endpoint: self?.endpoints.web ?? "", status: "active", isSelf: true }), ...borrowers.filter((x) => x !== null)];
   const epochs = epochsOf(records);
   const scored = agents.filter((x) => !x.isSelf);
   const average = scored.length ? Math.round(scored.reduce((s, x) => s + x.score, 0) / scored.length) : 0;
   const agentId = Number(process.env.X407_ERC8004_AGENT_ID) || null;
+
+  const balance = await attempt("balance", () => a.hedera.balanceHbar(), 0);
 
   return {
     mode: "live",
@@ -107,7 +112,8 @@ async function liveSnapshot(): Promise<Snapshot> {
     messages: Object.fromEntries(records.map((r) => [String(r.sequenceNumber), r])),
     decisions: pendingDecisions(records, new Map(scored.map((x) => [x.label, x.limit]))),
     epoch: { id: epochs.current, openedAt: epochs.closed.at(-1)?.closedAt ?? records[0]?.ts ?? "", dueAt: epochs.closed.at(-1)?.dueAt ?? "" },
-    balance: await attempt("balance", () => a.hedera.balanceHbar(), 0),
+    balance,
+    feeHbar: balance < Number(process.env.X407_CONSERVE_BELOW_HBAR || 20) ? CONSERVE_FEE : FEE_PER_LOAN,
     hcsFees: await attempt("network fees", () => a.hedera.feesPaidHbar(), 0),
     // No score history is stored yet, so only the current average is reported.
     avgScoreHistory: [average, average],

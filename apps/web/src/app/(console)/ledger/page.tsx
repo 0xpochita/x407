@@ -17,7 +17,7 @@ function Barcode({ ledger, color, match }: { ledger: LedgerEntry[]; color: strin
 }
 
 export default async function LedgerPage() {
-  const { ledger, hcsFees, balance, hcsTopic } = await getSnapshot();
+  const { ledger, hcsFees, balance, hcsTopic, feeHbar } = await getSnapshot();
   const lent = ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").reduce((s, e) => s + e.amount, 0);
   const streams: { title: string; color: string; match: (e: LedgerEntry) => boolean; total: number; note: string }[] = [
     { title: "Fees earned", color: "var(--ok)", match: (e) => e.type === "repay" && e.stream === "external-revenue", total: ledger.filter((e) => e.type === "repay").reduce((s, e) => s + (e.fee ?? 0), 0), note: "repayments from other teams" },
@@ -48,7 +48,7 @@ export default async function LedgerPage() {
             { label: "Demo-period margin", value: <Hbar n={m.net} />, pill: m.net >= 0 ? "positive" : "negative", tone: m.net >= 0 ? "ok" : "bad" },
             { label: "x407 account balance", value: <Hbar n={balance} />, pill: "self-funded", tone: "muted" },
             { label: "Principal lent", value: <Hbar n={lent} />, pill: `${ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").length} loans`, tone: "muted" },
-            { label: "Fee per loan", value: <Hbar n={1} />, pill: "max 20 HBAR / borrower", tone: "muted" },
+            { label: "Fee per loan", value: <Hbar n={feeHbar} />, pill: "max 20 HBAR / borrower", tone: "muted" },
           ].map((k) => (
             <div key={k.label} className="border-b border-line p-5 last:border-b-0 sm:border-b-0">
               <div className="text-xs text-muted">{k.label}</div>

@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { getSnapshot } from "@/lib/data";
 import { getAdapters } from "@/lib/data/adapters";
 import { findIn } from "@/lib/data/types";
-import { publicAgent } from "@/lib/mock";
+import { liveAgent } from "@/lib/data/types";
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/agents/[label]">) {
   await connection();
@@ -15,5 +15,5 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/agents/[label]"
     if (c) return Response.json({ name: c.name, hederaAccount: c.hederaAccount, credit: { limit: c.limit, score: c.score, status: c.status, unit: "HBAR" }, source: mode });
   }
   if (!agent) return Response.json({ error: "not_found", name: label }, { status: 404 });
-  return Response.json({ ...publicAgent(agent), source: mode });
+  return Response.json(liveAgent(agent, mode));
 }
