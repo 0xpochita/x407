@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { HcsMessage } from "./contracts";
 import { decodeHcs, encodeHcs, HCS_MAX_BYTES } from "./hcs";
 import { toMirrorTxId, isoToMirrorTs } from "./hedera";
+import { summarize, verifyAndSettle, b64json } from "./demo-provider";
 import { buyInput, createX402Adapter, memoryInvoiceStore } from "./x402";
 
 process.env.HEDERA_ACCOUNT_ID = "0.0.11747695";
@@ -44,5 +45,14 @@ await assert.rejects(buyInput("https://x.test/a", "b2", { fetchImpl: fake(402) }
 const reqHeader = (amount: string, payTo: string) => Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: "https://x.test/a" }, accepts: [{ scheme: "exact", network: "hedera:testnet", amount, asset: "0.0.0", payTo, maxTimeoutSeconds: 120, extra: { feePayer: "0.0.7162784" } }] })).toString("base64");
 await assert.rejects(buyInput("https://x.test/a", "b3", { fetchImpl: fake(402, { "payment-required": reqHeader("999999999", "0.0.11716440") }) }), /exceeds cap/);
 await assert.rejects(buyInput("https://x.test/a", "b4", { fetchImpl: fake(402, { "payment-required": reqHeader("1000000", "0.0.11747695") }) }), /x407 account/);
+
+// demo provider: deterministic service and term mismatch is rejected before any facilitator call
+assert.deepEqual(summarize("x407 lends HBAR. It also logs to HCS."), { summary: "x407 lends HBAR.", words: 8, mode: "deterministic" });
+const terms = { scheme: "exact", network: "hedera:testnet", amount: "10000000", asset: "0.0.0", payTo: "0.0.11747708", maxTimeoutSeconds: 120, extra: { feePayer: "0.0.7162784" } };
+const nofetch = (async () => { throw new Error("facilitator must not be called"); }) as never;
+assert.equal((await verifyAndSettle("xxx", terms, "u", nofetch)).ok, false);
+const cheap = b64json({ accepted: { ...terms, amount: "1" } });
+const r = await verifyAndSettle(cheap, terms, "u", nofetch);
+assert.equal(r.ok === false && r.status, 402);
 
 console.log("hedera/hcs/x402 offline tests passed");
