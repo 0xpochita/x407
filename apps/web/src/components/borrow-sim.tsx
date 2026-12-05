@@ -55,21 +55,21 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
   };
 
   const steps = [
-    `Resolve ${borrower.name}: credit.limit ${hbar(borrower.limit)}, credit.status ${borrower.status}`,
-    "Guardrail: batas, status, pokok maks 20 ℏ, anti-wash",
-    `Bayar ${hbar(amount)} ke ${provider} via x402 (Blocky402, hedera:testnet)`,
-    `Catat loan ke HCS topik ${HCS_TOPIC}`,
+    `Resolve ${borrower.label}: limit ${hbar(borrower.limit)}, status ${borrower.status}`,
+    "Guardrails: limit, status, 20 ℏ cap, anti-wash",
+    `Pay ${hbar(amount)} to ${provider} via x402 on hedera:testnet`,
+    `Log loan to HCS topic ${HCS_TOPIC}`,
   ];
 
   return (
-    <section className="rounded-3xl border border-line p-5">
-      <h2 className="font-semibold">Simulasi tagihan 402</h2>
-      <p className="mt-1 text-sm text-muted">Peminjam meneruskan tagihan penyedia ke x407. Keputusan dibaca dari record ENS saat permintaan.</p>
+    <section className="rounded-xl border border-line p-3">
+      <h3 className="text-sm font-semibold">Simulate a 402 invoice</h3>
+      <p className="mt-0.5 text-xs text-muted">The borrower forwards a provider&apos;s invoice. x407 decides from live ENS records.</p>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_120px_auto]">
-        <label className="text-xs text-muted">
-          Penyedia (payTo)
-          <select value={provider} onChange={(e) => setProvider(e.target.value)} className="mt-1 h-11 w-full rounded-xl bg-surface px-3 text-sm text-fg outline-none">
+      <div className="mt-3 grid grid-cols-[1fr_88px] gap-2">
+        <label className="text-[11px] text-muted">
+          Provider (payTo)
+          <select value={provider} onChange={(e) => setProvider(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-surface-2 px-2 text-sm text-fg outline-none focus:border-accent">
             {providers.map((p) => (
               <option key={p.label} value={p.label}>
                 {p.label} · {p.team}
@@ -77,21 +77,21 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
             ))}
           </select>
         </label>
-        <label className="text-xs text-muted">
-          Nominal (ℏ)
-          <input type="number" min={0} step={0.5} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="mt-1 h-11 w-full rounded-xl bg-surface px-3 text-sm text-fg tabular-nums outline-none" />
+        <label className="text-[11px] text-muted">
+          Amount (ℏ)
+          <input type="number" min={0} step={0.5} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="mt-1 h-9 w-full rounded-lg border border-line bg-surface-2 px-2 text-sm text-fg tabular-nums outline-none focus:border-accent" />
         </label>
-        <button onClick={run} className="h-11 self-end rounded-full bg-accent px-5 text-sm font-semibold text-white transition hover:brightness-110 active:scale-[0.98]">
-          requestCredit()
-        </button>
       </div>
+      <button onClick={run} className="mt-2 h-9 w-full rounded-lg bg-accent font-mono text-sm font-medium text-white transition hover:brightness-110 active:scale-[0.99]">
+        requestCredit()
+      </button>
 
       {state.length > 0 && (
-        <ol className="mt-5 space-y-2">
+        <ol className="mt-3 space-y-1.5">
           {steps.map((s, i) => (
-            <li key={i} className={`flex items-start gap-3 text-sm ${state[i] === "skip" ? "opacity-35" : ""}`}>
-              <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[11px] ${dot[state[i]]}`}>
-                {state[i] === "fail" ? <Icon name="x" className="size-3" /> : state[i] === "ok" ? <Icon name="check" className="size-3" /> : i + 1}
+            <li key={i} className={`flex items-start gap-2 text-xs ${state[i] === "skip" ? "opacity-35" : ""}`}>
+              <span className={`mt-px grid size-4 shrink-0 place-items-center rounded-full text-[9px] ${dot[state[i]]}`}>
+                {state[i] === "fail" ? <Icon name="x" className="size-2.5" /> : state[i] === "ok" ? <Icon name="check" className="size-2.5" /> : i + 1}
               </span>
               <span>{s}</span>
             </li>
@@ -99,10 +99,10 @@ export function BorrowSim({ borrower }: { borrower: Agent }) {
         </ol>
       )}
 
-      {verdict && !verdict.ok && <p className="mt-4 rounded-2xl bg-bad-soft px-4 py-3 text-sm text-bad">Ditolak: {verdict.reason}. Alasan dicatat sebagai pesan decision di HCS.</p>}
+      {verdict && !verdict.ok && <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad">Rejected: {verdict.reason}. Logged as a decision message on HCS.</p>}
       {tx && (
-        <div className="mt-4 rounded-2xl bg-ok-soft px-4 py-3 text-sm text-ok">
-          Dibayar. Tagihan epoch bertambah {hbar(amount)} + fee {hbar(FEE_PER_LOAN)}. <TxLink tx={tx} />
+        <div className="mt-3 rounded-lg bg-ok-soft px-3 py-2 text-xs text-ok">
+          Paid. Epoch bill grows by {hbar(amount)} + {hbar(FEE_PER_LOAN)} fee. <TxLink tx={tx} />
         </div>
       )}
     </section>
