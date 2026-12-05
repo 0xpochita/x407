@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { activeEpochs, memberLines, pairsOf, totalsOf, unlogged, type CircleEvent, type Edge } from "./views";
+
+const n = BigInt;
+const ev = (name: string, args: Record<string, unknown>, txHash = "0x1"): CircleEvent => ({ name, args, txHash });
+const edge = (debtor: string, creditor: string, cumulative: number, cleared = 0, paid = 0): Edge => ({ debtor, creditor, cumulative: n(cumulative), cleared: n(cleared), paid: n(paid), nonce: n(1) });
+
+const reg = (debtor: string, creditor: string) => ev("VoucherRegistered", { epoch: n(2), debtor, creditor });
+const events = [reg("A", "B"), reg("A", "B"), reg("B", "C"), reg("C", "A")];
+assert.equal(pairsOf(events, 2).length, 3);
+assert.equal(pairsOf(events, 1).length, 0);
+assert.deepEqual(activeEpochs(events), [2]);
+
+// ring 10, 9, 8 after a cycle of 8: A still owes 2, B owes 1, C is square
+const ring = [edge("A", "B", 10, 8), edge("B", "C", 9, 8), edge("C", "A", 8, 8)];
+assert.deepEqual(totalsOf(ring, events, 2), { gross: "27", cleared: "24", paid: "0", slashed: "0", remaining: "3", clearedRatio: 0.8888 });
+assert.equal(totalsOf([], events, 2).clearedRatio, null);
+assert.equal(totalsOf(ring, [ev("Slashed", { epoch: n(2), amount: n(2) })], 2).slashed, "2");
+
+const codes = (phase: "Clearing" | "Payment" | "Final") => memberLines(ring, phase).map((l) => l.status);
+assert.deepEqual(codes("Clearing"), [202, 202, 200]);
+assert.deepEqual(codes("Payment"), [402, 402, 200]);
+assert.deepEqual(codes("Final"), [409, 409, 200]);
+
+const cleared = ev("CycleCleared", { epoch: n(2) }, "0xc");
+assert.equal(unlogged([...events, cleared, cleared], new Set()).length, 1);
+assert.equal(unlogged([cleared], new Set(["CycleCleared:0xc"])).length, 0);
+console.log("circle ok");
