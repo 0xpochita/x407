@@ -92,3 +92,24 @@ body {
     cursor: not-allowed;
   }
 }
+
+.listing-dialog[open] {
+  animation: dialog-in 180ms ease-out;
+}
+
+.listing-dialog[open]::backdrop {
+  animation: backdrop-in 180ms ease-out;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
