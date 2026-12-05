@@ -1,14 +1,18 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { agents, epoch, findAgent, HCS_TOPIC } from "@/lib/mock";
+import { EnsLogo, HederaLogo } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { hbar, StatusDot } from "./ui";
 
 const nav: { href: string; label: string; icon: IconName }[] = [
-  { href: "/", label: "Network", icon: "network" },
+  { href: "/", label: "Dashboard", icon: "grid" },
+  { href: "/network", label: "Network", icon: "network" },
+  { href: "/market", label: "Market", icon: "store" },
   { href: "/ledger", label: "Ledger", icon: "ledger" },
   { href: "/operator", label: "Operator", icon: "operator" },
   { href: "/join", label: "Join", icon: "join" },
@@ -23,8 +27,8 @@ export function Sidebar() {
   const [q, setQ] = useState("");
   const [miss, setMiss] = useState(false);
 
-  const selected = path.startsWith("/agent/") ? decodeURIComponent(path.split("/")[2]) : path === "/" ? "agent" : "";
-  const isNet = path === "/" || path.startsWith("/agent/");
+  const selected = path.startsWith("/agent/") ? decodeURIComponent(path.split("/")[2]) : path === "/network" ? "agent" : "";
+  const isNet = path === "/network" || path.startsWith("/agent/");
   const list = subnames.filter((a) => a.name.includes(q.trim().toLowerCase()));
 
   const submit = (e: React.FormEvent) => {
@@ -34,7 +38,7 @@ export function Sidebar() {
     const hit = findAgent(name);
     if (!hit) return setMiss(true);
     setOpen(false);
-    router.push(hit.isSelf ? "/" : `/agent/${hit.label}`);
+    router.push(hit.isSelf ? "/network" : `/agent/${hit.label}`);
   };
 
   return (
@@ -72,7 +76,7 @@ export function Sidebar() {
 
         <nav className="px-3">
           {nav.map((n) => {
-            const active = n.href === "/" ? isNet : path.startsWith(n.href);
+            const active = n.href === "/" ? path === "/" : n.href === "/network" ? isNet : path.startsWith(n.href);
             return (
               <Link
                 key={n.href}
@@ -94,7 +98,7 @@ export function Sidebar() {
             <span className="font-mono normal-case">{subnames.length}</span>
           </div>
           <Link
-            href="/"
+            href="/network"
             onClick={() => setOpen(false)}
             className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm ${selected === "agent" ? "bg-accent-soft text-accent" : "hover:bg-surface-2"}`}
           >
@@ -133,7 +137,19 @@ export function Sidebar() {
           ))}
         </div>
 
-        <div className="mt-auto space-y-1.5 border-t border-line p-4 font-mono text-[11px] text-muted">
+        <div className="mt-auto border-t border-line px-4 pt-4">
+          <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Built on</div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <a href="https://hedera.com" target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-2 text-xs font-medium hover:bg-surface-2">
+              <HederaLogo className="size-4 text-fg" /> Hedera
+            </a>
+            <a href="https://ens.domains" target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-2 text-xs font-medium hover:bg-surface-2">
+              <EnsLogo className="size-4" /> ENS
+            </a>
+          </div>
+        </div>
+
+        <div className="space-y-1.5 p-4 text-[11px] text-muted">
           <div className="flex justify-between">
             <span>epoch</span>
             <span className="text-fg">{epoch.id}</span>
@@ -155,8 +171,8 @@ export function Sidebar() {
 function Brand() {
   return (
     <Link href="/" className="flex items-center gap-2">
-      <span className="grid size-7 place-items-center rounded-lg bg-fg font-mono text-[11px] font-bold text-bg">x4</span>
-      <span className="text-sm font-semibold">x407 Credit</span>
+      <Image src="/logo/x407-wordmark.jpg" alt="x407" width={81} height={30} priority className="h-[30px] w-auto rounded-md" />
+      <span className="text-sm font-semibold">Credit</span>
     </Link>
   );
 }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { margin } from "@/lib/credit";
 import { agents, ERC8004, hcsFees, ledger, publicAgent, x407Balance, type Agent } from "@/lib/mock";
 import { BorrowSim } from "./borrow-sim";
+import { EnsLogo, HederaLogo } from "./brand";
 import { Icon } from "./icons";
 import { Avatar, hbar, Stat, StatusPill, TxLink } from "./ui";
 
@@ -68,10 +69,13 @@ export function Inspector({ agent }: { agent: Agent }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, icon, children }: { title: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="mb-2 text-[11px] font-medium tracking-wide text-muted uppercase">{title}</h3>
+      <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted uppercase">
+        {icon}
+        {title}
+      </h3>
       {children}
     </section>
   );
@@ -119,7 +123,7 @@ function Detail({ agent }: { agent: Agent }) {
         </Section>
       )}
 
-      <Section title="ENS records">
+      <Section title="ENS records" icon={<EnsLogo className="size-3.5" />}>
         <ul className="divide-y divide-line rounded-xl border border-line">
           {records(agent).map((r) => (
             <li key={r.key} className="px-3 py-2.5">
@@ -144,7 +148,7 @@ function Detail({ agent }: { agent: Agent }) {
         </a>
       </Section>
 
-      <Section title="HCS history">
+      <Section title="HCS history" icon={<HederaLogo className="size-3.5 text-fg" />}>
         <ul className="space-y-2.5">
           {history.length === 0 && <li className="text-sm text-muted">No messages yet.</li>}
           {history.map((e) => (
@@ -197,7 +201,7 @@ function AgentView({ agent }: { agent: Agent }) {
       {blocks.map((b) => (
         <Section key={b.id} title={b.title}>
           <div className="relative">
-            <pre className="overflow-x-auto rounded-xl bg-fg p-3 pr-10 font-mono text-[11px] leading-relaxed text-bg">{b.body}</pre>
+            <pre className="overflow-x-auto rounded-xl bg-fg p-3 pr-10 font-code text-[11px] leading-relaxed text-bg">{b.body}</pre>
             <button onClick={() => copy(b.id, b.body)} className="absolute top-2 right-2 grid size-7 place-items-center rounded-md bg-bg/15 text-bg hover:bg-bg/25" aria-label={`Copy ${b.title}`}>
               <Icon name={copied === b.id ? "check" : "copy"} className="size-3.5" />
             </button>

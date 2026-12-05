@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { margin, matches } from "@/lib/credit";
 import { agents, ERC8004, findAgent, hcsFees, ledger, x407Balance, type Agent, type LedgerEntry } from "@/lib/mock";
+import { EnsLogo, HederaLogo } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { Avatar, hbar, StatusDot, TxLink } from "./ui";
 
@@ -108,8 +109,8 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
                 })}
             </svg>
 
-            <div className="absolute top-6 -translate-x-1/2 rounded-full border border-line bg-surface px-3 py-1 font-mono text-[10px] tracking-wider text-muted uppercase" style={{ left: CX }}>
-              credit.x407.eth · ENS Sepolia
+            <div className="absolute top-6 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[10px] tracking-wider text-muted uppercase" style={{ left: CX }}>
+              <EnsLogo className="size-3.5" /> credit.x407.eth · ENS Sepolia
             </div>
 
             <button
@@ -143,8 +144,9 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
                   const d = describe(e, a.label);
                   return (
                     <div key={e.id} className="absolute flex items-center gap-2.5 rounded-lg border border-line bg-panel px-3 shadow-sm" style={{ left: left(i), top: ACT_Y + k * ACT_STEP, width: NODE_W, height: ACT_H }}>
-                      <span className={`grid size-7 shrink-0 place-items-center rounded-md bg-surface ${d.tone}`}>
+                      <span className={`relative grid size-7 shrink-0 place-items-center rounded-md bg-surface ${d.tone}`}>
                         <Icon name={d.icon} className="size-3.5" />
+                        <HederaLogo className="absolute -right-1 -bottom-1 size-3 rounded-full bg-panel text-fg" />
                       </span>
                       <div className="min-w-0">
                         <div className="truncate text-xs font-medium">{d.text}</div>

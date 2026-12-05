@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { epoch, findAgent, HCS_TOPIC } from "@/lib/mock";
+import { EnsLogo, HederaLogo } from "./brand";
 import { Inspector } from "./inspector";
 import { NetworkCanvas, type Layer } from "./network-canvas";
 import { Chip, TopBar } from "./ui";
@@ -18,12 +19,17 @@ export function Console() {
   const label = path.startsWith("/agent/") ? decodeURIComponent(path.split("/")[2]) : "agent";
   const agent = findAgent(label) ?? findAgent("agent")!;
 
-  const select = (l: string) => window.history.pushState(null, "", l === "agent" ? "/" : `/agent/${l}`);
+  const select = (l: string) => window.history.pushState(null, "", l === "agent" ? "/network" : `/agent/${l}`);
 
   return (
     <div className="flex min-h-full flex-col xl:h-full">
       <TopBar crumbs={["x407", "credit.x407.eth", "Network"]}>
-        <Chip dot="bg-ok">hedera:testnet</Chip>
+        <Chip>
+          <HederaLogo className="size-3.5 text-fg" /> hedera:testnet
+        </Chip>
+        <Chip>
+          <EnsLogo className="size-3.5" /> ens:sepolia
+        </Chip>
         <Chip>epoch {epoch.id}</Chip>
         <Chip>hcs {HCS_TOPIC}</Chip>
         <div className="ml-1 flex rounded-lg border border-line bg-surface p-0.5" role="tablist" aria-label="Canvas layer">
