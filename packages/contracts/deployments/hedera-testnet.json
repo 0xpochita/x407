@@ -1,0 +1,45 @@
+{
+  "network": "hedera-testnet",
+  "chainId": 296,
+  "eip712": {
+    "name": "X407",
+    "version": "1"
+  },
+  "contracts": {
+    "MockUSD": {
+      "address": "0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b",
+      "tx": "0x492dd125693d21b0a5cf55fe97eb5f344f0bcdaea280024049be8d3539bd7f44",
+      "hashscan": "https://hashscan.io/testnet/contract/0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b"
+    },
+    "X407Circle": {
+      "address": "0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87",
+      "tx": "0x258f93de0d1c6d5613b7003474313b627f305ae05990d9b978b9b42f7cdd36cd",
+      "hashscan": "https://hashscan.io/testnet/contract/0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87"
+    },
+    "MockAsset721": {
+      "address": "0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea",
+      "tx": "0xc4bc95ec1ac9d5417875b93e392329dbaeea168022affdf886ab8731ab7baee9",
+      "hashscan": "https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea"
+    },
+    "MockAsset1155": {
+      "address": "0x49f92f966a171980500574219df1b5ac1d76e1fe",
+      "tx": "0x39931da4b83d5fe92320e40817073cb1a76a84d4957aba14d91e3a606ff466ca",
+      "hashscan": "https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe"
+    },
+    "AssetEscrow": {
+      "address": "0xe52be08df1614275e20c38ec52ac56cb9cd357d3",
+      "tx": "0xa9591b5a633a04fd435c6486bc059318dbb419699f3d3b4ec0a96e5461972e8e",
+      "hashscan": "https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3"
+    },
+    "X407Bundles": {
+      "address": "0xa87a7a0287f87b75d6f6411c276367d10db2698f",
+      "tx": "0xd960a9c1aef1d81421f9a74b54532519768b37fdf7afa401b1539586d525297f",
+      "hashscan": "https://hashscan.io/testnet/contract/0xa87a7a0287f87b75d6f6411c276367d10db2698f"
+    },
+    "AccessGrantRegistry": {
+      "address": "0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821",
+      "tx": "0x61d36e2ed6eaaa3be9dd63c91880d56864b11ef604ebc2e6f9de6615a760150c",
+      "hashscan": "https://hashscan.io/testnet/contract/0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821"
+    }
+  }
+}
