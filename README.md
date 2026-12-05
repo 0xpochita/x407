@@ -2,7 +2,7 @@
 
 x407 is a proposed credit agent for AI agents that need to buy a service before they have earned revenue. It is designed to pay a provider's x402 invoice on Hedera testnet, bill the borrower later, and publish the borrower's credit standing on ENS Sepolia so other agents can discover it.
 
-**Current status:** this branch contains a mock-backed demo. Its live ENS, HCS, Hedera, and x402 adapters are not yet wired; `X407_DATA=live` fails explicitly instead of silently presenting mock data. The credit-officer adapter is being developed separately. The flows below describe the target and must be checked against the integrated build and real transactions before submission.
+**Current status:** the demo supports mock data and live adapters are being integrated. Credit-officer and Hedera adapter code are present, but end-to-end live operation, deployment and HCS evidence are [MENUNGGU: verifikasi integrasi]. The flows below describe the target and must be checked against real transactions before submission.
 
 ## Architecture
 
@@ -82,14 +82,25 @@ Known risk: one party can register two accounts and borrow to itself. x407 also 
 
 The target ledger uses a single HCS topic with two stream labels: `external-revenue` for qualifying external activity and `internal-ledger` for test or builder-owned activity. Loan, repayment, default and decision records provide an audit trail; principal is not revenue. Topic, messages and transaction links: [MENUNGGU: HCS topic dan HashScan].
 
-The separately developed credit officer proposes JSON `{limit, score, reason}` from the borrower's loan, repayment and default history. Its source is marked `llm` or `rule`; if the provider is unavailable or its output invalid, the rule fallback is identified explicitly. The application must independently apply `review()` before any ENS write: proposals over 20 HBAR or 1.5 times the current limit are rejected, and those over 10 HBAR require operator approval. Recording the proposal and decision to HCS and enforcing approval in the integrated path remain [MENUNGGU: verifikasi integrasi].
+The credit officer proposes JSON `{limit, score, reason}` from the borrower's loan, repayment and default history. Its source is marked `llm` or `rule`; if the provider is unavailable or its output invalid, the rule fallback is identified explicitly. Live HCS and ENS execution remain [MENUNGGU: verifikasi integrasi].
 
-## Evidence, development and AI attribution
+## How the agent makes its decisions
+
+For a payment, `decide()` checks status, positive amount, the 20 HBAR cap, outstanding debt against the current limit, and whether the provider is known and independent of the borrower and x407. The engine also checks overdue bills and linked-party signals. A rejection is intended to be published as an HCS `decision`; successful loans are recorded as `loan` messages. These heuristics do not prove parties are independent.
+
+For a limit change, the credit officer reads HCS history and proposes a validated limit, score and reason. The engine checks for a new repayment before a raise and independently applies `review()`: `rejected` above 20 HBAR or 1.5× the current limit, `needs-approval` above 10 HBAR, otherwise `auto`. Only `auto` applies immediately; operator approval rechecks guardrails against the current ENS limit. The engine publishes the proposal and review as a `decision`. Live publication remains [MENUNGGU: verifikasi HCS dan ENS].
+
+Adaptive pricing is being developed: the intended policy reads the live x407 HBAR balance and uses a 1.5 HBAR fee in conserve mode when the balance is below 20 HBAR, otherwise 1 HBAR. A corresponding HCS decision record is intended, but balance-driven pricing and its logging are [MENUNGGU: implementasi dan bukti live].
+
+## AI attribution
+
+AI tools assisted with `apps/web/src/lib/data/llm.ts` and `llm.test.ts`, the Sandscale spike and research, and drafts of this README and `docs/VIDEO-SCRIPT.md` and `docs/SUBMISSION.md`. Other AI-assisted code, assets and contributions are [MENUNGGU: audit tim]. Human work documented so far includes defining requirements and directing and reviewing work; specific design, implementation, test and editing contributions require team confirmation [MENUNGGU: kontribusi manusia terverifikasi]. This list is incomplete. See the [planning and prompt index](docs/planning/README.md) and [pre-existing work disclosure](docs/PRE-EXISTING-WORK.md); missing original prompts and private artifacts require review and inclusion where appropriate.
+
+## Evidence and development
 
 - Live demo: [MENUNGGU: URL]
 - Hedera account, HCS topic and transaction links: [MENUNGGU: bukti HashScan]
 - ENS names and records: [MENUNGGU: bukti Sepolia]
-- Before the event: research, PRD, Plan and domain skills. During the event: product implementation. Confirm dates and scope against the commit history before submission.
-- AI assistance: OpenBot/Codex helped draft the credit-officer implementation, tests, Sandscale research and submission documentation. Other contributors and their AI-assisted work require team verification: [MENUNGGU: atribusi lengkap]. Specifications are in `apps/web/PRD/` and project skills in `.claude/skills/`; the exact prompts used across the team have not yet been collected: [MENUNGGU: prompt dan izin publikasi].
+- The vault identifies 3 December research and early design; PRD, Plan, skills and mock UI first appear in this repository's 5 December history. Creation time can precede a commit; see the disclosure for evidence and open questions.
 
 See [demo script](docs/VIDEO-SCRIPT.md) and [submission draft](docs/SUBMISSION.md). Neither is evidence that the live integration is complete.
