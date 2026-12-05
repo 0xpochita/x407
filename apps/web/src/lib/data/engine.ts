@@ -350,10 +350,10 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       const stream: HcsStream = internal ? "internal-ledger" : "external-revenue";
       const startLimit = (await pricing(records, balance)).conserve ? CONSERVE_START_LIMIT : START_LIMIT;
       const epoch = epochsOf(records).current;
-      const [ens, log] = await Promise.all([
-        a.ens.createSubname(label, { limit: startLimit, score: START_SCORE, status: "active", hederaAccount: account, endpoint: url }),
-        publish({ type: "register", stream, epoch, borrower: { label, account, team }, reason: url }),
-      ]);
+      // STATUS register-order: DIPERBAIKI 2026-12-05 | unit LOLOS (engine.test.ts) | E2E BELUM
+      // ENS first: an HCS register message cannot be undone and would block a retry.
+      const ens = await a.ens.createSubname(label, { limit: startLimit, score: START_SCORE, status: "active", hederaAccount: account, endpoint: url });
+      const log = await publish({ type: "register", stream, epoch, borrower: { label, account, team }, reason: url });
       return { name: `${label}.${PARENT}`, limit: startLimit, score: START_SCORE, status: "active" as const, stream, ensTxHashes: ens.txHashes, hcs: log };
     });
   }

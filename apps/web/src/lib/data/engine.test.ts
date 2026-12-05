@@ -19,6 +19,17 @@ await assert.rejects(e.register({ label: "gamma", team: "G", account: STUB_SELF_
 await assert.rejects(e.register({ label: "dup", team: "D", account: "0.0.100", url: "https://d.example" }), status(409));
 await assert.rejects(e.register({ label: "Bad Name", account: "0.0.9", url: "https://d.example" }), status(400));
 
+// a failed ENS write leaves no register message, so the retry succeeds
+const f = createStubs([]);
+let ensDown = true;
+const g = createEngine({ ...f, ens: { ...f.ens, createSubname: async (...args: Parameters<typeof f.ens.createSubname>) => (ensDown ? Promise.reject(new Error("ens reverted")) : f.ens.createSubname(...args)) } });
+const retry = { label: "retry", account: "0.0.500", url: "https://retry.example" };
+await assert.rejects(g.register(retry), /ens reverted/);
+assert.equal((await g.read()).filter((r) => r.type === "register").length, 0);
+ensDown = false;
+assert.equal((await g.register(retry)).status, "active");
+assert.equal((await g.read()).filter((r) => r.type === "register").length, 1);
+
 // loan, replay, limit, anti-wash
 assert.equal((await buy("alpha", "0.0.200", 2, "i1")).ok, true);
 await assert.rejects(buy("alpha", "0.0.200", 2, "i1"), status(409));
