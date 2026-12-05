@@ -79,7 +79,7 @@ Kolom **PIC** diisi tim. Prioritas mengikuti PRD (P0 wajib submit).
 
 ### A. ENS Sepolia (PIC: ___)
 
-Skill: `ens-agent-records`, `ensv2`, `ens-cli`, `ens-building-with-ai`. Penting: subtree `credit.x407.eth` wajib punya resolver sendiri, karena izin per key EAC berlaku untuk semua nama di resolver itu.
+Skill: `x407-domain`, `ens-agent-records`, `ensv2`, `ens-cli`, `ens-subname-lifecycle`, `ens-viem-reads`, `ens-agent-discovery`, `ens-building-with-ai`. Penting: subtree `credit.x407.eth` wajib punya resolver sendiri, karena izin per key EAC berlaku untuk semua nama di resolver itu.
 
 | # | Tugas | PRD | Prioritas |
 |---|---|---|---|
@@ -89,14 +89,14 @@ Skill: `ens-agent-records`, `ensv2`, `ens-cli`, `ens-building-with-ai`. Penting:
 | A4 | Buat subname + record awal saat register | F1.2, F1.3 | P0 |
 | A5 | EAC: x407 hanya boleh menulis 3 key kredit; demokan gagal menulis key lain | F5.3 | P1 |
 | A6 | Pencabutan subname saat gagal bayar | F4.2 | P1 |
-| A7 | ERC-8004 di Hedera testnet + record ENSIP-25 (cek chainId 296 dulu, Q11) | F5.5, F5.6 | P1 |
+| A7 | ERC-8004 di Hedera testnet + record ENSIP-25 (chainId 296 terkonfirmasi; skill `hedera-agent-identity`) | F5.5, F5.6 | P1 |
 | A8 | ENSIP-28, ENSIP-31, HCS-14 | F5.7–F5.9 | P2 |
 
 Catatan: ENS tidak bisa mendaftar semua subname secara onchain dengan murah. Daftar label diambil dari pesan HCS `register`, lalu record tiap label dibaca dari ENS.
 
 ### B. Hedera + x402 (PIC: ___)
 
-Skill: `hedera-sdk-js`, `hedera-consensus-service`, `hedera-mirror-node`, `hedera-tokens-scheduled`.
+Skill: `x407-domain`, `hedera-sdk-js`, `hedera-consensus-service`, `hedera-mirror-node`, `hedera-tokens-scheduled`, `hedera-x402-payments` (facilitator Blocky402 testnet `https://api.testnet.blocky402.com`), `hedera-agent-kit`, `hedera-agent-identity`.
 
 | # | Tugas | PRD | Prioritas |
 |---|---|---|---|
@@ -238,7 +238,7 @@ Urutan potong jika waktu habis mengikuti PRD bagian 12: barter (F13/F14) → HCS
 | Q3 | Apakah Blocky402 menerima payload yang ditandatangani x407 tapi dikirim peminjam? | B2, C `pay` |
 | Q4 | Siapa tim A dan tim B? | Gate 18:00 |
 | Q10 | Boleh submit ke Most Profitable dan Smartest DeFi sekaligus? | Prioritas D1 |
-| Q11 | Chain ID EVM Hedera testnet = 296? | A7 |
+| Q11 | ~~Chain ID EVM Hedera testnet = 296?~~ Terjawab: 296, RPC `https://testnet.hashio.io/api` | — |
 | Q12 | Akun x407 pakai kunci ECDSA? | A8 (ENSIP-28) |
 
 ---

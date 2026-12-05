@@ -35,11 +35,21 @@ Project skills live in `.claude/skills/<name>/SKILL.md`. Each one is condensed f
 | ENSv2 registries, resolvers, subnames, Enhanced Access Control, pruning, Sepolia addresses | `ensv2` |
 | Registering names, creating subnames, setting records from a shell | `ens-cli` |
 | Fresh ENS docs context (llms.txt, MCP servers) | `ens-building-with-ai` |
+| x407 business rules, ENS keys, HCS schema, API list, mock-to-live contract | `x407-domain` |
+| x402 payments on Hedera, Blocky402 facilitator, paying on a borrower's behalf | `hedera-x402-payments` |
+| Hedera Agent Kit tools and when to use them instead of the SDK | `hedera-agent-kit` |
+| ERC-8004 registration on Hedera testnet, JSON-RPC relay, HCS-14 UAID | `hedera-agent-identity` |
+| Borrower subname setup, onboarding, credit updates and pruning on Sepolia | `ens-subname-lifecycle` |
+| Reading ENS with viem: clients, batching, normalization, caching | `ens-viem-reads` |
+| Discovering and verifying agents via ENS, `checkCredit(name)` contract | `ens-agent-discovery` |
 
 Key facts from the skills that affect x407:
 
 - New Hedera code imports `@hiero-ledger/sdk` (same class names as `@hashgraph/sdk`). Read balances from the mirror node; `AccountBalanceQuery` no longer works.
 - Give the `credit.x407.eth` subtree its own resolver instance. Delegated record keys apply to every name on that resolver.
+- Only x407 accounts write records on the shared credit resolver; borrowers submit offer/want and x407 writes them.
+- Hedera testnet EVM chain ID is 296 (RPC `https://testnet.hashio.io/api`, development only). Blocky402 testnet facilitator: `https://api.testnet.blocky402.com`.
+- Start every Hedera or ENS task with `x407-domain`, then the specific skill.
 - Keys and secrets come from environment variables only. Never commit them or paste them into a skill.
 
 ## Hooks & CI
