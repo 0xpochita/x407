@@ -2,6 +2,9 @@ import { connection } from "next/server";
 import { getEngine } from "@/lib/data";
 import { handle } from "@/lib/data/http";
 
+// ENS writes wait for Sepolia confirmations.
+export const maxDuration = 60;
+
 // F3.2: an unpaid bill answers 402 with x402 payment requirements.
 export async function GET(_req: Request, ctx: RouteContext<"/api/credit/bill/[label]">) {
   await connection();

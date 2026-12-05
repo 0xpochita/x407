@@ -3,6 +3,9 @@ import { findIn } from "@/lib/data/types";
 import { EngineError } from "@/lib/data/engine";
 import { body, handle, requireBorrower } from "@/lib/data/http";
 
+// ENS writes wait for Sepolia confirmations.
+export const maxDuration = 60;
+
 // Body: { from, to } (labels or ENS names). The proposer authenticates as `from`.
 export function POST(req: Request) {
   return handle(async () => {

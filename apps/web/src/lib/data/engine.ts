@@ -32,6 +32,8 @@ export type Config = {
   now?: () => Date;
   llmTimeoutMs?: number;
   conserveBelowHbar?: number;
+  /** How long to wait for the mirror node to show a payment claim. */
+  claimWaitMs?: number;
 };
 
 export type Borrower = { label: string; account: string; team: string; url: string; stream: HcsStream };
@@ -100,6 +102,23 @@ const host = (url: string) => {
   }
 };
 
+// A payment claim is written before money moves. HCS orders claims across server instances.
+export const CLAIM = "claim";
+const CLAIM_HOLDS_LIMIT_MS = 5 * 60_000;
+
+/** Concurrent instances can log the same settlement twice; only the first one counts. */
+export function dedupe(records: HcsRecord[]) {
+  const seen = new Set<string>();
+  return records.filter((r) => {
+    const key =
+      r.type === "repay" && r.txId ? `repay ${r.txId}` : r.type === "default" ? `default ${r.borrower?.label} ${r.epoch}` : r.type === "decision" && !r.borrower && CLOSE.test(r.reason ?? "") ? `close ${r.epoch}` : "";
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function pendingDecisions(records: HcsRecord[], limits: Map<string, number>): Decision[] {
   const resolved = new Set(records.flatMap((r) => /^decision (\d+) (?:approved|rejected)/.exec(r.reason ?? "")?.[1] ?? []));
   const latest = new Map<string, HcsRecord>();
@@ -133,7 +152,7 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     // Setup smoke messages on the topic use epoch 0 and are not part of the ledger.
     const seen = (await a.hcs.read()).filter((r) => r.epoch >= 1);
     for (const r of seen) unseen.delete(r.sequenceNumber);
-    return [...seen, ...unseen.values()].sort((x, y) => x.sequenceNumber - y.sequenceNumber);
+    return dedupe([...seen, ...unseen.values()].sort((x, y) => x.sequenceNumber - y.sequenceNumber));
   };
 
   const publish = async (m: Omit<HcsMessage, "v" | "ts">) => {
@@ -142,6 +161,17 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     unseen.set(res.sequenceNumber, { ...msg, sequenceNumber: res.sequenceNumber, consensusTimestamp: msg.ts });
     return res;
   };
+
+  /** Wait until the mirror node shows our message, and therefore every message ordered before it. */
+  async function readThrough(sequenceNumber: number) {
+    const deadline = Date.now() + (cfg.claimWaitMs ?? 20_000);
+    for (;;) {
+      const seen = await a.hcs.read();
+      if (seen.some((r) => r.sequenceNumber === sequenceNumber)) return read();
+      if (Date.now() > deadline) throw new EngineError("The ledger is lagging. Nothing was paid; retry with a new invoiceId.", 503);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
 
   const pricing = async () => {
     const balance = await a.hedera.balanceHbar();
@@ -254,7 +284,7 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       const borrowers = borrowersOf(records);
       const b = borrowers.get(input.label);
       if (!b) throw new EngineError("Unknown borrower. Register first.", 404);
-      if (claimed.has(invoiceId) || records.some((r) => r.type === "loan" && r.invoiceId === invoiceId)) throw new EngineError("Invoice already paid", 409);
+      if (claimed.has(invoiceId) || records.some((r) => (r.type === "loan" || r.reason === CLAIM) && r.invoiceId === invoiceId)) throw new EngineError("Invoice already paid", 409);
 
       // F2.2: limit and status come from ENS at request time.
       const credit = await a.ens.getCredit(`${b.label}.${PARENT}`);
@@ -268,6 +298,9 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       const base = { stream: b.stream, epoch, borrower: party(b), invoiceId, amountTinybar: tinybar };
       const overdue = billOf(records, b.label);
       let verdict = overdue && Date.parse(overdue.dueAt) < now().getTime() ? ({ ok: false, reason: "Previous bill is overdue" } as const) : decide(borrower, provider, amount);
+      // Our own test accounts may only serve our own test borrowers.
+      if (verdict.ok && b.stream === "external-revenue" && match && (match.stream === "internal-ledger" || (cfg.internalAccounts ?? []).includes(req.payTo)))
+        verdict = { ok: false, reason: "Anti-wash: provider is an x407 test account" };
       if (verdict.ok && match) {
         const linked = await linkedParties(b, match);
         if (linked) verdict = { ok: false, reason: `Anti-wash: ${linked}` };
@@ -283,6 +316,23 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       if (mode !== lastMode)
         await publish({ type: "decision", stream: b.stream, epoch, borrower: party(b), reason: `pricing ${mode}: balance ${round(price.balance)} HBAR, fee ${price.fee} HBAR per loan` });
 
+      const claim = await publish({ ...base, type: "decision", reason: CLAIM });
+      const ordered = await readThrough(claim.sequenceNumber);
+      const earlier = ordered.filter((r) => r.sequenceNumber < claim.sequenceNumber);
+      if (earlier.some((r) => (r.type === "loan" || r.reason === CLAIM) && r.invoiceId === invoiceId)) throw new EngineError("Invoice already paid", 409);
+      // Claims still in flight on other instances count against the limit.
+      // A claim stops counting once it became a loan or was refused.
+      const loaned = new Set(ordered.filter((r) => r.type === "loan" || r.reason?.startsWith("Rejected:")).map((r) => r.invoiceId));
+      const inFlight = sum(
+        earlier.filter((r) => r.reason === CLAIM && r.borrower?.label === b.label && !loaned.has(r.invoiceId) && now().getTime() - Date.parse(r.ts) < CLAIM_HOLDS_LIMIT_MS),
+        (r) => r.amountTinybar,
+      );
+      const debt = openDebt(ordered, b.label) + tinybarToHbar(inFlight);
+      if (debt + amount > borrower.limit) {
+        const reason = `Open debt ${round(debt)} + ${amount} exceeds credit.limit ${borrower.limit}`;
+        await publish({ ...base, type: "decision", reason: `Rejected: ${reason}` });
+        return { ok: false as const, reason };
+      }
       claimed.add(invoiceId);
       // A failed or unknown payment keeps the invoice claimed: it may have reached the network.
       const paid = await a.x402.pay(req, invoiceId);

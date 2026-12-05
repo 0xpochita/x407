@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { hbarToTinybar } from "./contracts";
-import { createEngine, openDebt, pendingDecisions, toSdkTxId } from "./engine";
+import type { HcsRecord } from "./contracts";
+import { createEngine, dedupe, openDebt, pendingDecisions, toSdkTxId } from "./engine";
 import { createStubs, STUB_SELF_ACCOUNT } from "./stubs";
 
 let clock = Date.parse("2026-12-05T10:00:00Z");
@@ -132,5 +133,29 @@ await q.closeEpoch(3600);
 assert.equal((await q.bill("low"))!.feeTinybar, hbarToTinybar(3));
 
 assert.equal(toSdkTxId("0.0.5-1700000000-000000001"), "0.0.5@1700000000.000000001");
+
+// serverless: two instances share only the ledger
+const u = createStubs([]);
+const cfgU = { now: () => new Date(clock), internalAccounts: ["0.0.9"] };
+const one = createEngine(u, cfgU);
+const two = createEngine(u, cfgU);
+await one.register({ label: "ext", account: "0.0.1", url: "https://ext.example" });
+await one.register({ label: "shop", account: "0.0.2", url: "https://shop.example" });
+await one.register({ label: "demo", account: "0.0.9", url: "https://demo.example" });
+await one.register({ label: "testbuyer", account: "0.0.3", url: "https://buyer.example" });
+const on = (e: typeof one, label: string, payTo: string, hbar: number, id: string) => e.pay({ label, invoiceId: id, requirements: req(payTo, hbar) });
+const split = await Promise.all([on(one, "ext", "0.0.2", 3, "m1"), on(two, "ext", "0.0.2", 3, "m2")]);
+assert.equal(split.filter((r) => r.ok).length, 1);
+const same = await Promise.allSettled([on(one, "ext", "0.0.2", 1, "m3"), on(two, "ext", "0.0.2", 1, "m3")]);
+assert.equal(same.filter((r) => r.status === "fulfilled" && r.value.ok).length, 1);
+assert.equal((await one.read()).filter((r) => r.type === "loan" && r.invoiceId === "m3").length, 1);
+// our demo provider serves our test borrowers only, on the internal ledger
+const own = await on(one, "testbuyer", "0.0.9", 0.1, "d1");
+assert.ok(own.ok);
+assert.equal((await one.read()).find((r) => r.type === "loan" && r.invoiceId === "d1")!.stream, "internal-ledger");
+const outside = await on(one, "ext", "0.0.9", 0.1, "d2");
+assert.ok(!outside.ok && /test account/.test(outside.reason));
+const twice: HcsRecord = { v: 1, type: "repay", stream: "internal-ledger", epoch: 1, txId: "x", ts: "", sequenceNumber: 1, consensusTimestamp: "" };
+assert.equal(dedupe([twice, { ...twice, sequenceNumber: 2 }]).length, 1);
 
 console.log("engine ok");

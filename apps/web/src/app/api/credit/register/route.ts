@@ -1,6 +1,9 @@
 import { getEngine } from "@/lib/data";
 import { body, borrowerKey, handle } from "@/lib/data/http";
 
+// ENS writes wait for Sepolia confirmations.
+export const maxDuration = 60;
+
 export function POST(req: Request) {
   return handle(async () => {
     const b = await body(req);
