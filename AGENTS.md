@@ -23,8 +23,9 @@ pnpm monorepo. Package manager: **pnpm only** (no npm/yarn).
 
 ## Hooks & CI
 
-- Husky `pre-commit` runs `pnpm lint`; `commit-msg` enforces Conventional Commits and blocks AI/agent mentions. Don't bypass with `--no-verify`.
-- GitHub Actions (`.github/workflows/ci.yml`) runs install → lint → build on push to `main` and PRs.
+- Husky `pre-commit` runs `pnpm lint`; `commit-msg` runs `scripts/check-commit-msg.sh` (Conventional Commits, no AI/agent mentions). Don't bypass with `--no-verify`.
+- GitHub Actions (`.github/workflows/ci.yml`) runs install → lint → build, and a `commit-policy` job that re-checks every commit message plus PR title/body with the same script, on push to `main` and PRs.
+- `.claude/settings.json` turns off commit/PR attribution for everyone using the repo; `CLAUDE.md` imports this file.
 - Deploy: Vercel Git integration (root directory `apps/web`). Preview per PR, production on `main`.
 
 ## Commits
