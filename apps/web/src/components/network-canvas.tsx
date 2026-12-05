@@ -120,7 +120,7 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
               style={{ left: CX - SELF_W / 2, top: SELF_Y, width: SELF_W, height: SELF_H }}
             >
               <div className="flex items-center gap-2.5">
-                <span className="grid size-9 place-items-center rounded-lg bg-fg font-mono text-xs font-bold text-bg">x4</span>
+                <Avatar agent={self} size={36} />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold">x407 Credit Agent</div>
                   <div className="truncate font-mono text-[11px] text-muted">{self.name}</div>

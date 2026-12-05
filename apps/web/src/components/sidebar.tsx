@@ -6,7 +6,7 @@ import { useState } from "react";
 import { agents, epoch, findAgent, HCS_TOPIC } from "@/lib/mock";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Icon, type IconName } from "./icons";
-import { hbar, StatusDot } from "./ui";
+import { Avatar, hbar, StatusDot } from "./ui";
 
 const nav: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Dashboard", icon: "grid" },
@@ -102,7 +102,7 @@ export function Sidebar() {
             onClick={() => setOpen(false)}
             className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm ${selected === "agent" ? "bg-accent-soft text-accent" : "hover:bg-surface-2"}`}
           >
-            <span className="grid size-5 place-items-center rounded bg-fg font-mono text-[9px] font-bold text-bg">x4</span>
+            <Avatar agent={findAgent("agent")!} size={20} />
             <span className="flex-1 truncate font-mono text-[13px]">agent</span>
           </Link>
           <ul className="ml-[18px] border-l border-line pl-2">

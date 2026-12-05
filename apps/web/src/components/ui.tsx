@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { Fragment } from "react";
 import { hashscan, type Agent, type Status } from "@/lib/mock";
 import { Icon } from "./icons";
@@ -11,13 +12,13 @@ export const shortTx = (tx: string) => {
 
 export function Avatar({ agent, size = 32 }: { agent: Agent; size?: number }) {
   return (
-    <span
-      className="grid shrink-0 place-items-center rounded-lg font-mono font-semibold text-white uppercase"
-      style={{ width: size, height: size, fontSize: size * 0.36, background: `linear-gradient(135deg, ${agent.hue[0]}, ${agent.hue[1]})` }}
-      aria-hidden
-    >
-      {agent.label.slice(0, 2)}
-    </span>
+    <Image
+      src={`/mascots/${agent.label}.webp`}
+      alt=""
+      width={size}
+      height={size}
+      className={`shrink-0 bg-[#2a2b30] ${size >= 28 ? "rounded-lg" : "rounded-md"} ${agent.status === "defaulted" ? "opacity-80" : ""}`}
+    />
   );
 }
 

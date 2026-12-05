@@ -39,7 +39,7 @@ export function Inspector({ agent }: { agent: Agent }) {
   return (
     <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-line bg-panel xl:w-[400px] xl:border-t-0 xl:border-l">
       <div className="flex items-center gap-3 border-b border-line p-4">
-        {agent.isSelf ? <span className="grid size-10 place-items-center rounded-lg bg-fg font-mono text-sm font-bold text-bg">x4</span> : <Avatar agent={agent} size={40} />}
+        <Avatar agent={agent} size={40} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-mono text-sm font-semibold">{agent.name}</div>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
