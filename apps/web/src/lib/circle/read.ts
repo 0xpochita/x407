@@ -3,7 +3,7 @@ import { createPublicClient, decodeEventLog, defineChain, http, type Address, ty
 import { EngineError } from "../data/engine";
 import { mirror } from "../data/hedera";
 import { circleAbi } from "./abi";
-import { activeEpochs, edgeJson, memberLines, pairsOf, PHASES, totalsOf, type CircleEvent, type Edge } from "./views";
+import { activeEpochs, defaultersOf, edgeJson, MEMBER_STATUS, memberLines, pairsOf, PHASES, totalsOf, type CircleEvent, type Edge } from "./views";
 
 const chain = defineChain({ id: 296, name: "Hedera testnet", nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 }, rpcUrls: { default: { http: ["https://testnet.hashio.io/api"] } } });
 const meta = { chainId: 296, decimals: 6 };
@@ -68,14 +68,15 @@ async function epochNumber(raw: string) {
 
 export async function overview() {
   const { address, client, base } = open();
-  const [owner, token, genesis, epochLength, clearingWindow, paymentWindow, limitBps, epoch, memberCount] = await Promise.all([
+  const [owner, token, genesis, epochLength, clearingWindow, paymentWindow, params, reserve, epoch, memberCount] = await Promise.all([
     client.readContract({ ...base, functionName: "owner" }),
     client.readContract({ ...base, functionName: "token" }),
     client.readContract({ ...base, functionName: "genesis" }),
     client.readContract({ ...base, functionName: "epochLength" }),
     client.readContract({ ...base, functionName: "clearingWindow" }),
     client.readContract({ ...base, functionName: "paymentWindow" }),
-    client.readContract({ ...base, functionName: "limitBps" }),
+    client.readContract({ ...base, functionName: "params" }),
+    client.readContract({ ...base, functionName: "reserveFund" }),
     currentEpoch(),
     client.readContract({ ...base, functionName: "memberCount" }),
   ]);
@@ -83,7 +84,8 @@ export async function overview() {
     ...meta,
     circle: address,
     token,
-    limitBps,
+    params: { limitBps: params.limitBps, growthBps: params.growthBps, feeBps: params.feeBps, cap: String(params.cap) },
+    reserveFund: String(reserve),
     admission: BigInt(owner) === BigInt(0) ? "open" : "gated",
     members: Number(memberCount),
     genesis: Number(genesis),
@@ -99,10 +101,11 @@ export async function members() {
   const list = await Promise.all(
     Array.from({ length: count }, async (_, i) => {
       const member = await client.readContract({ ...base, functionName: "memberAt", args: [BigInt(i)] });
-      const [stake, limit, exposure, headroom] = await Promise.all(
-        (["stakeOf", "creditLimit", "exposure", "headroom"] as const).map((functionName) => client.readContract({ ...base, functionName, args: [member] })),
+      const status = await client.readContract({ ...base, functionName: "statusOf", args: [member] });
+      const [stake, limit, exposure, headroom, settled] = await Promise.all(
+        (["stakeOf", "creditLimit", "exposure", "headroom", "settledHistoryOf"] as const).map((functionName) => client.readContract({ ...base, functionName, args: [member] })),
       );
-      return { address: member, stake: String(stake), creditLimit: String(limit), exposure: String(exposure), headroom: String(headroom) };
+      return { address: member, status: MEMBER_STATUS[status], settledHistory: String(settled), stake: String(stake), creditLimit: String(limit), exposure: String(exposure), headroom: String(headroom) };
     }),
   );
   return { ...meta, circle: address, members: list };
@@ -126,8 +129,15 @@ export async function epochReport(raw: string) {
   const epoch = await epochNumber(raw);
   const events = await circleEvents();
   const [phase, edges] = await Promise.all([phaseOf(epoch), edgesOf(events, epoch)]);
+  const { client, base } = open();
+  const lines = await Promise.all(
+    memberLines(edges, phase, defaultersOf(events, epoch)).map(async (l) => ({ ...l, netPosition: String(await client.readContract({ ...base, functionName: "netPositionOf", args: [BigInt(epoch), l.address as Address] })) })),
+  );
+  const losses = await Promise.all(
+    edges.map(async (e) => ({ debtor: e.debtor, creditor: e.creditor, amount: await client.readContract({ ...base, functionName: "lossOf", args: [BigInt(epoch), e.debtor as Address, e.creditor as Address] }) })),
+  );
   const cycles = events
     .filter((e) => e.name === "CycleCleared" && Number(e.args.epoch) === epoch)
     .map((e) => ({ solver: String(e.args.solver), members: e.args.members as string[], amount: String(e.args.amount), txHash: e.txHash }));
-  return { ...meta, circle: open().address, epoch, phase, totals: totalsOf(edges, events, epoch), members: memberLines(edges, phase), edges: edges.map(edgeJson), cycles };
+  return { ...meta, circle: open().address, epoch, phase, totals: totalsOf(edges, events, epoch), members: lines, edges: edges.map(edgeJson), losses: losses.filter((l) => l.amount > BigInt(0)).map((l) => ({ ...l, amount: String(l.amount) })), cycles };
 }

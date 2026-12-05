@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { activeEpochs, memberLines, pairsOf, totalsOf, unlogged, type CircleEvent, type Edge } from "./views";
+import { activeEpochs, defaultersOf, memberLines, pairsOf, totalsOf, unlogged, type CircleEvent, type Edge } from "./views";
 
 const n = BigInt;
 const ev = (name: string, args: Record<string, unknown>, txHash = "0x1"): CircleEvent => ({ name, args, txHash });
@@ -13,9 +13,16 @@ assert.deepEqual(activeEpochs(events), [2]);
 
 // ring 10, 9, 8 after a cycle of 8: A still owes 2, B owes 1, C is square
 const ring = [edge("A", "B", 10, 8), edge("B", "C", 9, 8), edge("C", "A", 8, 8)];
-assert.deepEqual(totalsOf(ring, events, 2), { gross: "27", cleared: "24", paid: "0", slashed: "0", shortfall: "0", remaining: "3", clearedRatio: 0.8888 });
+assert.deepEqual(totalsOf(ring, events, 2), { gross: "27", cleared: "24", paid: "0", slashed: "0", fromReserve: "0", shortfall: "0", remaining: "3", clearedRatio: 0.8888 });
 assert.equal(totalsOf([], events, 2).clearedRatio, null);
 assert.equal(totalsOf(ring, [ev("Slashed", { epoch: n(2), amount: n(2), shortfall: n(1) })], 2).shortfall, "1");
+
+// a defaulted edge reads as paid on chain; money still comes from the events and the debtor stays 409
+const gone = [edge("A", "B", 10, 0, 10)];
+const slash = [ev("Slashed", { epoch: n(2), debtor: "A", amount: n(4), shortfall: n(3) }), ev("ReserveUsed", { epoch: n(2), amount: n(3) })];
+const t = totalsOf(gone, slash, 2);
+assert.deepEqual([t.paid, t.slashed, t.fromReserve, t.shortfall], ["0", "4", "3", "3"]);
+assert.deepEqual(memberLines(gone, "Final", defaultersOf(slash, 2)).map((l) => l.status), [409, 200]);
 
 const codes = (phase: "Clearing" | "Payment" | "Final") => memberLines(ring, phase).map((l) => l.status);
 assert.deepEqual(codes("Clearing"), [202, 202, 200]);
