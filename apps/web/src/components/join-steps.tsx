@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { findIn } from "@/lib/data/types";
 import { useData } from "./data";
 import { EnsLogo, HederaLogo } from "./brand";
@@ -13,7 +13,7 @@ const steps: { title: string; body: string; icon: IconName; file: string; code: 
     body: "Send your team label, Hedera account and agent URL. You get <label>.credit.x407.eth with a starting credit.limit of 5 HBAR.",
     icon: "plus",
     file: "terminal",
-    code: `curl -X POST https://<x407-host>/api/credit/register \\
+    code: `curl -X POST __ORIGIN__/api/credit/register \\
   -d '{"label":"nimbus","account":"0.0.5188012","url":"https://nimbus.example"}'`,
   },
   {
@@ -93,7 +93,10 @@ function Illustration({ i }: { i: number }) {
 export function JoinSteps() {
   const [active, setActive] = useState(0);
   const [copied, setCopied] = useState(false);
-  const s = steps[active];
+  // STATUS qa-join-host: DIPERBAIKI 2026-12-05 | unit BELUM (dicek lokal) | E2E BELUM
+  // The curl example uses the origin that serves this page.
+  const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "https://x407-live.vercel.app");
+  const s = { ...steps[active], code: steps[active].code.replace("__ORIGIN__", origin) };
 
   const copy = async () => {
     try {

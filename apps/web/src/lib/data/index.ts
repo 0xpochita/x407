@@ -4,7 +4,8 @@ import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, FEE_P
 import { dataMode, getAdapters } from "./adapters";
 import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
 import { getAgentIdentity, listCreditSubnames } from "./ens";
-import { borrowersOf, CLAIM, liveLoans, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
+import { readRegistrationUri, registryPointsBack, selfIdentity } from "./identity";
+import { borrowersOf, hasBorrowed, CLAIM, liveLoans, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
 import type { Snapshot } from "./types";
 
 const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -87,8 +88,12 @@ async function liveSnapshot(): Promise<Snapshot> {
     ...extra,
   });
 
+  // STATUS qa-identity: DIPERBAIKI 2026-12-05 | unit LOLOS (identity.test.ts) | E2E BELUM
   // x407 has identity records, not credit records.
-  const self = await attempt("ENS record of agent", () => getAgentIdentity(`agent.${PARENT}`), null);
+  const agentId = Number(process.env.X407_ERC8004_AGENT_ID) || null;
+  const registry = ERC8004.registry as `0x${string}`;
+  const self = await attempt("ENS record of agent", () => getAgentIdentity(`agent.${PARENT}`, { erc8004Registry: registry, erc8004ChainId: 296, erc8004AgentId: agentId ? String(agentId) : undefined }), null);
+  const pointsBack = !!agentId && !!self?.erc8004Verified && (await attempt("ERC-8004 registration", async () => registryPointsBack(await readRegistrationUri(registry, agentId), `agent.${PARENT}`, agentId), false));
   const account = await attempt("x407 account", () => a.hedera.accountId(), "");
   // Names registered through x407 (HCS) plus every live subname found on ENS.
   const registered = borrowersOf(records);
@@ -102,7 +107,9 @@ async function liveSnapshot(): Promise<Snapshot> {
       const c = await attempt(`ENS record of ${b.label}`, () => a.ens.getCredit(`${b.label}.${PARENT}`).catch((e) => ((failed = true), Promise.reject(e))), null);
       // An unreadable name is left out; only a name that does not resolve counts as pruned.
       // A subname without credit records and without a registration is not a borrower.
-      if (!c && !registered.has(b.label)) return null;
+      // STATUS qa-pruned: DIPERBAIKI 2026-12-05 | unit LOLOS (engine.test.ts) | E2E BELUM
+      // A pruned name that never borrowed has nothing to show; a real default stays visible.
+      if (!c && (!registered.has(b.label) || (!failed && !hasBorrowed(records, b.label)))) return null;
       return failed ? null : toAgent(b.label, b.team, c, { used: openDebt(records, b.label), hederaAccount: c?.hederaAccount ?? b.account, endpoint: c?.endpoint ?? b.url, isTest: b.stream === "internal-ledger" || internal.includes(c?.hederaAccount ?? b.account) });
     }),
   );
@@ -110,14 +117,13 @@ async function liveSnapshot(): Promise<Snapshot> {
   const epochs = epochsOf(records);
   const scored = agents.filter((x) => !x.isSelf);
   const average = scored.length ? Math.round(scored.reduce((s, x) => s + x.score, 0) / scored.length) : 0;
-  const agentId = Number(process.env.X407_ERC8004_AGENT_ID) || null;
-
   const balance = await attempt("balance", () => a.hedera.balanceHbar(), 0);
 
   return {
     mode: "live",
     agents,
     selfEndpoints: Object.fromEntries(Object.entries(self?.endpoints ?? {}).filter(([, v]) => v)),
+    selfIdentity: self ? selfIdentity(self, registry, agentId, pointsBack) : undefined,
     ledger: toLedger(records),
     messages: Object.fromEntries(records.map((r) => [String(r.sequenceNumber), r])),
     decisions: pendingDecisions(records, new Map(scored.map((x) => [x.label, x.limit]))),

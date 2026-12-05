@@ -19,13 +19,16 @@ function Barcode({ ledger, color, match }: { ledger: LedgerEntry[]; color: strin
 export default async function LedgerPage() {
   const { ledger, hcsFees, balance, hcsTopic, feeHbar } = await getSnapshot();
   const lent = ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").reduce((s, e) => s + e.amount, 0);
-  const streams: { title: string; color: string; match: (e: LedgerEntry) => boolean; total: number; note: string }[] = [
-    { title: "Fees earned", color: "var(--ok)", match: (e) => e.type === "repay" && e.stream === "external-revenue", total: ledger.filter((e) => e.type === "repay").reduce((s, e) => s + (e.fee ?? 0), 0), note: "repayments from other teams" },
-    { title: "Principal lent", color: "var(--accent)", match: (e) => e.type === "loan" && e.stream === "external-revenue", total: lent, note: "paid to providers via x402" },
-    { title: "Input costs", color: "var(--warn)", match: (e) => e.type === "input", total: ledger.filter((e) => e.type === "input").reduce((s, e) => s + e.amount, 0) + hcsFees, note: "risk scores + HCS fees" },
-    { title: "Internal ledger", color: "var(--muted)", match: (e) => e.stream === "internal-ledger", total: ledger.filter((e) => e.stream === "internal-ledger" && e.type === "loan").reduce((s, e) => s + e.amount, 0), note: "TEST agent, never revenue" },
-  ];
+  // STATUS qa-fees: DIPERBAIKI 2026-12-05 | unit BELUM (dicek lokal terhadap data testnet) | E2E BELUM
+  // Revenue and costs come from margin() so every page shows the same numbers; internal fees are never revenue.
   const m = margin(ledger, hcsFees);
+  const internalFees = ledger.filter((e) => e.type === "repay" && e.stream === "internal-ledger").reduce((s, e) => s + (e.fee ?? 0), 0);
+  const streams: { title: string; color: string; match: (e: LedgerEntry) => boolean; total: number; note: string }[] = [
+    { title: "Fees earned", color: "var(--ok)", match: (e) => e.type === "repay" && e.stream === "external-revenue", total: m.fees, note: "repayments from other teams" },
+    { title: "Principal lent", color: "var(--accent)", match: (e) => e.type === "loan" && e.stream === "external-revenue", total: lent, note: "paid to providers via x402" },
+    { title: "Input costs", color: "var(--warn)", match: (e) => e.type === "input" && e.stream === "external-revenue", total: m.inputs, note: "risk scores + HCS fees" },
+    { title: "Internal ledger", color: "var(--muted)", match: (e) => e.stream === "internal-ledger", total: ledger.filter((e) => e.stream === "internal-ledger" && e.type === "loan").reduce((s, e) => s + e.amount, 0), note: `TEST agent, never revenue${internalFees ? ` · internal fees ${+internalFees.toFixed(2)} HBAR` : ""}` },
+  ];
   const gross = m.fees + m.inputs + m.losses || 1;
   const parts = [
     { label: "Fees", value: m.fees, color: "var(--ok)" },

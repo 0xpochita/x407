@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { hbarToTinybar } from "./contracts";
 import type { HcsRecord } from "./contracts";
-import { createEngine, dedupe, markInternal, openDebt, pendingDecisions, toSdkTxId } from "./engine";
+import { createEngine, hasBorrowed, dedupe, markInternal, openDebt, pendingDecisions, toSdkTxId } from "./engine";
 import { createStubs, STUB_SELF_ACCOUNT } from "./stubs";
 import { billedEpoch } from "./types";
 
@@ -113,6 +113,11 @@ assert.equal(pendingDecisions(await m.read(), new Map([["whale", 8]])).length, 1
 assert.equal((await big.ens.getCredit("whale"))!.limit, 8);
 await m.approveDecision(String(asked.sequenceNumber), true);
 assert.equal((await big.ens.getCredit("whale"))!.limit, 11);
+
+// a pruned name stays listed only if it borrowed or defaulted
+const rec = (type: HcsRecord["type"], label: string) => ({ v: 1, type, stream: "internal-ledger", epoch: 1, borrower: { label, account: "0.0.1" }, ts: "", sequenceNumber: 1 }) as HcsRecord;
+assert.equal(hasBorrowed([rec("register", "perf-a")], "perf-a"), false);
+assert.equal(hasBorrowed([rec("register", "x"), rec("default", "x")], "x"), true);
 
 // billing is labelled with the closed epoch, not the open one
 assert.equal(billedEpoch({ mode: "live", epoch: { id: 3, openedAt: "", dueAt: "2026-12-05T20:12:35Z" } }), 2);

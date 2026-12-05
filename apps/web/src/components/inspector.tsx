@@ -12,7 +12,7 @@ import { Avatar, Stat, StatusPill, TxLink, Hbar } from "./ui";
 
 type Rec = { key: string; value: string; std: string; by: string; verified?: boolean };
 
-function records(a: Agent, { mode, erc8004, selfEndpoints }: Snapshot): Rec[] {
+function records(a: Agent, { mode, erc8004, selfEndpoints, selfIdentity }: Snapshot): Rec[] {
   // Live mode lists only what was read from ENS; nothing is assumed to be set or verified.
   if (a.isSelf && mode === "live")
     return [
@@ -21,6 +21,9 @@ function records(a: Agent, { mode, erc8004, selfEndpoints }: Snapshot): Rec[] {
       { key: "agent-endpoint[mcp]", value: selfEndpoints?.mcp ?? "", std: "ENSIP-26", by: "owner" },
       { key: "agent-endpoint[a2a]", value: selfEndpoints?.a2a ?? "", std: "ENSIP-26", by: "owner" },
       { key: "hedera.account", value: a.hederaAccount, std: "text", by: "owner" },
+      { key: selfIdentity?.registration?.key ?? "agent-registration", value: selfIdentity?.registration ? `ERC-8004 agent #${selfIdentity.registration.agentId}` : "", std: "ENSIP-25", by: "owner", verified: selfIdentity?.registration?.verified },
+      { key: "payment-preference", value: selfIdentity?.paymentPreference ?? "", std: "ENSIP-31", by: "owner" },
+      { key: "accounts[296]", value: selfIdentity?.ownedAccounts?.map((o) => `${o.address}, EIP-712 consent ${o.verified ? "verified" : "not verified"}`).join("; ") ?? "", std: "ENSIP-28", by: "owner + account" },
     ].filter((r) => r.value);
   if (a.isSelf)
     return [
@@ -185,9 +188,9 @@ function Detail({ agent }: { agent: Agent }) {
 }
 
 function AgentView({ agent }: { agent: Agent }) {
-  const { mode, selfEndpoints } = useData();
+  const { mode, selfEndpoints, selfIdentity } = useData();
   const [copied, setCopied] = useState("");
-  const json = JSON.stringify(liveAgent(agent, mode, selfEndpoints), null, 2);
+  const json = JSON.stringify(liveAgent(agent, mode, selfEndpoints, selfIdentity), null, 2);
   const blocks = [
     { id: "json", title: `GET /api/agents/${agent.label}`, body: json },
     { id: "curl", title: "curl", body: `curl ${mode === "live" ? "https://x407-live.vercel.app" : "https://x407.app"}/api/agents/${agent.label}` },
