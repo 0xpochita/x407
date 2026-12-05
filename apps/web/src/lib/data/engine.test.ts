@@ -158,4 +158,20 @@ assert.ok(!outside.ok && /test account/.test(outside.reason));
 const twice: HcsRecord = { v: 1, type: "repay", stream: "internal-ledger", epoch: 1, txId: "x", ts: "", sequenceNumber: 1, consensusTimestamp: "" };
 assert.equal(dedupe([twice, { ...twice, sequenceNumber: 2 }]).length, 1);
 
+// F8.1 + D4: one quote per window, logged as input; high volatility tightens pricing
+const w = createStubs([]);
+let bought = 0;
+const v = createEngine(
+  { ...w, llm: { proposeLimit: async () => ({ limit: 5, score: 50, reason: "r" }) }, buyQuote: async () => ({ payTo: "0.0.77", tinybar: 1_000_000, txId: `q${++bought}`, data: { price: 0.05, volatility1hAnnualised: 1.2 } }) },
+  { now: () => new Date(clock) },
+);
+assert.equal((await v.register({ label: "vol", account: "0.0.1", url: "https://vol.example" })).limit, 5);
+await v.register({ label: "mart", account: "0.0.2", url: "https://mart.example" });
+await v.reviewLimit("vol");
+await v.reviewLimit("vol");
+assert.equal(bought, 1);
+assert.equal((await v.read()).filter((r) => r.type === "input").length, 1);
+const dear = await v.pay({ label: "vol", invoiceId: "v1", requirements: req("0.0.2", 1) });
+assert.ok(dear.ok && dear.fee === 1.5);
+
 console.log("engine ok");

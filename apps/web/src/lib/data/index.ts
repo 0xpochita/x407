@@ -12,7 +12,7 @@ const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Bo
 const store = globalThis as { x407Engine?: Engine };
 
 export function getEngine(): Engine {
-  store.x407Engine ??= createEngine(getAdapters(), { selfAccounts: list(process.env.X407_SELF_ACCOUNTS), internalAccounts: list(process.env.X407_INTERNAL_ACCOUNTS), conserveBelowHbar: process.env.X407_CONSERVE_BELOW_HBAR ? Number(process.env.X407_CONSERVE_BELOW_HBAR) : undefined });
+  store.x407Engine ??= createEngine(getAdapters(), { selfAccounts: list(process.env.X407_SELF_ACCOUNTS), internalAccounts: list(process.env.X407_INTERNAL_ACCOUNTS), maxVolatility: process.env.X407_MAX_VOLATILITY ? Number(process.env.X407_MAX_VOLATILITY) : undefined, conserveBelowHbar: process.env.X407_CONSERVE_BELOW_HBAR ? Number(process.env.X407_CONSERVE_BELOW_HBAR) : undefined });
   return store.x407Engine;
 }
 

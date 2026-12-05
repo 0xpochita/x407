@@ -9,7 +9,11 @@ import { hbarToTinybar } from "./contracts";
 import { MAX_PRINCIPAL } from "../mock";
 import { createStubs } from "./stubs";
 
-export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter; x402: X402Adapter; llm?: LlmAdapter };
+export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter; x402: X402Adapter; llm?: LlmAdapter; buyQuote?: BuyQuote };
+
+export type PurchasedQuote = { payTo: string; tinybar: number; txId: string; data: unknown };
+/** x407 buys a market quote over x402 (F8.1). */
+export type BuyQuote = (invoiceId: string) => Promise<PurchasedQuote>;
 
 export const dataMode = (): "mock" | "live" => (process.env.X407_DATA === "live" ? "live" : "mock");
 

@@ -34,6 +34,8 @@ export type Config = {
   conserveBelowHbar?: number;
   /** How long to wait for the mirror node to show a payment claim. */
   claimWaitMs?: number;
+  /** Annualised HBAR-USD volatility above which pricing turns conservative. */
+  maxVolatility?: number;
 };
 
 export type Borrower = { label: string; account: string; team: string; url: string; stream: HcsStream };
@@ -119,6 +121,19 @@ export function dedupe(records: HcsRecord[]) {
   });
 }
 
+const QUOTE = /^HBAR-USD ([\d.]+), volatility ([\d.]+)$/;
+const QUOTE_REUSE_MS = 10 * 60_000;
+const QUOTE_VALID_MS = 60 * 60_000;
+
+/** Latest purchased quote on the ledger that is not older than `maxAgeMs`. */
+export function quoteOf(records: HcsRecord[], at: Date, maxAgeMs = QUOTE_VALID_MS) {
+  for (let i = records.length - 1; i >= 0; i--) {
+    const m = records[i].type === "input" ? QUOTE.exec(records[i].reason ?? "") : null;
+    if (m) return at.getTime() - Date.parse(records[i].ts) <= maxAgeMs ? { price: Number(m[1]), volatility: Number(m[2]) } : null;
+  }
+  return null;
+}
+
 export function pendingDecisions(records: HcsRecord[], limits: Map<string, number>): Decision[] {
   const resolved = new Set(records.flatMap((r) => /^decision (\d+) (?:approved|rejected)/.exec(r.reason ?? "")?.[1] ?? []));
   const latest = new Map<string, HcsRecord>();
@@ -150,7 +165,7 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
 
   const read = async () => {
     // Setup smoke messages on the topic use epoch 0 and are not part of the ledger.
-    const seen = (await a.hcs.read()).filter((r) => r.epoch >= 1);
+    const seen = (await a.hcs.read()).filter((r) => r.epoch >= 1 || r.type === "input");
     for (const r of seen) unseen.delete(r.sequenceNumber);
     return dedupe([...seen, ...unseen.values()].sort((x, y) => x.sequenceNumber - y.sequenceNumber));
   };
@@ -173,11 +188,35 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     }
   }
 
-  const pricing = async () => {
+  const pricing = async (records?: HcsRecord[]) => {
     const balance = await a.hedera.balanceHbar();
-    const conserve = balance < (cfg.conserveBelowHbar ?? 20);
-    return { balance, conserve, fee: conserve ? CONSERVE_FEE : FEE_PER_LOAN };
+    const quote = quoteOf(records ?? (await read()), now());
+    const volatile = !!quote && quote.volatility > (cfg.maxVolatility ?? 0.8);
+    const conserve = volatile || balance < (cfg.conserveBelowHbar ?? 20);
+    const why = `balance ${round(balance)} HBAR${quote ? `, HBAR-USD volatility ${quote.volatility}` : ""}`;
+    return { balance, conserve, why, fee: conserve ? CONSERVE_FEE : FEE_PER_LOAN };
   };
+
+  /** Buy a fresh quote at most once per QUOTE_REUSE_MS; a failed purchase never blocks the review. */
+  async function marketQuote(label: string) {
+    const records = await read();
+    const recent = quoteOf(records, now(), QUOTE_REUSE_MS);
+    if (recent || !a.buyQuote) return recent;
+    try {
+      const invoiceId = `input-${label}-${now().getTime()}`;
+      const got = await a.buyQuote(invoiceId);
+      const d = got.data as { price?: unknown; volatility1hAnnualised?: unknown };
+      const price = Number(d?.price);
+      const volatility = Number(d?.volatility1hAnnualised);
+      const usable = price > 0 && volatility >= 0;
+      // The spend is logged even when the answer is unusable.
+      await publish({ type: "input", stream: "external-revenue", epoch: epochsOf(records).current, provider: { account: got.payTo }, amountTinybar: got.tinybar, invoiceId, txId: got.txId, reason: usable ? `HBAR-USD ${price}, volatility ${volatility}` : "x402 input with unreadable data" });
+      return usable ? { price, volatility } : null;
+    } catch (e) {
+      console.error("market quote", e);
+      return null;
+    }
+  }
 
   const selfAccounts = () => new Set([a.hedera.accountId(), ...(cfg.selfAccounts ?? [])]);
 
@@ -212,10 +251,12 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
     const before = await a.ens.getCredit(`${label}.${PARENT}`);
     if (!before || before.status !== "active") throw new EngineError("Borrower is not active", 409);
 
+    const market = await locked(() => marketQuote(label));
     // The model call stays outside the lock so it never delays payments.
+    const request = { label, currentLimit: before.limit, history: of(records, label), market };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const proposal = await Promise.race([
-      a.llm.proposeLimit({ label, currentLimit: before.limit, history: of(records, label) }),
+      a.llm.proposeLimit(request),
       new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("credit officer timed out")), cfg.llmTimeoutMs ?? 20_000))),
     ]).finally(() => clearTimeout(timer));
     let { limit } = proposal;
@@ -232,12 +273,12 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       const lastRaise = Math.max(0, ...mine.filter((r) => r.type === "score").map((r) => r.sequenceNumber));
       const unearned = limit > credit.limit && lastRepay <= lastRaise;
       const verdict = unearned ? "rejected" : review(credit.limit, limit);
-      const { conserve } = await pricing();
+      const { conserve } = await pricing(latest);
       if (conserve && verdict !== "rejected") limit = Math.min(limit, round(credit.limit * CONSERVE_MAX_RAISE));
       let ensTxHash: string | undefined;
       if (verdict === "auto") ensTxHash = (await a.ens.setCredit(label, { limit, score })).txHash;
       const base = { stream: b.stream, epoch: epochsOf(latest).current, borrower: party(b) };
-      await publish({ ...base, type: "decision", proposal: { limit, score, reason: proposal.reason.slice(0, 240) }, reason: `review ${verdict} at ${credit.limit}${unearned ? ": no new repayment since the last raise" : ""}` });
+      await publish({ ...base, type: "decision", proposal: { limit, score, reason: proposal.reason.slice(0, 240) }, reason: `review ${verdict} at ${credit.limit}${market ? ` (HBAR-USD volatility ${market.volatility})` : ""}${unearned ? ": no new repayment since the last raise" : ""}` });
       if (verdict === "auto" && limit > credit.limit) await publish({ ...base, type: "score", reason: `credit.limit ${credit.limit} → ${limit}, score ${credit.score} → ${score}` });
       return { verdict, limit: verdict === "auto" ? limit : credit.limit, proposal, ensTxHash };
     });
@@ -310,11 +351,11 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
         return { ok: false as const, reason: verdict.reason };
       }
 
-      const price = await pricing();
+      const price = await pricing(records);
       const mode = price.conserve ? "conserve" : "normal";
       const lastMode = records.filter((r) => r.reason?.startsWith("pricing ")).at(-1)?.reason?.split(/[ :]/)[1] ?? "normal";
       if (mode !== lastMode)
-        await publish({ type: "decision", stream: b.stream, epoch, borrower: party(b), reason: `pricing ${mode}: balance ${round(price.balance)} HBAR, fee ${price.fee} HBAR per loan` });
+        await publish({ type: "decision", stream: b.stream, epoch, borrower: party(b), reason: `pricing ${mode}: ${price.why}, fee ${price.fee} HBAR per loan` });
 
       const claim = await publish({ ...base, type: "decision", reason: CLAIM });
       const ordered = await readThrough(claim.sequenceNumber);
