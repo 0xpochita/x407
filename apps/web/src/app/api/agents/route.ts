@@ -4,6 +4,6 @@ import { liveAgent } from "@/lib/data/types";
 
 export async function GET() {
   await connection();
-  const { agents, mode } = await getSnapshot();
-  return Response.json(agents.map((a) => liveAgent(a, mode)));
+  const { agents, mode, selfEndpoints } = await getSnapshot();
+  return Response.json(agents.map((a) => liveAgent(a, mode, selfEndpoints)));
 }

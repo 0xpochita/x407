@@ -117,6 +117,7 @@ async function liveSnapshot(): Promise<Snapshot> {
   return {
     mode: "live",
     agents,
+    selfEndpoints: Object.fromEntries(Object.entries(self?.endpoints ?? {}).filter(([, v]) => v)),
     ledger: toLedger(records),
     messages: Object.fromEntries(records.map((r) => [String(r.sequenceNumber), r])),
     decisions: pendingDecisions(records, new Map(scored.map((x) => [x.label, x.limit]))),
