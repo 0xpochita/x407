@@ -21,7 +21,8 @@ export type HcsType =
   | "offer"
   | "barter-propose"
   | "barter-executed"
-  | "barter-expired";
+  | "barter-expired"
+  | "appraisal";
 
 export type HcsStream = "external-revenue" | "internal-ledger";
 
@@ -52,6 +53,8 @@ export type HcsMessage = {
   legs?: HcsLeg[]; // "barter-*"
   scheduleId?: string; // "barter-*"
   proposal?: { limit: number; score: number; reason: string }; // "decision"
+  appraisal?: { price: number; low: number; high: number; confidence: number; verdict: string; assetClass: string }; // "appraisal" (mUSD)
+  sandbox?: { inputHash: string; outputHash: string; sandboxId: string; runId: string }; // isolated run, hashed I/O
   ts: string; // ISO 8601
 };
 

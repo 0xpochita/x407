@@ -17,6 +17,9 @@ importers:
       '@hiero-ledger/sdk':
         specifier: ^2.91.0
         version: 2.91.0
+      '@sandscale/sdk':
+        specifier: 1.0.0
+        version: 1.0.0
       '@x402/core':
         specifier: ^2.33.0
         version: 2.33.0
@@ -645,6 +648,10 @@ packages:
 
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
+
+  '@sandscale/sdk@1.0.0':
+    resolution: {integrity: sha512-Z3rO1r/YyzV5VZxyqzbRBmhGdBMRrgUsF5og4NVuQReBkg5JShd6f63DS5hNZw/3sNVPtbAWThN6U83ZCDd50w==}
+    engines: {node: '>=22'}
 
   '@scure/base@1.2.6':
     resolution: {integrity: sha512-g/nm5FgUa//MCj1gV09zTJTaM6KBAHqLN907YVQqf7zC49+DcO4B1so4ZX07Ef10Twr6nuqYEH9GEggFXA4Fmg==}
@@ -2964,6 +2971,8 @@ snapshots:
   '@protobufjs/utf8@1.1.2': {}
 
   '@rtsao/scc@1.1.0': {}
+
+  '@sandscale/sdk@1.0.0': {}
 
   '@scure/base@1.2.6': {}
 
