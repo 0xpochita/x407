@@ -1,0 +1,40 @@
+// bun src/lib/data/hedera.test.ts — offline tests for B (guards, encoding, mirror helpers). Live checks: scripts/hedera/*.
+import assert from "node:assert/strict";
+import type { HcsMessage } from "./contracts";
+import { decodeHcs, encodeHcs, HCS_MAX_BYTES } from "./hcs";
+import { toMirrorTxId, isoToMirrorTs } from "./hedera";
+import { createX402Adapter, memoryInvoiceStore } from "./x402";
+
+process.env.HEDERA_ACCOUNT_ID = "0.0.11747695";
+
+assert.equal(toMirrorTxId("0.0.7162784@1796484608.225783610"), "0.0.7162784-1796484608-225783610");
+assert.equal(isoToMirrorTs("2026-12-05T10:00:00Z"), "1796464800.000000000");
+
+// HCS encode/decode roundtrip with a real mirror-node message shape (topic 0.0.11747733, seq 1)
+const msg: HcsMessage = { v: 1, type: "register", stream: "internal-ledger", epoch: 0, borrower: { label: "test", account: "0.0.11747706" }, ts: "2026-12-05T15:29:00.000Z" };
+const rec = decodeHcs({ sequence_number: 1, consensus_timestamp: "1796484566.084858215", message: Buffer.from(encodeHcs(msg)).toString("base64") });
+assert.equal(rec?.sequenceNumber, 1);
+assert.equal(rec?.borrower?.label, "test");
+assert.equal(decodeHcs({ sequence_number: 2, consensus_timestamp: "1.0", message: Buffer.from("not json").toString("base64") }), null);
+assert.equal(decodeHcs({ sequence_number: 3, consensus_timestamp: "1.0", message: Buffer.from('{"v":2}').toString("base64") }), null);
+assert.throws(() => encodeHcs({ ...msg, reason: "x".repeat(HCS_MAX_BYTES) }), /exceeds/);
+
+// x402 guards fail before any network call
+const pay = createX402Adapter({ fetchImpl: (async () => { throw new Error("network must not be called"); }) as never }).pay;
+const base = { scheme: "exact", network: "hedera-testnet", maxAmountRequired: "100000", payTo: "0.0.11747708" };
+await assert.rejects(pay({ ...base, scheme: "upto" }, "i1"), /unsupported/);
+await assert.rejects(pay({ ...base, asset: "0.0.123" }, "i2"), /HBAR/);
+await assert.rejects(pay({ ...base, maxAmountRequired: "1.5" }, "i3"), /integer/);
+await assert.rejects(pay({ ...base, maxAmountRequired: "0" }, "i4"), /outside/);
+await assert.rejects(pay({ ...base, maxAmountRequired: "999999999999" }, "i5"), /outside/);
+await assert.rejects(pay({ ...base, payTo: "0.0.11747695" }, "i6"), /x407 account/);
+await assert.rejects(pay({ ...base, payTo: "0xabc" }, "i7"), /account id/);
+await assert.rejects(pay(base, ""), /invoiceId/);
+
+// N3: a paid invoice is returned from the store and never re-signed
+const store = memoryInvoiceStore();
+await store.set("paid-1", { txId: "0.0.7162784@1796484608.225783610" });
+const replay = createX402Adapter({ store, fetchImpl: (async () => { throw new Error("must not pay twice"); }) as never });
+assert.equal((await replay.pay(base, "paid-1")).txId, "0.0.7162784@1796484608.225783610");
+
+console.log("hedera/hcs/x402 offline tests passed");
