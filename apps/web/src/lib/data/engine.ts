@@ -344,17 +344,21 @@ export function createEngine(a: Adapters, cfg: Config = {}) {
       ]);
       const known = borrowersOf(records);
       if (known.has(label) || [...known.values()].some((b) => b.account === account)) throw new EngineError("Label or Hedera account is already registered", 409);
-      if (existingEns) throw new EngineError("ENS name already exists", 409);
+      // STATUS register-idempotent: DIPERBAIKI 2026-12-05 | unit LOLOS (engine.test.ts) | E2E BELUM
+      // A name without a register message is a half-finished registration: resume it for the same account and endpoint.
+      const resume = existingEns?.hederaAccount === account && existingEns.status === "active" && (!existingEns.endpoint || existingEns.endpoint === url);
+      if (existingEns && !resume) throw new EngineError("ENS name already exists", 409);
 
       const internal = label.startsWith("test") || (cfg.internalAccounts ?? []).includes(account);
       const stream: HcsStream = internal ? "internal-ledger" : "external-revenue";
-      const startLimit = (await pricing(records, balance)).conserve ? CONSERVE_START_LIMIT : START_LIMIT;
+      const limit = existingEns?.limit ?? ((await pricing(records, balance)).conserve ? CONSERVE_START_LIMIT : START_LIMIT);
+      const score = existingEns?.score ?? START_SCORE;
       const epoch = epochsOf(records).current;
       // STATUS register-order: DIPERBAIKI 2026-12-05 | unit LOLOS (engine.test.ts) | E2E BELUM
       // ENS first: an HCS register message cannot be undone and would block a retry.
-      const ens = await a.ens.createSubname(label, { limit: startLimit, score: START_SCORE, status: "active", hederaAccount: account, endpoint: url });
+      const ens = existingEns ? { txHashes: [] } : await a.ens.createSubname(label, { limit, score, status: "active", hederaAccount: account, endpoint: url });
       const log = await publish({ type: "register", stream, epoch, borrower: { label, account, team }, reason: url });
-      return { name: `${label}.${PARENT}`, limit: startLimit, score: START_SCORE, status: "active" as const, stream, ensTxHashes: ens.txHashes, hcs: log };
+      return { name: `${label}.${PARENT}`, limit, score, status: "active" as const, stream, ensTxHashes: ens.txHashes, hcs: log };
     });
   }
 
