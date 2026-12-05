@@ -74,3 +74,21 @@ body {
   background-image: radial-gradient(var(--dot) 1px, transparent 1px);
   background-size: 16px 16px;
 }
+
+@layer base {
+  button:not(:disabled),
+  [role="button"],
+  [role="tab"],
+  a[href],
+  select,
+  summary,
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="range"] {
+    cursor: pointer;
+  }
+
+  :disabled {
+    cursor: not-allowed;
+  }
+}
