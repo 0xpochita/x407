@@ -1,0 +1,14 @@
+{
+  "name": "x407",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @x407/web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "prepare": "husky"
+  },
+  "packageManager": "pnpm@10.9.0",
+  "devDependencies": {
+    "husky": "^9.1.7"
+  }
+}
