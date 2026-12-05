@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -19,6 +18,7 @@ const nav: { href: string; label: string; icon: IconName }[] = [
 ];
 
 const subnames = agents.filter((a) => !a.isSelf);
+const wordmark = "url(/logo/x407-wordmark.png) left center / contain no-repeat";
 
 export function Sidebar() {
   const path = usePathname();
@@ -170,9 +170,6 @@ export function Sidebar() {
 
 function Brand() {
   return (
-    <Link href="/" className="flex items-center gap-2">
-      <Image src="/logo/x407-wordmark.jpg" alt="x407" width={81} height={30} priority className="h-[30px] w-auto rounded-md" />
-      <span className="text-sm font-semibold">Credit</span>
-    </Link>
+    <Link href="/" aria-label="x407 home" className="block h-6 w-[70px] bg-fg" style={{ mask: wordmark, WebkitMask: wordmark }} />
   );
 }
