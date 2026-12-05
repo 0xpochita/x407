@@ -104,6 +104,7 @@ async function liveSnapshot(): Promise<Snapshot> {
     mode: "live",
     agents,
     ledger: toLedger(records),
+    messages: Object.fromEntries(records.map((r) => [String(r.sequenceNumber), r])),
     decisions: pendingDecisions(records, new Map(scored.map((x) => [x.label, x.limit]))),
     epoch: { id: epochs.current, openedAt: epochs.closed.at(-1)?.closedAt ?? records[0]?.ts ?? "", dueAt: epochs.closed.at(-1)?.dueAt ?? "" },
     balance: await attempt("balance", () => a.hedera.balanceHbar(), 0),

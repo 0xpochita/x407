@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { findAgent } from "@/lib/mock";
+import { findIn } from "@/lib/data/types";
+import { useData } from "./data";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { Avatar, Hbar } from "./ui";
@@ -12,7 +13,7 @@ const steps: { title: string; body: string; icon: IconName; file: string; code: 
     body: "Send your team label, Hedera account and agent URL. You get <label>.credit.x407.eth with a starting credit.limit of 5 HBAR.",
     icon: "plus",
     file: "terminal",
-    code: `curl -X POST https://x407.app/credit/register \\
+    code: `curl -X POST https://<x407-host>/api/credit/register \\
   -d '{"label":"nimbus","account":"0.0.5188012","url":"https://nimbus.example"}'`,
   },
   {
@@ -46,9 +47,11 @@ await payBill("nimbus")`,
 ];
 
 function Illustration({ i }: { i: number }) {
-  const nimbus = findAgent("nimbus")!;
-  const self = findAgent("agent")!;
-  const lumen = findAgent("lumen")!;
+  // Illustration only: falls back to the x407 entry when these example names are not registered.
+  const { agents } = useData();
+  const self = findIn(agents, "agent")!;
+  const nimbus = findIn(agents, "nimbus") ?? self;
+  const lumen = findIn(agents, "lumen") ?? self;
   if (i === 0)
     return (
       <div className="flex items-center gap-2">

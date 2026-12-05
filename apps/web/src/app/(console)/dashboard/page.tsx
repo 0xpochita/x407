@@ -3,22 +3,22 @@ import { HederaLogo } from "@/components/brand";
 import { ResolveBox } from "@/components/resolve-box";
 import { Avatar, Chip, PageHead, StatusPill, Hbar } from "@/components/ui";
 import { margin } from "@/lib/credit";
-import { agents, avgScoreHistory, epoch, hcsFees, ledger, NOW, type Agent } from "@/lib/mock";
-
-const borrowers = agents.filter((a) => !a.isSelf);
+import { getSnapshot } from "@/lib/data";
+import type { Snapshot } from "@/lib/data/types";
+import type { Agent } from "@/lib/mock";
 
 const tone = (score: number) => (score >= 65 ? "var(--ok)" : score >= 50 ? "var(--accent)" : score >= 30 ? "var(--warn)" : "var(--bad)");
 
-const ago = (ts: string) => {
-  const m = Math.max(1, Math.round((Date.parse(NOW) - Date.parse(ts)) / 60000));
+const ago = (ts: string, now: string) => {
+  const m = Math.max(1, Math.round((Date.parse(now) - Date.parse(ts)) / 60000));
   return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 };
 
-function stats(a: Agent) {
+function stats(a: Agent, { ledger, now }: Snapshot) {
   const mine = ledger.filter((e) => e.borrower === a.label || e.provider === a.label);
   const loans = mine.filter((e) => e.type === "loan" && e.borrower === a.label).length;
   const last = mine.at(-1);
-  return { loans, last: last ? ago(last.ts) : "no activity" };
+  return { loans, last: last ? ago(last.ts, now) : "no activity" };
 }
 
 function Ring({ value }: { value: number }) {
@@ -58,14 +58,17 @@ function Bar({ value, color }: { value: number; color: string }) {
   );
 }
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  const snapshot = await getSnapshot();
+  const { agents, avgScoreHistory, epoch, hcsFees, ledger } = snapshot;
+  const borrowers = agents.filter((a) => !a.isSelf);
   const active = borrowers.filter((a) => a.status === "active").length;
-  const avg = Math.round(borrowers.reduce((s, a) => s + a.score, 0) / borrowers.length);
+  const avg = Math.round(borrowers.reduce((s, a) => s + a.score, 0) / (borrowers.length || 1));
   const delta = avg - avgScoreHistory[avgScoreHistory.length - 2];
   const outstanding = borrowers.reduce((s, a) => s + (a.status === "active" ? a.used : 0), 0);
   const capacity = borrowers.reduce((s, a) => s + a.limit, 0);
   const m = margin(ledger, hcsFees);
-  const peak = Math.max(...avgScoreHistory);
+  const peak = Math.max(1, ...avgScoreHistory);
 
   return (
     <div className="pb-10">
@@ -135,7 +138,7 @@ export default function DashboardPage() {
             </thead>
             <tbody className="divide-y divide-line">
               {borrowers.map((a) => {
-                const s = stats(a);
+                const s = stats(a, snapshot);
                 const util = a.limit ? Math.round((a.used / a.limit) * 100) : 100;
                 return (
                   <tr key={a.label} className="hover:bg-surface-2">

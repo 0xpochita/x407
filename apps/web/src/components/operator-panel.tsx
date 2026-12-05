@@ -2,18 +2,25 @@
 
 import { useState } from "react";
 import { review, type Review } from "@/lib/credit";
-import { agents, decisions, epoch, FEE_PER_LOAN, findAgent, ledger, MAX_PRINCIPAL, x407Balance, type Decision } from "@/lib/mock";
+import { findIn, type Snapshot } from "@/lib/data/types";
+import { FEE_PER_LOAN, MAX_PRINCIPAL, type Decision } from "@/lib/mock";
+import { useRouter } from "next/navigation";
+import { api, TokenField, useData, useOperatorToken } from "./data";
 import { Icon, type IconName } from "./icons";
 import { Avatar, hbar, Hbar } from "./ui";
 
-const bills = agents
-  .filter((a) => !a.isSelf)
-  .map((a) => {
-    const loans = ledger.filter((e) => e.type === "loan" && e.epoch === epoch.id && e.borrower === a.label);
-    const principal = loans.reduce((s, e) => s + e.amount, 0);
-    return { agent: a, count: loans.length, principal, total: principal + loans.length * FEE_PER_LOAN };
-  })
-  .filter((b) => b.count > 0);
+// Mock mode bills the open epoch. Live mode bills every loan not yet repaid or written off.
+const billsOf = ({ agents, ledger, epoch, mode }: Snapshot) =>
+  agents
+    .filter((a) => !a.isSelf)
+    .map((a) => {
+      const mine = ledger.filter((e) => e.borrower === a.label);
+      const settled = mine.findLastIndex((e) => e.type === "repay" || e.type === "default");
+      const loans = (mode === "live" ? mine.slice(settled + 1) : mine.filter((e) => e.epoch === epoch.id)).filter((e) => e.type === "loan");
+      const principal = loans.reduce((s, e) => s + e.amount, 0);
+      return { agent: a, count: loans.length, principal, total: principal + loans.length * FEE_PER_LOAN };
+    })
+    .filter((b) => b.count > 0);
 
 const LOW = 20;
 const tag = "rounded-md px-2 py-0.5 text-[11px] font-medium";
@@ -67,7 +74,8 @@ function Gauge({ value }: { value: number }) {
 }
 
 function ProposalCard({ d, status, onDecide }: { d: Decision; status: Column["id"]; onDecide?: (v: "approved" | "rejected") => void }) {
-  const a = findAgent(d.borrower)!;
+  const { agents } = useData();
+  const a = findIn(agents, d.borrower)!;
   const grow = Math.round(((d.proposal.limit - d.currentLimit) / d.currentLimit) * 100);
   const blocked = status === "rejected";
   return (
@@ -109,11 +117,35 @@ function ProposalCard({ d, status, onDecide }: { d: Decision; status: Column["id
 }
 
 export function OperatorPanel() {
-  const [closed, setClosed] = useState(false);
+  const snapshot = useData();
+  const { decisions, epoch, mode } = snapshot;
+  const live = mode === "live";
+  const bills = billsOf(snapshot);
+  const router = useRouter();
+  const [token, setToken] = useOperatorToken();
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [closedNow, setClosed] = useState(false);
   const [paid, setPaid] = useState<Record<string, "paid" | "defaulted">>({});
   const [verdicts, setVerdicts] = useState<Record<string, "approved" | "rejected">>({});
-  const [balance, setBalance] = useState(x407Balance);
+  const [balance, setBalance] = useState(snapshot.balance);
   const low = balance < LOW;
+  const closed = closedNow || (live && !!epoch.dueAt);
+
+  const call = async (path: string, body: unknown) => {
+    setBusy(true);
+    setNotice("");
+    const res = await api(path, body, token).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) setNotice(res?.message ?? "Network error. Check the ledger before retrying.");
+    router.refresh();
+    return res;
+  };
+  const closeEpoch = async () => {
+    if (!live) return setClosed(true);
+    if ((await call("/api/epoch/close", {}))?.ok) setNotice("Epoch closed. Bills are due in 24 hours.");
+  };
+  const decideOn = (id: string, v: "approved" | "rejected") => (live ? void call(`/api/decision/${id}/approve`, { approve: v === "approved" }) : setVerdicts({ ...verdicts, [id]: v }));
 
   const statusOf = (d: Decision): Column["id"] => {
     const r = review(d.currentLimit, d.proposal.limit);
@@ -127,6 +159,8 @@ export function OperatorPanel() {
 
   return (
     <div className="space-y-3 px-4 sm:px-6">
+      {live && <TokenField token={token} onChange={setToken} />}
+      {notice && <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">{notice}</p>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi icon="ledger" label={`Epoch ${epoch.id} bills`} value={<Hbar n={owed} />} pill={closed ? "billed" : "open"} tone={closed ? "warn" : "muted"} />
         <Kpi icon="operator" label="Proposals pending" value={String(pending)} pill={pending ? "action needed" : "clear"} tone={pending ? "warn" : "ok"} />
@@ -154,7 +188,7 @@ export function OperatorPanel() {
                 </div>
                 <div className="space-y-2.5">
                   {list.map((d) => (
-                    <ProposalCard key={d.id} d={d} status={c.id} onDecide={c.id === "needs-approval" ? (v) => setVerdicts({ ...verdicts, [d.id]: v }) : undefined} />
+                    <ProposalCard key={d.id} d={d} status={c.id} onDecide={c.id === "needs-approval" ? (v) => decideOn(d.id, v) : undefined} />
                   ))}
                   {list.length === 0 && <div className="rounded-xl border border-dashed border-line px-3 py-6 text-center text-xs text-muted">Nothing here</div>}
                 </div>
@@ -169,10 +203,10 @@ export function OperatorPanel() {
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <div>
               <h2 className="text-base font-semibold">Epoch {epoch.id} billing</h2>
-              <p className="text-xs text-muted">Due {new Date(epoch.dueAt).toUTCString().replace("GMT", "UTC")}</p>
+              <p className="text-xs text-muted">{epoch.dueAt ? `Due ${new Date(epoch.dueAt).toUTCString().replace("GMT", "UTC")}` : "Not closed yet"}</p>
             </div>
-            <button onClick={() => setClosed(true)} disabled={closed} className="rounded-full bg-fg px-4 py-1.5 text-xs font-semibold text-bg transition hover:brightness-110 disabled:opacity-40">
-              {closed ? "Epoch closed" : "Close epoch"}
+            <button onClick={closeEpoch} disabled={busy || (!live && closed)} className="rounded-full bg-fg px-4 py-1.5 text-xs font-semibold text-bg transition hover:brightness-110 disabled:opacity-40">
+              {!live && closed ? "Epoch closed" : "Close epoch"}
             </button>
           </div>
           <ul className="divide-y divide-line">
@@ -189,6 +223,16 @@ export function OperatorPanel() {
                   </div>
                   {!closed ? (
                     <span className="text-sm font-medium tabular-nums"><Hbar n={b.total} /></span>
+                  ) : live ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className={`${tag} bg-warn-soft text-warn`}>402 · <Hbar n={b.total} /></span>
+                      <button disabled={busy} onClick={() => void call(`/api/credit/bill/${b.agent.label}`, {})} className="rounded-md border border-line px-2 py-0.5 text-xs font-medium hover:bg-surface">
+                        Verify payment
+                      </button>
+                      <button disabled={busy} onClick={() => void call("/api/epoch/close", { action: "default", force: b.agent.isTest ? b.agent.label : undefined })} className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-bad hover:bg-surface">
+                        {b.agent.isTest ? "Default (test)" : "Default overdue"}
+                      </button>
+                    </div>
                   ) : st ? (
                     <span className={`${tag} ${st === "paid" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{st === "paid" ? "Repaid · limit +25%" : "Defaulted · subname pruned"}</span>
                   ) : (
@@ -213,7 +257,7 @@ export function OperatorPanel() {
           <h2 className="text-base font-semibold">Adaptive pricing</h2>
           <p className="text-xs text-muted">Below {LOW} HBAR the agent raises its fee and tightens new limits.</p>
           <Gauge value={balance} />
-          <input type="range" min={0} max={100} step={0.5} value={balance} onChange={(e) => setBalance(Number(e.target.value))} className="w-full accent-[var(--accent)]" aria-label="x407 balance" />
+          {!live && <input type="range" min={0} max={100} step={0.5} value={balance} onChange={(e) => setBalance(Number(e.target.value))} className="w-full accent-[var(--accent)]" aria-label="x407 balance" />}
           <div className="mt-2 flex justify-center">
             <span className={`${tag} ${low ? "bg-warn-soft text-warn" : "bg-ok-soft text-ok"}`}>{low ? "Conserve mode: fee 1.5 HBAR, new limits tightened" : "Healthy: fee 1 HBAR, limits may grow"}</span>
           </div>

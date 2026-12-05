@@ -2,21 +2,25 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { agents } from "@/lib/mock";
+import { useData } from "./data";
 import { AsciiMascot, loadGrid } from "./ascii-mascot";
 
 const COLS = 78;
 
 const corner = "absolute size-2 border-[#111]";
 
+const MASCOTS = new Set(["agent", "nimbus", "lumen", "quill", "atlas", "test"]);
+const mascot = (label: string) => `/mascots/${MASCOTS.has(label) ? label : "agent"}.webp`;
+
 export function LandingMascots() {
+  const { agents } = useData();
   const [idx, setIdx] = useState(0);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = agents[idx];
 
   useEffect(() => {
-    agents.forEach((a) => loadGrid(`/mascots/${a.label}.webp`, COLS).catch(() => {}));
-  }, []);
+    agents.forEach((a) => loadGrid(mascot(a.label), COLS).catch(() => {}));
+  }, [agents]);
 
   const go = (n: number, focus = false) => {
     const next = (n + agents.length) % agents.length;
@@ -39,7 +43,7 @@ export function LandingMascots() {
   return (
     <div className="flex flex-col items-center">
       <div className="relative">
-        <AsciiMascot src={`/mascots/${current.label}.webp`} cols={COLS} className="text-[7px] text-[#111] sm:text-[8px] lg:text-[9px]" />
+        <AsciiMascot src={mascot(current.label)} cols={COLS} className="text-[7px] text-[#111] sm:text-[8px] lg:text-[9px]" />
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(to_bottom,transparent_0,transparent_2px,rgba(237,237,237,0.35)_2px,rgba(237,237,237,0.35)_3px)]" />
       </div>
 
@@ -68,7 +72,7 @@ export function LandingMascots() {
               )}
               <span className={`self-start pl-1 text-[9px] tabular-nums ${sel ? "text-[#111]" : "text-[#999]"}`}>{String(i + 1).padStart(2, "0")}</span>
               <Image
-                src={`/mascots/${a.label}.webp`}
+                src={mascot(a.label)}
                 alt=""
                 width={34}
                 height={34}

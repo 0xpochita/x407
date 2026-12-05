@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { findAgent, ledger, type LedgerEntry, type Stream } from "@/lib/mock";
+import { findIn } from "@/lib/data/types";
+import type { LedgerEntry, Stream } from "@/lib/mock";
+import { useData } from "./data";
 import { EntryDialog, kind } from "./entry-dialog";
 import { Icon } from "./icons";
 import { Avatar, TxLink, Hbar } from "./ui";
@@ -16,8 +18,9 @@ const filters: { id: Stream | "all"; label: string }[] = [
 const sign = (type: string) => (type === "repay" ? "text-ok" : type === "input" || type === "default" ? "text-bad" : "");
 
 function Party({ label }: { label?: string }) {
-  const a = label ? findAgent(label) : findAgent("agent");
-  if (!a) return null;
+  const { agents } = useData();
+  const a = findIn(agents, label ?? "agent");
+  if (!a) return <span className="font-mono text-xs">{label}</span>;
   return (
     <span className="inline-flex items-center gap-1.5">
       <Avatar agent={a} size={20} />
@@ -27,13 +30,14 @@ function Party({ label }: { label?: string }) {
 }
 
 export function LedgerTable() {
+  const { ledger } = useData();
   const [f, setF] = useState<Stream | "all">("all");
   const [entry, setEntry] = useState<LedgerEntry | null>(null);
   const rows = ledger.filter((e) => f === "all" || e.stream === f).toReversed();
 
   const csv = () => {
     const head = "type,stream,epoch,borrower,provider,amount_hbar,fee_hbar,tx,hashscan";
-    const body = rows.map((e) => [e.type, e.stream, e.epoch, e.borrower ?? "", e.provider ?? "", e.amount, e.fee ?? 0, e.txId, `https://hashscan.io/testnet/transaction/${e.txId}`].join(","));
+    const body = rows.map((e) => [e.type, e.stream, e.epoch, e.borrower ?? "", e.provider ?? "", e.amount, e.fee ?? 0, e.txId, e.txId.includes("@") ? `https://hashscan.io/testnet/transaction/${e.txId}` : ""].join(","));
     const url = URL.createObjectURL(new Blob([[head, ...body].join("\n")], { type: "text/csv" }));
     Object.assign(document.createElement("a"), { href: url, download: "x407-ledger.csv" }).click();
     URL.revokeObjectURL(url);

@@ -1,19 +1,11 @@
 import { LedgerTable } from "@/components/ledger-table";
 import { Chip, PageHead, Hbar } from "@/components/ui";
 import { margin } from "@/lib/credit";
-import { HCS_TOPIC, hcsFees, ledger, x407Balance, type LedgerEntry } from "@/lib/mock";
+import { getSnapshot } from "@/lib/data";
+import type { LedgerEntry } from "@/lib/mock";
 
-const lent = ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").reduce((s, e) => s + e.amount, 0);
-const peak = Math.max(...ledger.map((e) => e.amount + (e.fee ?? 0)));
-
-const streams: { title: string; color: string; match: (e: LedgerEntry) => boolean; total: number; note: string }[] = [
-  { title: "Fees earned", color: "var(--ok)", match: (e) => e.type === "repay" && e.stream === "external-revenue", total: ledger.filter((e) => e.type === "repay").reduce((s, e) => s + (e.fee ?? 0), 0), note: "repayments from other teams" },
-  { title: "Principal lent", color: "var(--accent)", match: (e) => e.type === "loan" && e.stream === "external-revenue", total: lent, note: "paid to providers via x402" },
-  { title: "Input costs", color: "var(--warn)", match: (e) => e.type === "input", total: ledger.filter((e) => e.type === "input").reduce((s, e) => s + e.amount, 0) + hcsFees, note: "risk scores + HCS fees" },
-  { title: "Internal ledger", color: "var(--muted)", match: (e) => e.stream === "internal-ledger", total: ledger.filter((e) => e.stream === "internal-ledger" && e.type === "loan").reduce((s, e) => s + e.amount, 0), note: "TEST agent, never revenue" },
-];
-
-function Barcode({ color, match }: { color: string; match: (e: LedgerEntry) => boolean }) {
+function Barcode({ ledger, color, match }: { ledger: LedgerEntry[]; color: string; match: (e: LedgerEntry) => boolean }) {
+  const peak = Math.max(1, ...ledger.map((e) => e.amount + (e.fee ?? 0)));
   return (
     <div className="mt-4 flex h-12 items-end gap-[3px]" aria-hidden>
       {ledger.map((e) => {
@@ -24,7 +16,15 @@ function Barcode({ color, match }: { color: string; match: (e: LedgerEntry) => b
   );
 }
 
-export default function LedgerPage() {
+export default async function LedgerPage() {
+  const { ledger, hcsFees, balance, hcsTopic } = await getSnapshot();
+  const lent = ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").reduce((s, e) => s + e.amount, 0);
+  const streams: { title: string; color: string; match: (e: LedgerEntry) => boolean; total: number; note: string }[] = [
+    { title: "Fees earned", color: "var(--ok)", match: (e) => e.type === "repay" && e.stream === "external-revenue", total: ledger.filter((e) => e.type === "repay").reduce((s, e) => s + (e.fee ?? 0), 0), note: "repayments from other teams" },
+    { title: "Principal lent", color: "var(--accent)", match: (e) => e.type === "loan" && e.stream === "external-revenue", total: lent, note: "paid to providers via x402" },
+    { title: "Input costs", color: "var(--warn)", match: (e) => e.type === "input", total: ledger.filter((e) => e.type === "input").reduce((s, e) => s + e.amount, 0) + hcsFees, note: "risk scores + HCS fees" },
+    { title: "Internal ledger", color: "var(--muted)", match: (e) => e.stream === "internal-ledger", total: ledger.filter((e) => e.stream === "internal-ledger" && e.type === "loan").reduce((s, e) => s + e.amount, 0), note: "TEST agent, never revenue" },
+  ];
   const m = margin(ledger, hcsFees);
   const gross = m.fees + m.inputs + m.losses || 1;
   const parts = [
@@ -36,8 +36,8 @@ export default function LedgerPage() {
   return (
     <div className="pb-10">
       <PageHead title="Ledger" sub="One HCS topic, two streams. Only fees paid by other teams' accounts count as revenue. The TEST agent writes to internal-ledger only.">
-        <Chip>hcs {HCS_TOPIC}</Chip>
-        <a href={`https://hashscan.io/testnet/topic/${HCS_TOPIC}`} target="_blank" rel="noreferrer" className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface">
+        <Chip>hcs {hcsTopic}</Chip>
+        <a href={`https://hashscan.io/testnet/topic/${hcsTopic}`} target="_blank" rel="noreferrer" className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface">
           View topic on HashScan ↗
         </a>
       </PageHead>
@@ -46,7 +46,7 @@ export default function LedgerPage() {
         <section className="grid divide-line rounded-2xl border border-line bg-panel sm:grid-cols-2 sm:divide-x xl:grid-cols-4">
           {[
             { label: "Demo-period margin", value: <Hbar n={m.net} />, pill: m.net >= 0 ? "positive" : "negative", tone: m.net >= 0 ? "ok" : "bad" },
-            { label: "x407 account balance", value: <Hbar n={x407Balance} />, pill: "self-funded", tone: "muted" },
+            { label: "x407 account balance", value: <Hbar n={balance} />, pill: "self-funded", tone: "muted" },
             { label: "Principal lent", value: <Hbar n={lent} />, pill: `${ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").length} loans`, tone: "muted" },
             { label: "Fee per loan", value: <Hbar n={1} />, pill: "max 20 HBAR / borrower", tone: "muted" },
           ].map((k) => (
@@ -68,7 +68,7 @@ export default function LedgerPage() {
                 {s.title}
               </div>
               <div className="mt-1 text-xl font-semibold tabular-nums"><Hbar n={s.total} /></div>
-              <Barcode color={s.color} match={s.match} />
+              <Barcode ledger={ledger} color={s.color} match={s.match} />
               <div className="mt-2 text-[11px] text-muted">{s.note}</div>
             </div>
           ))}

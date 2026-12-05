@@ -12,6 +12,8 @@ export type Snapshot = {
   avgScoreHistory: number[];
   now: string;
   hcsTopic: string;
+  /** Live mode only: raw HCS message per ledger entry id. */
+  messages?: Record<string, unknown>;
   erc8004: { registry: string; chain: string; agentId: number | null };
   /** Read failures in live mode. Never filled with mock values instead. */
   errors: string[];

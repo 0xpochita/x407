@@ -23,10 +23,12 @@ export const shortTx = (tx: string) => {
   return `${acc}@${ts.slice(0, 6)}…`;
 };
 
+const MASCOTS = new Set(["agent", "nimbus", "lumen", "quill", "atlas", "test"]);
+
 export function Avatar({ agent, size = 32 }: { agent: Agent; size?: number }) {
   return (
     <Image
-      src={`/mascots/${agent.label}.webp`}
+      src={`/mascots/${MASCOTS.has(agent.label) ? agent.label : "agent"}.webp`}
       alt=""
       width={size}
       height={size}
@@ -58,6 +60,8 @@ export function Chip({ children, dot, mono = true }: { children: React.ReactNode
 }
 
 export function TxLink({ tx }: { tx: string }) {
+  // Messages without a transaction and stub ids are never shown as on-chain proof.
+  if (!tx.includes("@")) return <span className="font-mono text-[11px] text-muted">{tx ? "stub, not on-chain" : "HCS message"}</span>;
   return (
     <a href={hashscan(tx)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-[11px] text-muted underline-offset-2 hover:text-fg hover:underline">
       {shortTx(tx)}

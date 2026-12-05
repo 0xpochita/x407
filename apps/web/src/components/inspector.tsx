@@ -2,22 +2,31 @@
 
 import { useState } from "react";
 import { margin } from "@/lib/credit";
-import { agents, ERC8004, hcsFees, ledger, publicAgent, x407Balance, type Agent } from "@/lib/mock";
+import type { Snapshot } from "@/lib/data/types";
+import { publicAgent, type Agent } from "@/lib/mock";
 import { BorrowSim } from "./borrow-sim";
+import { useData } from "./data";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Icon } from "./icons";
 import { Avatar, Stat, StatusPill, TxLink, Hbar } from "./ui";
 
 type Rec = { key: string; value: string; std: string; by: string; verified?: boolean };
 
-function records(a: Agent): Rec[] {
+function records(a: Agent, { mode, erc8004 }: Snapshot): Rec[] {
+  // Live mode lists only what was read from ENS; nothing is assumed to be set or verified.
+  if (a.isSelf && mode === "live")
+    return [
+      { key: "agent-context", value: a.context, std: "ENSIP-26", by: "owner" },
+      { key: "agent-endpoint[web]", value: a.endpoint, std: "ENSIP-26", by: "owner" },
+      { key: "hedera.account", value: a.hederaAccount, std: "text", by: "owner" },
+    ].filter((r) => r.value);
   if (a.isSelf)
     return [
       { key: "agent-context", value: a.context, std: "ENSIP-26", by: "owner" },
       { key: "agent-endpoint[web]", value: a.endpoint, std: "ENSIP-26", by: "owner" },
       { key: "agent-endpoint[mcp]", value: `${a.endpoint}/mcp`, std: "ENSIP-26", by: "owner" },
       { key: "hedera.account", value: a.hederaAccount, std: "text", by: "owner" },
-      { key: `agent-registration[0x0001…494bd9e][${ERC8004.agentId}]`, value: "1", std: "ENSIP-25", by: "owner", verified: true },
+      { key: `agent-registration[0x0001…494bd9e][${erc8004.agentId}]`, value: "1", std: "ENSIP-25", by: "owner", verified: true },
       { key: "payment-preference", value: "HBAR on Hedera testnet (eip155:296)", std: "ENSIP-31", by: "owner" },
       { key: "accounts[296]", value: "0x9f2c…41ab, EIP-712 consent valid until 2027-12", std: "ENSIP-28", by: "owner + account" },
     ];
@@ -82,6 +91,8 @@ function Section({ title, icon, children }: { title: string; icon?: React.ReactN
 }
 
 function Detail({ agent }: { agent: Agent }) {
+  const snapshot = useData();
+  const { agents, ledger, hcsFees, balance, erc8004, mode } = snapshot;
   const m = margin(ledger, hcsFees);
   const history = ledger.filter((e) => e.borrower === agent.label || e.provider === agent.label || (agent.isSelf && e.stream === "external-revenue")).toReversed().slice(0, 6);
   const util = agent.limit ? Math.min(100, (agent.used / agent.limit) * 100) : 100;
@@ -92,9 +103,9 @@ function Detail({ agent }: { agent: Agent }) {
 
       {agent.isSelf ? (
         <div className="grid grid-cols-2 gap-2">
-          <Stat label="Balance" value={<Hbar n={x407Balance} />} />
+          <Stat label="Balance" value={<Hbar n={balance} />} />
           <Stat label="Demo-period margin" value={<Hbar n={m.net} />} tone={m.net >= 0 ? "ok" : "bad"} />
-          <Stat label="ERC-8004 agent ID" value={`#${ERC8004.agentId}`} />
+          <Stat label="ERC-8004 agent ID" value={erc8004.agentId ? `#${erc8004.agentId}` : "pending"} />
           <Stat label="Active borrowers" value={String(agents.filter((a) => !a.isSelf && a.status === "active").length)} />
         </div>
       ) : (
@@ -113,7 +124,7 @@ function Detail({ agent }: { agent: Agent }) {
 
       {!agent.isSelf && <BorrowSim borrower={agent} />}
 
-      {agent.isSelf && (
+      {agent.isSelf && mode === "mock" && (
         <Section title="MCP tools">
           <ul className="space-y-1.5 font-mono text-xs">
             <li className="rounded-lg bg-surface-2 px-3 py-2">check_credit(name)</li>
@@ -125,7 +136,7 @@ function Detail({ agent }: { agent: Agent }) {
 
       <Section title="ENS records" icon={<EnsLogo className="size-3.5" />}>
         <ul className="divide-y divide-line rounded-xl border border-line">
-          {records(agent).map((r) => (
+          {records(agent, snapshot).map((r) => (
             <li key={r.key} className="px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate font-mono text-[11px]">{r.key}</span>
@@ -172,8 +183,9 @@ function Detail({ agent }: { agent: Agent }) {
 }
 
 function AgentView({ agent }: { agent: Agent }) {
+  const { mode } = useData();
   const [copied, setCopied] = useState("");
-  const json = JSON.stringify(publicAgent(agent), null, 2);
+  const json = JSON.stringify({ ...publicAgent(agent), source: mode }, null, 2);
   const blocks = [
     { id: "json", title: `GET /api/agents/${agent.label}`, body: json },
     { id: "curl", title: "curl", body: `curl https://x407.app/api/agents/${agent.label}` },

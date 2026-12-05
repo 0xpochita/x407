@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { findAgent, hashscan, HCS_TOPIC, type EntryType, type LedgerEntry } from "@/lib/mock";
+import { findIn } from "@/lib/data/types";
+import { hashscan, type Agent, type EntryType, type LedgerEntry } from "@/lib/mock";
+import { useData } from "./data";
 import { Icon, type IconName } from "./icons";
 import { Avatar, Hbar } from "./ui";
 
@@ -18,9 +20,10 @@ export const kind: Record<EntryType, { icon: IconName; tone: string; title: stri
 
 const TINYBAR = 100_000_000;
 
-function hcsMessage(e: LedgerEntry) {
-  const b = e.borrower ? findAgent(e.borrower) : undefined;
-  const p = e.provider ? findAgent(e.provider) : undefined;
+// Mock mode illustrates the message shape; live mode shows the message read from the mirror node.
+function hcsMessage(e: LedgerEntry, agents: Agent[]) {
+  const b = e.borrower ? findIn(agents, e.borrower) : undefined;
+  const p = e.provider ? findIn(agents, e.provider) : undefined;
   return {
     v: 1,
     type: e.type,
@@ -38,7 +41,8 @@ function hcsMessage(e: LedgerEntry) {
 }
 
 function Party({ role, label }: { role: string; label?: string }) {
-  const a = label ? findAgent(label) : findAgent("agent");
+  const { agents } = useData();
+  const a = findIn(agents, label ?? "agent");
   if (!a) return null;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-line p-3">
@@ -53,6 +57,7 @@ function Party({ role, label }: { role: string; label?: string }) {
 }
 
 export function EntryDialog({ entry, onClose }: { entry: LedgerEntry | null; onClose: () => void }) {
+  const { agents, hcsTopic, messages } = useData();
   const ref = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -63,7 +68,7 @@ export function EntryDialog({ entry, onClose }: { entry: LedgerEntry | null; onC
     if (!entry && d.open) d.close();
   }, [entry]);
 
-  const json = entry ? JSON.stringify(hcsMessage(entry), null, 2) : "";
+  const json = entry ? JSON.stringify(messages?.[entry.id] ?? hcsMessage(entry, agents), null, 2) : "";
 
   const copy = async () => {
     try {
@@ -146,13 +151,13 @@ export function EntryDialog({ entry, onClose }: { entry: LedgerEntry | null; onC
 
           <div className="mt-4 rounded-xl border border-line p-3">
             <div className="text-[11px] text-muted">Transaction ID</div>
-            <div className="mt-1 font-mono text-xs break-all">{entry.txId}</div>
+            <div className="mt-1 font-mono text-xs break-all">{entry.txId || "No separate transaction"}</div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <a href={hashscan(entry.txId)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-fg px-3.5 text-xs font-medium text-bg hover:brightness-110">
+              {entry.txId.includes("@") && <a href={hashscan(entry.txId)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-fg px-3.5 text-xs font-medium text-bg hover:brightness-110">
                 View on HashScan <Icon name="external" className="size-3.5" />
-              </a>
-              <a href={`https://hashscan.io/testnet/topic/${HCS_TOPIC}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3.5 text-xs font-medium hover:bg-surface">
-                HCS topic {HCS_TOPIC}
+              </a>}
+              <a href={`https://hashscan.io/testnet/topic/${hcsTopic}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3.5 text-xs font-medium hover:bg-surface">
+                HCS topic {hcsTopic}
               </a>
             </div>
           </div>

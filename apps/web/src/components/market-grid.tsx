@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { barter } from "@/lib/credit";
-import { agents, BARTER_FEE, type Agent, type Listing } from "@/lib/mock";
+import { BARTER_FEE, type Agent, type Listing } from "@/lib/mock";
+import { api, TokenField, useData, useOperatorToken } from "./data";
 import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
 import { Avatar, hbar, StatusPill, TxLink, Hbar } from "./ui";
 
 type Item = { id: string; side: "offer" | "want"; agent: Agent; listing: Listing };
 
-const items: Item[] = agents.flatMap((a) => [
+const itemsOf = (agents: Agent[]): Item[] => agents.flatMap((a) => [
   ...(a.offer ? [{ id: `${a.label}:offer`, side: "offer" as const, agent: a, listing: a.offer }] : []),
   ...(a.want ? [{ id: `${a.label}:want`, side: "want" as const, agent: a, listing: a.want }] : []),
 ]);
@@ -28,7 +29,7 @@ const price = (l: Listing) =>
 
 const preview = (it: Item) => ({ background: `radial-gradient(120% 120% at 50% 30%, color-mix(in srgb, ${it.agent.hue[1]} ${it.listing.kind === "hts-nft" ? 70 : 28}%, transparent), transparent 75%)` });
 
-const counterparts = (it: Item) =>
+const counterparts = (items: Item[], it: Item) =>
   items.filter((o) => {
     if (o.side === it.side || o.agent.label === it.agent.label || o.listing.kind !== it.listing.kind) return false;
     const [offer, want] = it.side === "offer" ? [it.listing, o.listing] : [o.listing, it.listing];
@@ -40,6 +41,11 @@ const barterable = (it: Item) => it.side === "offer" && it.listing.kind !== "ser
 type Stage = "draft" | "scheduled" | "signedA" | "executed";
 
 export function MarketGrid() {
+  const { agents, mode } = useData();
+  const live = mode === "live";
+  const items = itemsOf(agents);
+  const [token, setToken] = useOperatorToken();
+  const [result, setResult] = useState("");
   const [view, setView] = useState<"grid" | "list">("grid");
   const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("all");
   const [q, setQ] = useState("");
@@ -64,6 +70,7 @@ export function MarketGrid() {
 
   const toggle = (id: string) => {
     setStage("draft");
+    setResult("");
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p.slice(-1), id]));
   };
 
@@ -214,7 +221,23 @@ export function MarketGrid() {
                     <dd className="text-ok tabular-nums">+<Hbar n={plan.fees} /></dd>
                   </div>
                 </dl>
-                <Signing stage={stage} setStage={setStage} a={pair[0].agent.label} b={pair[1].agent.label} />
+                {live ? (
+                  <div className="space-y-2">
+                    <TokenField token={token} onChange={setToken} />
+                    <button
+                      onClick={async () => {
+                        const res = await api<{ id?: string }>("/api/barter/propose", { from: pair[0].agent.label, to: pair[1].agent.label }, token).catch(() => null);
+                        setResult(res?.ok ? `Proposal ${res.data.id} logged to HCS. Scheduled-transaction signing is not available yet.` : (res?.message ?? "Network error"));
+                      }}
+                      className="h-9 w-full rounded-lg bg-fg text-sm font-medium text-bg hover:brightness-110"
+                    >
+                      Propose barter
+                    </button>
+                    {result && <p role="status" className="text-xs text-muted">{result}</p>}
+                  </div>
+                ) : (
+                  <Signing stage={stage} setStage={setStage} a={pair[0].agent.label} b={pair[1].agent.label} />
+                )}
               </div>
             </div>
           )}
@@ -234,7 +257,7 @@ function Signing({ stage, setStage, a, b }: { stage: Stage; setStage: (s: Stage)
   if (stage === "executed")
     return (
       <div className="rounded-lg bg-ok-soft px-3 py-2 text-xs text-ok">
-        Executed atomically. All legs settled in one transaction. <TxLink tx="0.0.5123401@1733385600.000407407" />
+        Executed atomically. All legs settled in one transaction. <TxLink tx="stub-simulated" />
       </div>
     );
   return (
@@ -312,7 +335,8 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
   const l = it?.listing;
   const a = it?.agent;
   const record = it ? `x407.${it.side} = ${JSON.stringify(it.listing)}` : "";
-  const others = it ? counterparts(it) : [];
+  const { agents } = useData();
+  const others = it ? counterparts(itemsOf(agents), it) : [];
 
   const copy = async () => {
     try {
