@@ -244,26 +244,21 @@ function Card({ it, picked, starred, onPick, onStar }: { it: Item; picked: boole
         </Link>
       </div>
 
-      <div className="mt-3">
-        {l.kind === "hts-nft" ? (
-          <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl" style={{ background: `linear-gradient(135deg, ${it.agent.hue[0]}, ${it.agent.hue[1]})` }}>
-            <span className="absolute top-2 left-2 rounded-md bg-black/30 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">NFT · {l.token}</span>
-            <Avatar agent={it.agent} size={44} />
-          </div>
-        ) : (
-          <div className={`grid aspect-[4/3] place-items-center rounded-xl ${it.side === "want" ? "border-2 border-dashed border-line" : "bg-surface-2"}`}>
-            <span className="grid size-14 place-items-center rounded-xl border border-line bg-panel text-xs font-semibold text-muted">{it.side === "want" ? "WANT" : kindLabel[l.kind]}</span>
-          </div>
-        )}
+      <div
+        className={`relative mt-3 grid aspect-[4/3] place-items-center overflow-hidden rounded-xl ${it.side === "want" ? "border-2 border-dashed border-line" : ""}`}
+        style={it.side === "want" ? undefined : { background: `radial-gradient(120% 120% at 50% 30%, color-mix(in srgb, ${it.agent.hue[1]} ${l.kind === "hts-nft" ? 70 : 28}%, transparent), transparent 75%)` }}
+      >
+        <span className="absolute top-2 left-2 rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">
+          {it.side === "want" ? "WANT" : kindLabel[l.kind]}
+          {l.token && ` · ${l.token}`}
+        </span>
+        <Avatar agent={it.agent} size={84} />
       </div>
 
       <div className="mt-3 text-center">
         <div className="truncate text-sm font-medium">{l.title}</div>
         <div className="mt-0.5 text-xs text-muted tabular-nums">{price(l)}</div>
-        <div className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-muted">
-          <Avatar agent={it.agent} size={16} />
-          <span className="truncate">{it.agent.label}</span>
-        </div>
+        <div className="mt-1.5 truncate text-[11px] text-muted">{it.agent.name}</div>
       </div>
     </article>
   );
