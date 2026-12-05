@@ -13,6 +13,7 @@ import {
   namehash,
   parseAbi,
   parseAbiItem,
+  recoverTypedDataAddress,
   size,
   toHex,
   zeroAddress,
@@ -579,6 +580,14 @@ export async function getAgentIdentity(
     if (!urErrorName(err)) throw err;
   }
 
+  let ownedAccountsProofs: { accounts: Address[]; verified: boolean[] } | undefined;
+  try {
+    const owned = await verifyOwnedAccounts(client, normalized, 296);
+    if (owned.accounts.length > 0) ownedAccountsProofs = owned;
+  } catch {
+    // ENSIP-28 owned-account proofs are optional
+  }
+
   return {
     name: normalized,
     hederaAccount: values[KEYS.hederaAccount] ?? null,
@@ -590,16 +599,96 @@ export async function getAgentIdentity(
     },
     erc8004Verified: regKey ? Boolean(values[regKey]) : false,
     paymentPreference,
+    ...(ownedAccountsProofs ? { ownedAccountsProofs } : {}),
   };
+}
+
+export const ENSIP28_TYPES = {
+  Consent: [
+    { name: "node", type: "bytes32" },
+    { name: "accountChainId", type: "uint256" },
+    { name: "account", type: "address" },
+    { name: "expiresAt", type: "uint256" },
+  ],
+} as const;
+
+export function ensip28Domain(recordsChainId: number = sepolia.id) {
+  return {
+    name: "ENS Name Owned Accounts",
+    version: "1",
+    chainId: recordsChainId,
+  } as const;
+}
+
+export async function verifyOwnedAccountConsent(params: {
+  name: string;
+  accountChainId: number;
+  account: Address;
+  expiresAt: bigint;
+  signature: Hex;
+  recordsChainId?: number;
+  nowSec?: bigint;
+}): Promise<boolean> {
+  const now = params.nowSec ?? BigInt(Math.floor(Date.now() / 1000));
+  if (params.expiresAt <= now || params.expiresAt > now + BigInt(2 * 365 * 86400)) {
+    return false;
+  }
+  if (!params.signature || params.signature === "0x" || isAddressEqual(params.account, zeroAddress)) {
+    return false;
+  }
+  try {
+    const recovered = await recoverTypedDataAddress({
+      domain: ensip28Domain(params.recordsChainId ?? sepolia.id),
+      types: ENSIP28_TYPES,
+      primaryType: "Consent",
+      message: {
+        node: namehash(normalizeEnsName(params.name)),
+        accountChainId: BigInt(params.accountChainId),
+        account: params.account,
+        expiresAt: params.expiresAt,
+      },
+      signature: params.signature,
+    });
+    return isAddressEqual(recovered, params.account);
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyOwnedAccounts(
+  client: PublicClient<Transport, Chain>,
+  name: string,
+  accountChainId: number,
+  nowSec?: bigint,
+  blockNumber?: bigint,
+): Promise<{ accounts: Address[]; verified: boolean[] }> {
+  const decoded = await decodeOwnedAccounts(client, name, accountChainId, blockNumber);
+  const verified = await Promise.all(
+    decoded.accounts.map(async (account) => {
+      const proof = decoded.proofs.find((p) => isAddressEqual(p.account, account));
+      if (!proof) return false;
+      return verifyOwnedAccountConsent({
+        name,
+        accountChainId,
+        account,
+        expiresAt: proof.expiresAt,
+        signature: proof.signature,
+        recordsChainId: client.chain.id,
+        nowSec,
+      });
+    }),
+  );
+  return { accounts: decoded.accounts, verified };
 }
 
 export async function decodeOwnedAccounts(
   client: PublicClient<Transport, Chain>,
   name: string,
   chainId: number,
+  blockNumber?: bigint,
 ): Promise<{ accounts: Address[]; proofs: Array<{ account: Address; expiresAt: bigint; signature: Hex }> }> {
   const normalized = normalizeEnsName(name);
-  const { value } = await readDataRecord(client, normalized, `accounts[${chainId}]`);
+  const { value } = await readDataRecord(client, normalized, `accounts[${chainId}]`, blockNumber);
   if (!value || value === "0x") return { accounts: [], proofs: [] };
   const rawBytes = hexToBytes(value);
   if (rawBytes.length === 0 || rawBytes.length % 32 !== 0) return { accounts: [], proofs: [] };
@@ -613,7 +702,7 @@ export async function decodeOwnedAccounts(
   const proofs = await Promise.all(
     accounts.map(async (account) => {
       const key = `accounts[${chainId}][${account.toLowerCase()}]`;
-      const { value: proofHex } = await readDataRecord(client, normalized, key);
+      const { value: proofHex } = await readDataRecord(client, normalized, key, blockNumber);
       if (!proofHex) return null;
       const [expiresAt, signature] = decodeAbiParameters(
         [{ type: "uint256" }, { type: "bytes" }],

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { encodeFunctionResult, zeroAddress, type Address, type Chain, type Hex, type PublicClient, type Transport } from "viem";
+import { encodeFunctionResult, namehash, zeroAddress, type Address, type Chain, type Hex, type PublicClient, type Transport } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import {
+  ENSIP28_TYPES,
   InvalidEnsNameError,
   KEYS,
   UNIVERSAL_RESOLVER_ABI,
@@ -10,11 +12,13 @@ import {
   decodeErc7930List,
   dnsDecodeName,
   dnsEncodeName,
+  ensip28Domain,
   erc7930,
   normalizeEnsName,
   parseCreditRecord,
   parseListing,
   serializeListing,
+  verifyOwnedAccountConsent,
 } from "./ens";
 
 const PARENT = "credit.x407.eth";
@@ -190,5 +194,56 @@ assert.equal((await checkCredit("nimbus", { client: noParentClient, parent: PARE
 
 // Non-x407 name rejected
 assert.equal((await checkCredit("evil.eth", { client: activeClient, parent: PARENT })).reason, "not_x407_name");
+
+// 7. ENSIP-28 EIP-712 consent ecrecover verification
+const testSigner = privateKeyToAccount(
+  "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+);
+const nowSec = BigInt(1_800_000_000);
+const expiresAt = nowSec + BigInt(30 * 86400);
+const consentSig = await testSigner.signTypedData({
+  domain: ensip28Domain(sepolia.id),
+  types: ENSIP28_TYPES,
+  primaryType: "Consent",
+  message: {
+    node: namehash("agent.credit.x407.eth"),
+    accountChainId: BigInt(296),
+    account: testSigner.address,
+    expiresAt,
+  },
+});
+assert.equal(
+  await verifyOwnedAccountConsent({
+    name: "agent.credit.x407.eth",
+    accountChainId: 296,
+    account: testSigner.address,
+    expiresAt,
+    signature: consentSig,
+    nowSec,
+  }),
+  true,
+);
+assert.equal(
+  await verifyOwnedAccountConsent({
+    name: "agent.credit.x407.eth",
+    accountChainId: 296,
+    account: testSigner.address,
+    expiresAt: nowSec - BigInt(1),
+    signature: consentSig,
+    nowSec,
+  }),
+  false,
+);
+assert.equal(
+  await verifyOwnedAccountConsent({
+    name: "agent.credit.x407.eth",
+    accountChainId: 296,
+    account: "0x000000000000000000000000000000000000dEaD",
+    expiresAt,
+    signature: consentSig,
+    nowSec,
+  }),
+  false,
+);
 
 console.log("ens ok");
