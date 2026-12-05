@@ -1,28 +1,59 @@
 // Single place that decides which adapters the app talks to.
-import type { EnsAdapter, HcsAdapter, HederaAdapter, LlmAdapter, X402Adapter } from "./contracts";
+import type { EnsAdapter, HcsAdapter, HederaAdapter, LlmAdapter, PaymentRequirements, X402Adapter } from "./contracts";
+import { createEnsAdapter } from "./ens";
+import { createHcsAdapter } from "./hcs";
+import { createHederaAdapter, mirror, toMirrorTxId } from "./hedera";
 import { createLlmAdapter } from "./llm";
+import { buyInput, createX402Adapter, type InvoiceStore, type PaidInvoice } from "./x402";
+import { hbarToTinybar } from "./contracts";
+import { MAX_PRINCIPAL } from "../mock";
 import { createStubs } from "./stubs";
 
-export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter; x402: X402Adapter; llm?: LlmAdapter };
+/** F2.5: sign only, the provider settles. The transaction id is fixed at signing time. */
+export type X402 = X402Adapter & { signPayment?: (req: PaymentRequirements, invoiceId: string) => Promise<{ txId: string; paymentHeader?: string }> };
+export type TxStatus = "success" | "failed" | "missing";
+
+export type Adapters = { ens: EnsAdapter; hcs: HcsAdapter; hedera: HederaAdapter; x402: X402; txStatus?: (txId: string) => Promise<TxStatus>; llm?: LlmAdapter; buyQuote?: BuyQuote };
+
+export type PurchasedQuote = { payTo: string; tinybar: number; txId: string; data: unknown };
+/** x407 buys a market quote over x402 (F8.1). */
+export type BuyQuote = (invoiceId: string) => Promise<PurchasedQuote>;
+
+const QUOTE_URL = "https://oracle7-production.up.railway.app/quote/HBAR-USD";
 
 export const dataMode = (): "mock" | "live" => (process.env.X407_DATA === "live" ? "live" : "mock");
 
 let cached: Adapters | null = null;
 
-// Live mode never falls back to stubs: a missing adapter is an error, not fake data.
-// Wire each factory here when its workstream lands (createEnsAdapter, createHederaAdapter, ...).
-function live(): Adapters {
-  const missing = (name: string) =>
-    new Proxy({} as Record<string, unknown>, {
-      get: (_t, key) => () => {
-        throw new Error(`live ${name} adapter is not wired yet (${String(key)})`);
-      },
-    });
+// A repeated invoice is answered from the HCS loan log, so replay protection survives restarts (N3).
+function hcsInvoiceStore(hcs: HcsAdapter): InvoiceStore {
+  const memory = new Map<string, PaidInvoice>();
   return {
-    ens: missing("ENS") as unknown as EnsAdapter,
-    hcs: missing("HCS") as unknown as HcsAdapter,
-    hedera: missing("Hedera") as unknown as HederaAdapter,
-    x402: missing("x402") as unknown as X402Adapter,
+    async get(id) {
+      const hit = memory.get(id);
+      if (hit) return hit;
+      const loan = (await hcs.read()).find((r) => r.type === "loan" && r.invoiceId === id && r.txId);
+      return loan && { txId: loan.txId! };
+    },
+    set: (id, v) => void memory.set(id, v),
+  };
+}
+
+// Live mode never falls back to stubs: a missing setting is an error, not fake data.
+function live(): Adapters {
+  const hcs = createHcsAdapter();
+  return {
+    ens: createEnsAdapter(),
+    hcs,
+    hedera: createHederaAdapter(),
+    txStatus: async (txId) => {
+      const found = await mirror<{ transactions: { result: string }[] }>(`/api/v1/transactions/${toMirrorTxId(txId)}`);
+      if (!found?.transactions.length) return "missing";
+      return found.transactions.some((t) => t.result === "SUCCESS") ? "success" : "failed";
+    },
+    buyQuote: (invoiceId) => buyInput(process.env.X407_QUOTE_URL || QUOTE_URL, invoiceId),
+    // The adapter defaults to 1 HBAR per payment; the credit rules allow up to the principal cap.
+    x402: createX402Adapter({ store: hcsInvoiceStore(hcs), maxTinybar: BigInt(hbarToTinybar(MAX_PRINCIPAL)) }),
   };
 }
 

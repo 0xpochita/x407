@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { hbarToTinybar } from "./contracts";
-import { createEngine, openDebt, pendingDecisions } from "./engine";
+import type { HcsRecord } from "./contracts";
+import { createEngine, dedupe, openDebt, pendingDecisions, toSdkTxId } from "./engine";
 import { createStubs, STUB_SELF_ACCOUNT } from "./stubs";
 
 let clock = Date.parse("2026-12-05T10:00:00Z");
@@ -117,5 +118,81 @@ assert.equal(await limit(), 11);
 down = true;
 await cycle(4);
 assert.equal(await limit(), 13.75);
+
+// F10.1: low balance raises the fee, tightens new limits and logs the switch once
+const p = createStubs([]);
+const q = createEngine({ ...p, hedera: { ...p.hedera, balanceHbar: async () => 1.7 } }, { now: () => new Date(clock) });
+assert.equal((await q.register({ label: "low", account: "0.0.1", url: "https://low.example" })).limit, 3);
+await q.register({ label: "shop", account: "0.0.2", url: "https://shop.example" });
+for (const id of ["f1", "f2"]) {
+  const r = await q.pay({ label: "low", invoiceId: id, requirements: req("0.0.2", 0.1) });
+  assert.ok(r.ok && r.fee === 1.5);
+}
+assert.equal((await q.read()).filter((r) => r.reason?.startsWith("pricing conserve")).length, 1);
+await q.closeEpoch(3600);
+assert.equal((await q.bill("low"))!.feeTinybar, hbarToTinybar(3));
+
+assert.equal(toSdkTxId("0.0.5-1700000000-000000001"), "0.0.5@1700000000.000000001");
+
+// serverless: two instances share only the ledger
+const u = createStubs([]);
+const cfgU = { now: () => new Date(clock), internalAccounts: ["0.0.9"] };
+const one = createEngine(u, cfgU);
+const two = createEngine(u, cfgU);
+await one.register({ label: "ext", account: "0.0.1", url: "https://ext.example" });
+await one.register({ label: "shop", account: "0.0.2", url: "https://shop.example" });
+await one.register({ label: "demo", account: "0.0.9", url: "https://demo.example" });
+await one.register({ label: "testbuyer", account: "0.0.3", url: "https://buyer.example" });
+const on = (e: typeof one, label: string, payTo: string, hbar: number, id: string) => e.pay({ label, invoiceId: id, requirements: req(payTo, hbar) });
+const split = await Promise.all([on(one, "ext", "0.0.2", 3, "m1"), on(two, "ext", "0.0.2", 3, "m2")]);
+assert.equal(split.filter((r) => r.ok).length, 1);
+const same = await Promise.allSettled([on(one, "ext", "0.0.2", 1, "m3"), on(two, "ext", "0.0.2", 1, "m3")]);
+assert.equal(same.filter((r) => r.status === "fulfilled" && r.value.ok).length, 1);
+assert.equal((await one.read()).filter((r) => r.type === "loan" && r.invoiceId === "m3").length, 1);
+// our demo provider serves our test borrowers only, on the internal ledger
+const own = await on(one, "testbuyer", "0.0.9", 0.1, "d1");
+assert.ok(own.ok);
+assert.equal((await one.read()).find((r) => r.type === "loan" && r.invoiceId === "d1")!.stream, "internal-ledger");
+const outside = await on(one, "ext", "0.0.9", 0.1, "d2");
+assert.ok(!outside.ok && /test account/.test(outside.reason));
+const twice: HcsRecord = { v: 1, type: "repay", stream: "internal-ledger", epoch: 1, txId: "x", ts: "", sequenceNumber: 1, consensusTimestamp: "" };
+assert.equal(dedupe([twice, { ...twice, sequenceNumber: 2 }]).length, 1);
+
+// F8.1 + D4: one quote per window, logged as input; high volatility tightens pricing
+const w = createStubs([]);
+let bought = 0;
+const v = createEngine(
+  { ...w, llm: { proposeLimit: async () => ({ limit: 5, score: 50, reason: "r" }) }, buyQuote: async () => ({ payTo: "0.0.77", tinybar: 1_000_000, txId: `q${++bought}`, data: { price: 0.05, volatility1hAnnualised: 1.2 } }) },
+  { now: () => new Date(clock) },
+);
+assert.equal((await v.register({ label: "vol", account: "0.0.1", url: "https://vol.example" })).limit, 5);
+await v.register({ label: "mart", account: "0.0.2", url: "https://mart.example" });
+await v.reviewLimit("vol");
+await v.reviewLimit("vol");
+assert.equal(bought, 1);
+assert.equal((await v.read()).filter((r) => r.type === "input").length, 1);
+const dear = await v.pay({ label: "vol", invoiceId: "v1", requirements: req("0.0.2", 1) });
+assert.ok(dear.ok && dear.fee === 1.5);
+
+// F2.5 sign-only: the loan counts while in flight and is voided if it never lands
+const x = createStubs([]);
+const state = new Map<string, "success" | "failed" | "missing">();
+const y = createEngine(
+  { ...x, x402: { pay: async () => { throw new Error("must not settle"); }, signPayment: async (_r, id) => ({ txId: `s-${id}`, paymentHeader: "h" }) }, txStatus: async (id) => state.get(id) ?? "missing" },
+  { now: () => new Date(clock) },
+);
+await y.register({ label: "buyer", account: "0.0.1", url: "https://b1.example" });
+await y.register({ label: "seller", account: "0.0.2", url: "https://s1.example" });
+for (const id of ["landed", "lost"]) {
+  const r = await y.pay({ label: "buyer", invoiceId: id, requirements: req("0.0.2", 1) });
+  assert.ok(r.ok && r.settledBy === "provider" && r.txId === `s-${id}`);
+}
+state.set("s-landed", "success");
+await y.closeEpoch(3600);
+await assert.rejects(y.bill("buyer"), status(409));
+assert.equal(openDebt(await y.read(), "buyer"), 2);
+clock += 6 * 60_000;
+assert.equal((await y.bill("buyer"))!.principalTinybar, hbarToTinybar(1));
+assert.equal(openDebt(await y.read(), "buyer"), 1);
 
 console.log("engine ok");

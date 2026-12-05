@@ -1,9 +1,10 @@
 // Server-only entry point: one snapshot for pages and one engine for route handlers.
 import { connection } from "next/server";
-import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, HCS_TOPIC, hcsFees, ledger, NOW, x407Balance, type Agent, type LedgerEntry } from "../mock";
+import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, FEE_PER_LOAN, HCS_TOPIC, hcsFees, ledger, NOW, x407Balance, type Agent, type LedgerEntry } from "../mock";
 import { dataMode, getAdapters } from "./adapters";
 import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
-import { borrowersOf, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
+import { getAgentIdentity, listCreditSubnames } from "./ens";
+import { borrowersOf, CLAIM, liveLoans, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
 import type { Snapshot } from "./types";
 
 const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -11,7 +12,7 @@ const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Bo
 const store = globalThis as { x407Engine?: Engine };
 
 export function getEngine(): Engine {
-  store.x407Engine ??= createEngine(getAdapters(), { selfAccounts: list(process.env.X407_SELF_ACCOUNTS), internalAccounts: list(process.env.X407_INTERNAL_ACCOUNTS) });
+  store.x407Engine ??= createEngine(getAdapters(), { selfAccounts: list(process.env.X407_SELF_ACCOUNTS), internalAccounts: list(process.env.X407_INTERNAL_ACCOUNTS), maxVolatility: process.env.X407_MAX_VOLATILITY ? Number(process.env.X407_MAX_VOLATILITY) : undefined, conserveBelowHbar: process.env.X407_CONSERVE_BELOW_HBAR ? Number(process.env.X407_CONSERVE_BELOW_HBAR) : undefined });
   return store.x407Engine;
 }
 
@@ -23,6 +24,7 @@ const mockSnapshot = (): Snapshot => ({
   epoch,
   balance: x407Balance,
   hcsFees,
+  feeHbar: FEE_PER_LOAN,
   avgScoreHistory,
   now: NOW,
   hcsTopic: HCS_TOPIC,
@@ -34,8 +36,9 @@ const SHOWN = new Set(["register", "loan", "repay", "default", "score", "decisio
 
 export function toLedger(records: HcsRecord[]): LedgerEntry[] {
   const labels = new Map([...borrowersOf(records).values()].map((b) => [b.account, b.label]));
+  const counted = new Set(liveLoans(records));
   return records
-    .filter((r) => SHOWN.has(r.type) && !(r.type === "decision" && !r.borrower))
+    .filter((r) => (r.type !== "loan" || counted.has(r)) && SHOWN.has(r.type) && !(r.type === "decision" && (!r.borrower || r.reason === CLAIM)))
     .map((r) => ({
       id: String(r.sequenceNumber),
       type: r.type as LedgerEntry["type"],
@@ -48,7 +51,7 @@ export function toLedger(records: HcsRecord[]): LedgerEntry[] {
       fee: r.type === "repay" ? tinybarToHbar(r.feeTinybar ?? 0) : undefined,
       txId: r.txId ?? "",
       ts: r.ts,
-      reason: r.type === "register" ? undefined : [r.reason, r.proposal?.reason].filter(Boolean).join(" · ") || undefined,
+      reason: r.type === "register" || r.type === "loan" ? undefined : [r.reason, r.proposal?.reason].filter(Boolean).join(" · ") || undefined,
       origin: r.origin,
     }));
 }
@@ -84,21 +87,32 @@ async function liveSnapshot(): Promise<Snapshot> {
     ...extra,
   });
 
-  const self = await attempt("ENS record of agent", () => a.ens.getCredit(`agent.${PARENT}`), null);
+  // x407 has identity records, not credit records.
+  const self = await attempt("ENS record of agent", () => getAgentIdentity(`agent.${PARENT}`), null);
   const account = await attempt("x407 account", () => a.hedera.accountId(), "");
+  // Names registered through x407 (HCS) plus every live subname found on ENS.
+  const registered = borrowersOf(records);
+  const named = await attempt("ENS subname list", () => listCreditSubnames(), [] as string[]);
+  const internal = list(process.env.X407_INTERNAL_ACCOUNTS);
+  const extra = named.map((n) => n.split(".")[0]).filter((label) => label !== "agent" && !registered.has(label));
+  const everyone = [...registered.values(), ...extra.map((label) => ({ label, account: "", team: label, url: "", stream: "external-revenue" as const }))];
   const borrowers = await Promise.all(
-    [...borrowersOf(records).values()].map(async (b) => {
+    everyone.map(async (b) => {
       let failed = false;
       const c = await attempt(`ENS record of ${b.label}`, () => a.ens.getCredit(`${b.label}.${PARENT}`).catch((e) => ((failed = true), Promise.reject(e))), null);
       // An unreadable name is left out; only a name that does not resolve counts as pruned.
-      return failed ? null : toAgent(b.label, b.team, c, { used: openDebt(records, b.label), hederaAccount: c?.hederaAccount ?? b.account, endpoint: c?.endpoint ?? b.url, isTest: b.stream === "internal-ledger" });
+      // A subname without credit records and without a registration is not a borrower.
+      if (!c && !registered.has(b.label)) return null;
+      return failed ? null : toAgent(b.label, b.team, c, { used: openDebt(records, b.label), hederaAccount: c?.hederaAccount ?? b.account, endpoint: c?.endpoint ?? b.url, isTest: b.stream === "internal-ledger" || internal.includes(c?.hederaAccount ?? b.account) });
     }),
   );
-  const agents = [toAgent("agent", "x407", self, { hederaAccount: self?.hederaAccount || account, status: "active", isSelf: true }), ...borrowers.filter((x) => x !== null)];
+  const agents = [toAgent("agent", "x407", null, { hederaAccount: self?.hederaAccount || account, context: self?.context ?? "", endpoint: self?.endpoints.web ?? "", status: "active", isSelf: true }), ...borrowers.filter((x) => x !== null)];
   const epochs = epochsOf(records);
   const scored = agents.filter((x) => !x.isSelf);
   const average = scored.length ? Math.round(scored.reduce((s, x) => s + x.score, 0) / scored.length) : 0;
   const agentId = Number(process.env.X407_ERC8004_AGENT_ID) || null;
+
+  const balance = await attempt("balance", () => a.hedera.balanceHbar(), 0);
 
   return {
     mode: "live",
@@ -107,7 +121,8 @@ async function liveSnapshot(): Promise<Snapshot> {
     messages: Object.fromEntries(records.map((r) => [String(r.sequenceNumber), r])),
     decisions: pendingDecisions(records, new Map(scored.map((x) => [x.label, x.limit]))),
     epoch: { id: epochs.current, openedAt: epochs.closed.at(-1)?.closedAt ?? records[0]?.ts ?? "", dueAt: epochs.closed.at(-1)?.dueAt ?? "" },
-    balance: await attempt("balance", () => a.hedera.balanceHbar(), 0),
+    balance,
+    feeHbar: balance < Number(process.env.X407_CONSERVE_BELOW_HBAR || 20) ? CONSERVE_FEE : FEE_PER_LOAN,
     hcsFees: await attempt("network fees", () => a.hedera.feesPaidHbar(), 0),
     // No score history is stored yet, so only the current average is reported.
     avgScoreHistory: [average, average],
