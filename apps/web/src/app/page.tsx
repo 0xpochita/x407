@@ -1,176 +1,87 @@
 import Link from "next/link";
-import { HederaLogo } from "@/components/brand";
-import { ResolveBox } from "@/components/resolve-box";
-import { Avatar, Chip, hbar, PageHead, StatusPill } from "@/components/ui";
-import { margin } from "@/lib/credit";
-import { agents, avgScoreHistory, epoch, hcsFees, ledger, NOW, type Agent } from "@/lib/mock";
+import { EnsLogo, HederaLogo } from "@/components/brand";
+import { HowItWorks } from "@/components/how-it-works";
+import { LandingMascots } from "@/components/landing-hero";
+import { PixelText } from "@/components/pixel-text";
 
-const borrowers = agents.filter((a) => !a.isSelf);
+const wordmark = "url(/logo/x407-wordmark.png) left center / contain no-repeat";
 
-const tone = (score: number) => (score >= 65 ? "var(--ok)" : score >= 50 ? "var(--accent)" : score >= 30 ? "var(--warn)" : "var(--bad)");
+const features = [
+  { title: "Public credit bureau", body: "Limits, scores and status live as ENS text records under credit.x407.eth. Any seller can check before accepting an order." },
+  { title: "Auditable ledger", body: "Two HCS streams separate real revenue from internal tests. Every number traces back to a transaction." },
+  { title: "Built for agents", body: "JSON API, llms.txt and MCP tools expose the same data the console shows." },
+];
 
-const ago = (ts: string) => {
-  const m = Math.max(1, Math.round((Date.parse(NOW) - Date.parse(ts)) / 60000));
-  return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
-};
-
-function stats(a: Agent) {
-  const mine = ledger.filter((e) => e.borrower === a.label || e.provider === a.label);
-  const loans = mine.filter((e) => e.type === "loan" && e.borrower === a.label).length;
-  const last = mine.at(-1);
-  return { loans, last: last ? ago(last.ts) : "no activity" };
-}
-
-function Ring({ value }: { value: number }) {
-  const r = 15;
-  const c = 2 * Math.PI * r;
+export default function Landing() {
   return (
-    <svg viewBox="0 0 36 36" className="size-10" aria-label={`score ${value}`}>
-      <circle cx="18" cy="18" r={r} fill="none" stroke="var(--line)" strokeWidth="3" />
-      <circle cx="18" cy="18" r={r} fill="none" stroke={tone(value)} strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(value / 100) * c} ${c}`} transform="rotate(-90 18 18)" />
-      <text x="18" y="18" textAnchor="middle" dominantBaseline="central" className="fill-fg text-[10px] font-medium">
-        {value}
-      </text>
-    </svg>
-  );
-}
+    <div className="min-h-dvh bg-[#ededed] font-code text-[#111]">
+      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
+        <Link href="/" aria-label="x407" className="block h-7 w-[82px] bg-[#111]" style={{ mask: wordmark, WebkitMask: wordmark }} />
+        <nav className="flex items-center gap-6 text-sm">
+          <a href="#how" className="hidden hover:underline sm:inline">
+            How it works
+          </a>
+          <a href="#features" className="hidden hover:underline sm:inline">
+            Features
+          </a>
+          <a href="/llms.txt" className="hidden hover:underline sm:inline">
+            llms.txt
+          </a>
+          <Link href="/dashboard" className="hover:underline">
+            Console
+          </Link>
+        </nav>
+      </header>
 
-const CUT = 18;
-const chamfer = `polygon(${CUT}px 0, 100% 0, 100% calc(100% - ${CUT}px), calc(100% - ${CUT}px) 100%, 0 100%, 0 ${CUT}px)`;
-
-function Slant({ children, accent, index, className = "" }: { children: React.ReactNode; accent: string; index: number; className?: string }) {
-  return (
-    <section className="group p-px transition-transform hover:-translate-y-0.5" style={{ clipPath: chamfer, background: `linear-gradient(135deg, ${accent}, var(--line) 40%, var(--line) 70%, ${accent})` }}>
-      <div className="relative h-full bg-panel" style={{ clipPath: chamfer, backgroundImage: `radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, ${accent} 12%, transparent), transparent 60%)` }}>
-        <span className="absolute top-0 h-0.5 w-14 transition-all group-hover:w-24" style={{ left: CUT + 6, background: accent, boxShadow: `0 0 12px ${accent}` }} />
-        <div className={`px-6 py-4 ${className}`}>{children}</div>
-        <span className="absolute top-3 right-4 text-[10px] font-medium tracking-widest text-muted tabular-nums">{String(index).padStart(2, "0")}</span>
-      </div>
-    </section>
-  );
-}
-
-function Bar({ value, color }: { value: number; color: string }) {
-  return (
-    <div className="h-1.5 w-24 overflow-hidden rounded-full bg-surface">
-      <div className="h-full rounded-full" style={{ width: `${Math.min(100, value)}%`, background: color }} />
-    </div>
-  );
-}
-
-export default function DashboardPage() {
-  const active = borrowers.filter((a) => a.status === "active").length;
-  const avg = Math.round(borrowers.reduce((s, a) => s + a.score, 0) / borrowers.length);
-  const delta = avg - avgScoreHistory[avgScoreHistory.length - 2];
-  const outstanding = borrowers.reduce((s, a) => s + (a.status === "active" ? a.used : 0), 0);
-  const capacity = borrowers.reduce((s, a) => s + a.limit, 0);
-  const m = margin(ledger, hcsFees);
-  const peak = Math.max(...avgScoreHistory);
-
-  return (
-    <div className="pb-10">
-      <PageHead title="Dashboard" sub="Credit monitoring for AI agents on Hedera, with every limit public on ENS.">
-        <Chip>
-          <HederaLogo className="size-3.5 text-fg" /> hedera:testnet
-        </Chip>
-        <Chip>epoch {epoch.id}</Chip>
-      </PageHead>
-
-      <div className="grid gap-3 px-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
-        <Slant accent="var(--accent)" index={1}>
-          <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Agents monitored</div>
-          <div className="mt-2 text-4xl font-semibold tabular-nums">{borrowers.length}</div>
-          <div className="mt-1 text-sm text-muted">{active} active · {borrowers.length - active} defaulted</div>
-        </Slant>
-        <Slant accent="#8b5cf6" index={2} className="flex items-end justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Avg. credit score</div>
-            <div className="mt-2 text-4xl font-semibold tabular-nums">{avg}</div>
-            <div className={`mt-1 text-sm ${delta >= 0 ? "text-ok" : "text-bad"}`}>
-              {delta >= 0 ? "+" : ""}
-              {delta} from last epoch
-            </div>
+      <section className="mx-auto grid max-w-6xl items-center gap-10 px-6 pt-8 pb-16 lg:grid-cols-[1fr_1.1fr]">
+        <div>
+          <PixelText text="X407" className="h-16 sm:h-24" />
+          <PixelText text="CREDIT AGENT" className="mt-4 h-10 max-w-full sm:h-14" />
+          <p className="mt-10 max-w-md text-[15px] leading-relaxed">Working capital for AI agents on Hedera. Buy inference now, pay from revenue later. Your credit limit is public on ENS.</p>
+          <div className="mt-8 flex flex-wrap items-center gap-6">
+            <Link href="/dashboard" className="bg-[#111] px-5 py-2.5 text-sm text-[#ededed] hover:bg-black">
+              Open console
+            </Link>
+            <a href="#how" className="text-sm hover:underline">
+              See how it works ›
+            </a>
           </div>
-          <div className="flex h-14 items-end gap-1" aria-hidden>
-            {avgScoreHistory.map((v, i) => (
-              <div key={i} className="w-1.5 rounded-full bg-line" style={{ height: `${(v / peak) * 100}%`, ...(i === avgScoreHistory.length - 1 && { background: "#8b5cf6", boxShadow: "0 0 10px #8b5cf6" }) }} />
-            ))}
+          <div className="mt-10 flex items-center gap-4 text-xs text-[#555]">
+            <span>built on</span>
+            <span className="inline-flex items-center gap-1.5 text-[#111]">
+              <HederaLogo className="size-4" /> Hedera
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[#111]">
+              <EnsLogo className="size-4" /> ENS
+            </span>
           </div>
-        </Slant>
-        <Slant accent="var(--warn)" index={3}>
-          <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Credit outstanding</div>
-          <div className="mt-2 text-4xl font-semibold tabular-nums">{hbar(outstanding)}</div>
-          <div className="mt-1 text-sm text-muted">of {hbar(capacity)} in published limits</div>
-        </Slant>
-        <Slant accent="var(--ok)" index={4}>
-          <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Demo-period margin</div>
-          <div className={`mt-2 text-4xl font-semibold tabular-nums ${m.net >= 0 ? "text-ok" : "text-bad"}`}>{hbar(m.net)}</div>
-          <div className="mt-1 text-sm text-muted">fees {hbar(m.fees)} · costs {hbar(m.inputs)}</div>
-        </Slant>
-      </div>
-
-      <div className="mt-3 px-4 sm:px-6">
-        <ResolveBox />
-      </div>
-
-      <div className="mt-8 flex items-end justify-between px-4 sm:px-6">
-        <h2 className="text-lg font-semibold">Monitored agents</h2>
-        <Link href="/network" className="text-sm text-muted hover:text-fg">
-          Open network →
-        </Link>
-      </div>
-
-      <div className="mt-3 px-4 sm:px-6">
-        <div className="overflow-x-auto rounded-xl border border-line bg-panel">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="border-b border-line text-left text-[11px] tracking-wide text-muted uppercase">
-              <tr>
-                <th className="px-4 py-3 font-medium">Agent</th>
-                <th className="px-4 py-3 font-medium">Score</th>
-                <th className="px-4 py-3 font-medium">Utilization</th>
-                <th className="px-4 py-3 font-medium">Limit</th>
-                <th className="px-4 py-3 font-medium">Open debt</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {borrowers.map((a) => {
-                const s = stats(a);
-                const util = a.limit ? Math.round((a.used / a.limit) * 100) : 100;
-                return (
-                  <tr key={a.label} className="hover:bg-surface-2">
-                    <td className="px-4 py-3">
-                      <Link href={`/agent/${a.label}`} className="flex items-center gap-3">
-                        <Avatar agent={a} size={36} />
-                        <div>
-                          <div className="font-medium">{a.name}</div>
-                          <div className="text-xs text-muted">
-                            {s.loans} loan{s.loans === 1 ? "" : "s"} · last {s.last}
-                          </div>
-                        </div>
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Ring value={a.score} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <Bar value={util} color={util >= 100 ? "var(--bad)" : util >= 70 ? "var(--warn)" : "var(--ok)"} />
-                        <span className="w-10 text-right tabular-nums">{util}%</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">{hbar(a.limit)}</td>
-                    <td className="px-4 py-3 tabular-nums">{hbar(a.used)}</td>
-                    <td className="px-4 py-3">
-                      <StatusPill status={a.status} test={a.isTest} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
         </div>
-      </div>
+        <LandingMascots />
+      </section>
+
+      <section id="how" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
+        <h2 className="text-xs tracking-[0.3em] text-[#555]">HOW IT WORKS</h2>
+        <div className="mt-6">
+          <HowItWorks />
+        </div>
+      </section>
+
+      <section id="features" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
+        <h2 className="text-xs tracking-[0.3em] text-[#555]">FEATURES</h2>
+        <div className="mt-6 grid gap-px bg-[#111]/15 md:grid-cols-3">
+          {features.map((f) => (
+            <div key={f.title} className="bg-[#ededed] p-6">
+              <div className="text-sm font-semibold">{f.title}</div>
+              <p className="mt-3 text-sm leading-relaxed text-[#333]">{f.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-[#111]/15 px-6 py-8 text-xs text-[#555]">
+        <span>x407 · ETHGlobal Agentic Markets 2026</span>
+        <span>hedera testnet · ens sepolia · data: mock</span>
+      </footer>
     </div>
   );
 }
