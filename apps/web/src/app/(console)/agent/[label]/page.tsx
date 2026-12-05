@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Console } from "@/components/console";
-import { agents, findAgent } from "@/lib/mock";
+import { getSnapshot } from "@/lib/data";
+import { findIn } from "@/lib/data/types";
+import { agents } from "@/lib/mock";
 
+// Sample labels for the build only; the page itself checks the current snapshot.
 export function generateStaticParams() {
   return agents.filter((a) => !a.isSelf).map((a) => ({ label: a.label }));
 }
@@ -17,6 +20,6 @@ export default function AgentPage({ params }: PageProps<"/agent/[label]">) {
 
 async function Resolve({ params }: { params: Promise<{ label: string }> }) {
   const { label } = await params;
-  if (!findAgent(label)) notFound();
+  if (!findIn((await getSnapshot()).agents, label)) notFound();
   return <Console />;
 }

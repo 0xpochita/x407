@@ -1,0 +1,125 @@
+// Server-only entry point: one snapshot for pages and one engine for route handlers.
+import { connection } from "next/server";
+import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, HCS_TOPIC, hcsFees, ledger, NOW, x407Balance, type Agent, type LedgerEntry } from "../mock";
+import { dataMode, getAdapters } from "./adapters";
+import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
+import { borrowersOf, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
+import type { Snapshot } from "./types";
+
+const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+
+const store = globalThis as { x407Engine?: Engine };
+
+export function getEngine(): Engine {
+  store.x407Engine ??= createEngine(getAdapters(), { selfAccounts: list(process.env.X407_SELF_ACCOUNTS), internalAccounts: list(process.env.X407_INTERNAL_ACCOUNTS) });
+  return store.x407Engine;
+}
+
+const mockSnapshot = (): Snapshot => ({
+  mode: "mock",
+  agents: mockAgents,
+  ledger,
+  decisions,
+  epoch,
+  balance: x407Balance,
+  hcsFees,
+  avgScoreHistory,
+  now: NOW,
+  hcsTopic: HCS_TOPIC,
+  erc8004: ERC8004,
+  errors: [],
+});
+
+const SHOWN = new Set(["register", "loan", "repay", "default", "score", "decision", "input"]);
+
+export function toLedger(records: HcsRecord[]): LedgerEntry[] {
+  const labels = new Map([...borrowersOf(records).values()].map((b) => [b.account, b.label]));
+  return records
+    .filter((r) => SHOWN.has(r.type) && !(r.type === "decision" && !r.borrower))
+    .map((r) => ({
+      id: String(r.sequenceNumber),
+      type: r.type as LedgerEntry["type"],
+      stream: r.stream,
+      epoch: r.epoch,
+      borrower: r.borrower?.label,
+      provider: r.provider ? (labels.get(r.provider.account) ?? r.provider.account) : undefined,
+      amount: tinybarToHbar(r.amountTinybar ?? 0),
+      // Fee counts as earned only on "repay".
+      fee: r.type === "repay" ? tinybarToHbar(r.feeTinybar ?? 0) : undefined,
+      txId: r.txId ?? "",
+      ts: r.ts,
+      reason: r.type === "register" ? undefined : (r.reason ?? r.proposal?.reason),
+      origin: r.origin,
+    }));
+}
+
+async function liveSnapshot(): Promise<Snapshot> {
+  const errors: string[] = [];
+  const attempt = async <T>(what: string, fn: () => Promise<T> | T, fallback: T): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      console.error(`snapshot: ${what}`, e);
+      errors.push(`${what} unavailable`);
+      return fallback;
+    }
+  };
+  const a = getAdapters();
+  const records = await attempt("HCS ledger", () => getEngine().read(), [] as HcsRecord[]);
+
+  const toAgent = (label: string, team: string, c: CreditRecord | null, extra: Partial<Agent>): Agent => ({
+    label,
+    name: `${label}.${PARENT}`,
+    team,
+    hederaAccount: c?.hederaAccount ?? "",
+    limit: c?.limit ?? 0,
+    used: 0,
+    score: c?.score ?? 0,
+    status: c?.status ?? "defaulted",
+    endpoint: c?.endpoint ?? "",
+    context: c?.context ?? "",
+    hue: ["#d4d4d4", "#525252"],
+    offer: c?.offer,
+    want: c?.want,
+    ...extra,
+  });
+
+  const self = await attempt("ENS record of agent", () => a.ens.getCredit(`agent.${PARENT}`), null);
+  const account = await attempt("x407 account", () => a.hedera.accountId(), "");
+  const borrowers = await Promise.all(
+    [...borrowersOf(records).values()].map(async (b) => {
+      let failed = false;
+      const c = await attempt(`ENS record of ${b.label}`, () => a.ens.getCredit(`${b.label}.${PARENT}`).catch((e) => ((failed = true), Promise.reject(e))), null);
+      // An unreadable name is left out; only a name that does not resolve counts as pruned.
+      return failed ? null : toAgent(b.label, b.team, c, { used: openDebt(records, b.label), hederaAccount: c?.hederaAccount ?? b.account, endpoint: c?.endpoint ?? b.url, isTest: b.stream === "internal-ledger" });
+    }),
+  );
+  const agents = [toAgent("agent", "x407", self, { hederaAccount: self?.hederaAccount || account, status: "active", isSelf: true }), ...borrowers.filter((x) => x !== null)];
+  const epochs = epochsOf(records);
+  const scored = agents.filter((x) => !x.isSelf);
+  const average = scored.length ? Math.round(scored.reduce((s, x) => s + x.score, 0) / scored.length) : 0;
+  const agentId = Number(process.env.X407_ERC8004_AGENT_ID) || null;
+
+  return {
+    mode: "live",
+    agents,
+    ledger: toLedger(records),
+    messages: Object.fromEntries(records.map((r) => [String(r.sequenceNumber), r])),
+    decisions: pendingDecisions(records, new Map(scored.map((x) => [x.label, x.limit]))),
+    epoch: { id: epochs.current, openedAt: epochs.closed.at(-1)?.closedAt ?? records[0]?.ts ?? "", dueAt: epochs.closed.at(-1)?.dueAt ?? "" },
+    balance: await attempt("balance", () => a.hedera.balanceHbar(), 0),
+    hcsFees: await attempt("network fees", () => a.hedera.feesPaidHbar(), 0),
+    // No score history is stored yet, so only the current average is reported.
+    avgScoreHistory: [average, average],
+    now: new Date().toISOString(),
+    hcsTopic: await attempt("HCS topic", () => a.hcs.topicId(), ""),
+    erc8004: { ...ERC8004, agentId },
+    errors,
+  };
+}
+
+export async function getSnapshot(): Promise<Snapshot> {
+  if (dataMode() === "mock") return mockSnapshot();
+  await connection(); // read at request time, never at build time (N5)
+  return liveSnapshot();
+}

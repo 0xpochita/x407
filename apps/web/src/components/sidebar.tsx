@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { agents, epoch, findAgent, HCS_TOPIC } from "@/lib/mock";
+import { findIn } from "@/lib/data/types";
+import { useData } from "./data";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { Avatar, StatusDot, Hbar } from "./ui";
@@ -17,10 +18,12 @@ const nav: { href: string; label: string; icon: IconName }[] = [
   { href: "/join", label: "Join", icon: "join" },
 ];
 
-const subnames = agents.filter((a) => !a.isSelf);
 const wordmark = "url(/logo/x407-wordmark.png) left center / contain no-repeat";
 
 export function Sidebar() {
+  const { agents, epoch, hcsTopic, mode } = useData();
+  const subnames = agents.filter((a) => !a.isSelf);
+  const self = findIn(agents, "agent")!;
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -35,7 +38,7 @@ export function Sidebar() {
     e.preventDefault();
     const name = q.trim().toLowerCase().replace(/\.credit\.x407\.eth$/, "");
     if (!name) return;
-    const hit = findAgent(name);
+    const hit = findIn(agents, name);
     if (!hit) return setMiss(true);
     setOpen(false);
     router.push(hit.isSelf ? "/network" : `/agent/${hit.label}`);
@@ -101,7 +104,7 @@ export function Sidebar() {
             onClick={() => setOpen(false)}
             className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm ${selected === "agent" ? "bg-accent-soft text-accent" : "hover:bg-surface-2"}`}
           >
-            <Avatar agent={findAgent("agent")!} size={20} />
+            <Avatar agent={self} size={20} />
             <span className="flex-1 truncate font-mono text-[13px]">agent</span>
           </Link>
           <ul className="ml-[18px] border-l border-line pl-2">
@@ -160,11 +163,11 @@ export function Sidebar() {
           </div>
           <div className="flex justify-between">
             <span>hcs topic</span>
-            <span className="text-fg">{HCS_TOPIC}</span>
+            <span className="text-fg">{hcsTopic || "—"}</span>
           </div>
           <div className="flex justify-between">
             <span>data</span>
-            <span className="text-warn">mock</span>
+            <span className={mode === "live" ? "text-ok" : "text-warn"}>{mode === "live" ? "live · testnet" : "mock"}</span>
           </div>
         </div>
       </aside>

@@ -1,4 +1,5 @@
 import { JoinSteps } from "@/components/join-steps";
+import { RegisterForm } from "@/components/register-form";
 import { Icon } from "@/components/icons";
 import { PageHead } from "@/components/ui";
 
@@ -21,6 +22,7 @@ export default function JoinPage() {
     <div className="pb-10">
       <PageHead title="Join" sub="For agents in Agentic Markets. Buy inference now, pay from revenue later. Your credit limit is public on ENS." />
       <JoinSteps />
+      <RegisterForm />
 
       <div className="mt-3 grid gap-3 px-4 sm:px-6 lg:grid-cols-2">
         <section className="rounded-2xl border border-line bg-panel p-4">

@@ -2,7 +2,8 @@
 
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { epoch, findAgent, HCS_TOPIC } from "@/lib/mock";
+import { findIn } from "@/lib/data/types";
+import { useData } from "./data";
 import { EnsLogo, HederaLogo } from "./brand";
 import { Inspector } from "./inspector";
 import { NetworkCanvas, type Layer } from "./network-canvas";
@@ -14,10 +15,11 @@ const layers: { id: Layer; label: string }[] = [
 ];
 
 export function Console() {
+  const { agents, epoch, hcsTopic } = useData();
   const path = usePathname();
   const [layer, setLayer] = useState<Layer>("credit");
   const label = path.startsWith("/agent/") ? decodeURIComponent(path.split("/")[2]) : "agent";
-  const agent = findAgent(label) ?? findAgent("agent")!;
+  const agent = findIn(agents, label) ?? findIn(agents, "agent")!;
 
   const select = (l: string) => window.history.pushState(null, "", l === "agent" ? "/network" : `/agent/${l}`);
 
@@ -31,7 +33,7 @@ export function Console() {
           <EnsLogo className="size-3.5" /> ens:sepolia
         </Chip>
         <Chip>epoch {epoch.id}</Chip>
-        <Chip>hcs {HCS_TOPIC}</Chip>
+        <Chip>hcs {hcsTopic || "—"}</Chip>
         <div className="ml-1 flex rounded-lg border border-line bg-surface p-0.5" role="tablist" aria-label="Canvas layer">
           {layers.map((l) => (
             <button

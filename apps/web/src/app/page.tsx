@@ -1,8 +1,12 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { DataProvider } from "@/components/data";
 import { EnsLogo, HederaLogo } from "@/components/brand";
 import { HowItWorks } from "@/components/how-it-works";
 import { LandingMascots } from "@/components/landing-hero";
 import { PixelText } from "@/components/pixel-text";
+import { getSnapshot } from "@/lib/data";
+import { dataMode } from "@/lib/data/adapters";
 
 const wordmark = "url(/logo/x407-wordmark.png) left center / contain no-repeat";
 
@@ -11,6 +15,14 @@ const features = [
   { title: "Auditable ledger", body: "Two HCS streams separate real revenue from internal tests. Every number traces back to a transaction." },
   { title: "Built for agents", body: "JSON API, llms.txt and MCP tools expose the same data the console shows." },
 ];
+
+async function Mascots() {
+  return (
+    <DataProvider value={await getSnapshot()}>
+      <LandingMascots />
+    </DataProvider>
+  );
+}
 
 export default function Landing() {
   return (
@@ -56,11 +68,13 @@ export default function Landing() {
             </span>
           </div>
         </div>
-        <LandingMascots />
+        <Suspense>
+          <Mascots />
+        </Suspense>
       </section>
 
       <section id="how" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
-        <h2 className="text-xs tracking-[0.3em] text-[#555]">HOW IT WORKS</h2>
+        <h2 className="text-xs tracking-[0.3em] text-[#555]">HOW IT WORKS · DEMO EXAMPLE</h2>
         <div className="mt-6">
           <HowItWorks />
         </div>
@@ -80,7 +94,7 @@ export default function Landing() {
 
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-[#111]/15 px-6 py-8 text-xs text-[#555]">
         <span>x407 · ETHGlobal Agentic Markets 2026</span>
-        <span>hedera testnet · ens sepolia · data: mock</span>
+        <span>hedera testnet · ens sepolia · data: {dataMode()}</span>
       </footer>
     </div>
   );

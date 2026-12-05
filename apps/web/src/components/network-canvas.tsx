@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { margin, matches } from "@/lib/credit";
-import { agents, ERC8004, findAgent, hcsFees, ledger, x407Balance, type Agent, type LedgerEntry } from "@/lib/mock";
+import { findIn } from "@/lib/data/types";
+import type { Agent, LedgerEntry } from "@/lib/mock";
+import { useData } from "./data";
 import { EnsLogo, HederaLogo } from "./brand";
 import { EntryDialog } from "./entry-dialog";
 import { Icon, type IconName } from "./icons";
@@ -25,16 +27,10 @@ const ACT_STEP = 74;
 const MIN = 0.3;
 const MAX = 2.5;
 
-const children = agents.filter((a) => !a.isSelf);
-const W = PAD * 2 + (children.length - 1) * STEP + NODE_W;
 const H = 560;
-const CX = W / 2;
 const left = (i: number) => PAD + i * STEP;
 const mid = (i: number) => left(i) + NODE_W / 2;
-const pairs = matches(agents);
-const m = margin(ledger, hcsFees);
-
-const activity = (label: string) =>
+const activityOf = (ledger: LedgerEntry[], label: string) =>
   ledger
     .filter((e) => (e.borrower === label || e.provider === label) && e.type !== "register" && e.type !== "score")
     .toReversed()
@@ -52,6 +48,13 @@ const describe = (e: LedgerEntry, label: string): { icon: IconName; tone: string
 };
 
 export function NetworkCanvas({ selected, layer, onSelect }: { selected: string; layer: Layer; onSelect: (label: string) => void }) {
+  const { agents, ledger, hcsFees, balance, erc8004 } = useData();
+  const children = agents.filter((a) => !a.isSelf);
+  const W = PAD * 2 + Math.max(0, children.length - 1) * STEP + Math.max(NODE_W, SELF_W);
+  const CX = children.length ? PAD + ((children.length - 1) * STEP + NODE_W) / 2 : W / 2;
+  const pairs = matches(agents);
+  const m = margin(ledger, hcsFees);
+  const activity = (label: string) => activityOf(ledger, label);
   const wrap = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const manual = useRef(false);
@@ -119,7 +122,9 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
       el.removeEventListener("wheel", onWheel);
       document.removeEventListener("fullscreenchange", onFull);
     };
-  }, []);
+    // Re-fit when the number of borrowers changes the canvas width.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [W]);
 
   const toggleFull = () => {
     manual.current = false;
@@ -146,7 +151,7 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
     setGrabbing(false);
   };
 
-  const self = findAgent("agent")!;
+  const self = findIn(agents, "agent")!;
 
   return (
     <div ref={wrap} className="relative min-h-[420px] min-w-0 flex-1 bg-bg">
@@ -168,7 +173,7 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
                 </marker>
               </defs>
               <g stroke="currentColor" strokeWidth={1.5} fill="none">
-                <path d={`M${CX} 52V${SELF_Y}M${CX} ${SELF_Y + SELF_H}V${BUS_Y}M${mid(0)} ${BUS_Y}H${mid(children.length - 1)}`} />
+                <path d={`M${CX} 52V${SELF_Y}M${CX} ${SELF_Y + SELF_H}V${BUS_Y}M${mid(0)} ${BUS_Y}H${mid(Math.max(0, children.length - 1))}`} />
                 {children.map((_, i) => (
                   <path key={i} d={`M${mid(i)} ${BUS_Y}V${CHILD_Y}`} />
                 ))}
@@ -207,9 +212,9 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
                 <StatusDot status="active" />
               </div>
               <div className="mt-3 flex gap-1.5 font-mono text-[10px] whitespace-nowrap text-muted">
-                <span className="rounded border border-line px-1.5 py-0.5"><Hbar n={x407Balance} /></span>
+                <span className="rounded border border-line px-1.5 py-0.5"><Hbar n={balance} /></span>
                 <span className="rounded border border-line px-1.5 py-0.5 text-ok">+<Hbar n={m.net} /> margin</span>
-                <span className="rounded border border-line px-1.5 py-0.5">ERC-8004 #{ERC8004.agentId}</span>
+                <span className="rounded border border-line px-1.5 py-0.5">ERC-8004 {erc8004.agentId ? `#${erc8004.agentId}` : "pending"}</span>
               </div>
             </button>
 
