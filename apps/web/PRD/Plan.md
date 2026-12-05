@@ -204,19 +204,23 @@ Endpoint operator wajib diproteksi (token operator di header atau session). Jang
 
 ## 6. Environment variable
 
-Buat `apps/web/.env.example` (tanpa nilai) dan `.env.local` (lokal, tidak di-commit). Isi yang sama di Vercel.
+Template ada di `apps/web/.env.example`. Salin ke `apps/web/.env.local` (tidak di-commit) dan isi nilainya. Isi yang sama di Vercel (Project Settings → Environment Variables).
 
 ```
-X407_DATA=live
+X407_DATA=mock
 HEDERA_NETWORK=testnet
 HEDERA_ACCOUNT_ID=
 HEDERA_PRIVATE_KEY=
+HEDERA_KEY_TYPE=ECDSA
 HCS_TOPIC_ID=
 MIRROR_NODE_URL=https://testnet.mirrornode.hedera.com
-X402_FACILITATOR_URL=
+HEDERA_RPC_URL=https://testnet.hashio.io/api
+X402_FACILITATOR_URL=https://api.testnet.blocky402.com
 SEPOLIA_RPC_URL=
-ENS_OWNER_PRIVATE_KEY=
-ENS_PARENT_NAME=credit.x407.eth
+X407_CREDIT_PARENT=credit.x407.eth
+X407_OWNER_PK=
+X407_AGENT_PK=
+X407_CREDIT_FROM_BLOCK=
 OPERATOR_TOKEN=
 LLM_API_KEY=
 ```
