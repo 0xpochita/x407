@@ -22,7 +22,8 @@ export type HcsType =
   | "barter-propose"
   | "barter-executed"
   | "barter-expired"
-  | "appraisal";
+  | "appraisal"
+  | "epoch"; // circle audit entry: reason = contract event name, txId = EVM tx hash
 
 export type HcsStream = "external-revenue" | "internal-ledger";
 
