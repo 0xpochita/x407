@@ -1,13 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #ffffff;
-  --fg: #111111;
-  --muted: #6b6b6b;
-  --surface: #efefef;
-  --surface-2: #f7f7f7;
-  --line: #e4e4e4;
-  --accent: #ef3b24;
+  --bg: #f6f6f7;
+  --panel: #ffffff;
+  --fg: #111113;
+  --muted: #6b6b73;
+  --surface: #f1f1f3;
+  --surface-2: #fafafa;
+  --line: #e7e7ea;
+  --edge: #c9c9cf;
+  --dot: #dcdce1;
+  --accent: #2f6bff;
+  --accent-soft: #e8efff;
   --ok: #0a7d3e;
   --ok-soft: #e3f5ea;
   --warn: #9a5b00;
@@ -18,13 +22,17 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111111;
-    --fg: #f2f2f2;
-    --muted: #a3a3a3;
-    --surface: #262626;
-    --surface-2: #1a1a1a;
-    --line: #2f2f2f;
-    --accent: #ff5a3d;
+    --bg: #0b0b0d;
+    --panel: #151518;
+    --fg: #ededf0;
+    --muted: #8d8d96;
+    --surface: #1f1f23;
+    --surface-2: #18181b;
+    --line: #2a2a2f;
+    --edge: #3a3a41;
+    --dot: #232328;
+    --accent: #4c8dff;
+    --accent-soft: #15244a;
     --ok: #4ad685;
     --ok-soft: #12301f;
     --warn: #f5b947;
@@ -36,23 +44,32 @@
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-panel: var(--panel);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-line: var(--line);
+  --color-edge: var(--edge);
   --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 body {
   background: var(--bg);
   color: var(--fg);
+}
+
+.dotted {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+  background-size: 16px 16px;
 }

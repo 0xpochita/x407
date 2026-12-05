@@ -1,0 +1,162 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import { agents, epoch, findAgent, HCS_TOPIC } from "@/lib/mock";
+import { Icon, type IconName } from "./icons";
+import { hbar, StatusDot } from "./ui";
+
+const nav: { href: string; label: string; icon: IconName }[] = [
+  { href: "/", label: "Network", icon: "network" },
+  { href: "/ledger", label: "Ledger", icon: "ledger" },
+  { href: "/operator", label: "Operator", icon: "operator" },
+  { href: "/join", label: "Join", icon: "join" },
+];
+
+const subnames = agents.filter((a) => !a.isSelf);
+
+export function Sidebar() {
+  const path = usePathname();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [miss, setMiss] = useState(false);
+
+  const selected = path.startsWith("/agent/") ? decodeURIComponent(path.split("/")[2]) : path === "/" ? "agent" : "";
+  const isNet = path === "/" || path.startsWith("/agent/");
+  const list = subnames.filter((a) => a.name.includes(q.trim().toLowerCase()));
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = q.trim().toLowerCase().replace(/\.credit\.x407\.eth$/, "");
+    if (!name) return;
+    const hit = findAgent(name);
+    if (!hit) return setMiss(true);
+    setOpen(false);
+    router.push(hit.isSelf ? "/" : `/agent/${hit.label}`);
+  };
+
+  return (
+    <>
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel px-4 lg:hidden">
+        <Brand />
+        <button onClick={() => setOpen(!open)} className="grid size-9 place-items-center rounded-lg hover:bg-surface" aria-label="Toggle navigation" aria-expanded={open}>
+          <Icon name={open ? "x" : "menu"} />
+        </button>
+      </div>
+
+      <aside className={`${open ? "flex" : "hidden"} max-h-[calc(100dvh-3rem)] w-full shrink-0 flex-col overflow-y-auto border-r border-line bg-panel lg:flex lg:max-h-none lg:w-64`}>
+        <div className="hidden items-center justify-between border-b border-line px-4 py-3 lg:flex">
+          <Brand />
+          <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent">TESTNET</span>
+        </div>
+
+        <form onSubmit={submit} className="p-3">
+          <label className="flex h-9 items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 focus-within:border-accent">
+            <Icon name="search" className="size-4 text-muted" />
+            <input
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setMiss(false);
+              }}
+              placeholder="Resolve ENS name"
+              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
+              aria-label="Resolve ENS name"
+            />
+            <kbd className="rounded border border-line px-1 font-mono text-[10px] text-muted">↵</kbd>
+          </label>
+          {miss && <p className="mt-2 text-xs text-bad">Name does not resolve on Sepolia.</p>}
+        </form>
+
+        <nav className="px-3">
+          {nav.map((n) => {
+            const active = n.href === "/" ? isNet : path.startsWith(n.href);
+            return (
+              <Link
+                key={n.href}
+                href={n.href}
+                onClick={() => setOpen(false)}
+                aria-current={active ? "page" : undefined}
+                className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors ${active ? "bg-surface font-medium" : "text-muted hover:bg-surface-2 hover:text-fg"}`}
+              >
+                <Icon name={n.icon} className="size-4" />
+                {n.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="mt-5 px-3">
+          <div className="flex items-center justify-between px-2.5 pb-1.5 text-[11px] font-medium tracking-wide text-muted uppercase">
+            <span>credit.x407.eth</span>
+            <span className="font-mono normal-case">{subnames.length}</span>
+          </div>
+          <Link
+            href="/"
+            onClick={() => setOpen(false)}
+            className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm ${selected === "agent" ? "bg-accent-soft text-accent" : "hover:bg-surface-2"}`}
+          >
+            <span className="grid size-5 place-items-center rounded bg-fg font-mono text-[9px] font-bold text-bg">x4</span>
+            <span className="flex-1 truncate font-mono text-[13px]">agent</span>
+          </Link>
+          <ul className="ml-[18px] border-l border-line pl-2">
+            {list.map((a) => (
+              <li key={a.label}>
+                <Link
+                  href={`/agent/${a.label}`}
+                  onClick={() => setOpen(false)}
+                  className={`flex h-8 items-center gap-2 rounded-lg px-2 text-sm ${selected === a.label ? "bg-accent-soft text-accent" : "hover:bg-surface-2"}`}
+                >
+                  <StatusDot status={a.status} />
+                  <span className="flex-1 truncate font-mono text-[13px]">{a.label}</span>
+                  <span className="font-mono text-[11px] text-muted tabular-nums">{hbar(a.limit)}</span>
+                </Link>
+              </li>
+            ))}
+            {list.length === 0 && <li className="px-2 py-1.5 text-xs text-muted">No match.</li>}
+          </ul>
+        </div>
+
+        <div className="mt-5 px-3">
+          <div className="px-2.5 pb-1.5 text-[11px] font-medium tracking-wide text-muted uppercase">For agents</div>
+          {[
+            ["/api/agents", "JSON API"],
+            ["/llms.txt", "llms.txt"],
+          ].map(([href, label]) => (
+            <a key={href} href={href} className="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted hover:bg-surface-2 hover:text-fg">
+              <Icon name="terminal" className="size-4" />
+              <span className="flex-1">{label}</span>
+              <span className="font-mono text-[11px]">{href}</span>
+            </a>
+          ))}
+        </div>
+
+        <div className="mt-auto space-y-1.5 border-t border-line p-4 font-mono text-[11px] text-muted">
+          <div className="flex justify-between">
+            <span>epoch</span>
+            <span className="text-fg">{epoch.id}</span>
+          </div>
+          <div className="flex justify-between">
+            <span>hcs topic</span>
+            <span className="text-fg">{HCS_TOPIC}</span>
+          </div>
+          <div className="flex justify-between">
+            <span>data</span>
+            <span className="text-warn">mock</span>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+function Brand() {
+  return (
+    <Link href="/" className="flex items-center gap-2">
+      <span className="grid size-7 place-items-center rounded-lg bg-fg font-mono text-[11px] font-bold text-bg">x4</span>
+      <span className="text-sm font-semibold">x407 Credit</span>
+    </Link>
+  );
+}

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Fragment } from "react";
 import { hashscan, type Agent, type Status } from "@/lib/mock";
 import { Icon } from "./icons";
 
@@ -9,11 +9,11 @@ export const shortTx = (tx: string) => {
   return `${acc}@${ts.slice(0, 6)}…`;
 };
 
-export function Avatar({ agent, size = 40 }: { agent: Agent; size?: number }) {
+export function Avatar({ agent, size = 32 }: { agent: Agent; size?: number }) {
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-full font-semibold text-white uppercase"
-      style={{ width: size, height: size, fontSize: size * 0.38, background: `linear-gradient(135deg, ${agent.hue[0]}, ${agent.hue[1]})` }}
+      className="grid shrink-0 place-items-center rounded-lg font-mono font-semibold text-white uppercase"
+      style={{ width: size, height: size, fontSize: size * 0.36, background: `linear-gradient(135deg, ${agent.hue[0]}, ${agent.hue[1]})` }}
       aria-hidden
     >
       {agent.label.slice(0, 2)}
@@ -21,50 +21,85 @@ export function Avatar({ agent, size = 40 }: { agent: Agent; size?: number }) {
   );
 }
 
+export function StatusDot({ status }: { status: Status }) {
+  return <span className={`size-2 shrink-0 rounded-full ${status === "active" ? "bg-ok" : "bg-bad"}`} aria-label={status} />;
+}
+
 export function StatusPill({ status, test }: { status: Status; test?: boolean }) {
   return (
     <span className="inline-flex items-center gap-1">
-      <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${status === "active" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{status}</span>
-      {test && <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium text-muted">TEST</span>}
+      <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${status === "active" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{status}</span>
+      {test && <span className="rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-medium text-muted">TEST</span>}
+    </span>
+  );
+}
+
+export function Chip({ children, dot, mono = true }: { children: React.ReactNode; dot?: string; mono?: boolean }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 text-[11px] text-muted ${mono ? "font-mono" : ""}`}>
+      {dot && <span className={`size-1.5 rounded-full ${dot}`} />}
+      {children}
     </span>
   );
 }
 
 export function TxLink({ tx }: { tx: string }) {
   return (
-    <a href={hashscan(tx)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-xs text-muted underline-offset-2 hover:text-fg hover:underline">
+    <a href={hashscan(tx)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-[11px] text-muted underline-offset-2 hover:text-fg hover:underline">
       {shortTx(tx)}
       <Icon name="external" className="size-3" />
     </a>
   );
 }
 
-export function AgentLink({ agent }: { agent: Agent }) {
-  return (
-    <Link href={`/agent/${agent.label}`} className="font-medium hover:underline">
-      {agent.name}
-    </Link>
-  );
-}
-
 export function Stat({ label, value, tone }: { label: string; value: string; tone?: "ok" | "bad" | "accent" }) {
   const color = tone === "ok" ? "text-ok" : tone === "bad" ? "text-bad" : tone === "accent" ? "text-accent" : "";
   return (
-    <div className="rounded-2xl bg-surface-2 p-4">
-      <div className="text-xs text-muted">{label}</div>
-      <div className={`mt-1 text-2xl font-semibold tabular-nums ${color}`}>{value}</div>
+    <div className="rounded-xl border border-line bg-panel p-3">
+      <div className="text-[11px] text-muted">{label}</div>
+      <div className={`mt-0.5 text-lg font-semibold tabular-nums ${color}`}>{value}</div>
+    </div>
+  );
+}
+
+export function TopBar({ crumbs, children }: { crumbs: string[]; children?: React.ReactNode }) {
+  return (
+    <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-line bg-panel px-4 py-2">
+      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
+        {crumbs.map((c, i) => (
+          <Fragment key={c}>
+            {i > 0 && <span className="text-muted">/</span>}
+            <span className={`truncate ${i === crumbs.length - 1 ? "font-medium" : "text-muted"}`}>{c}</span>
+          </Fragment>
+        ))}
+      </nav>
+      <div className="flex flex-wrap items-center gap-1.5">{children}</div>
     </div>
   );
 }
 
 export function PageHead({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4 px-4 pt-6 pb-4 sm:px-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+    <>
+      <TopBar crumbs={["x407", "credit.x407.eth", title]}>{children}</TopBar>
+      <header className="px-4 pt-6 pb-4 sm:px-6">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {sub && <p className="mt-1 max-w-2xl text-sm text-muted">{sub}</p>}
-      </div>
+      </header>
+    </>
+  );
+}
+
+export function Panel({ title, sub, children, className = "" }: { title?: string; sub?: string; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={`rounded-xl border border-line bg-panel ${className}`}>
+      {title && (
+        <div className="border-b border-line px-4 py-3">
+          <h2 className="text-sm font-semibold">{title}</h2>
+          {sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}
+        </div>
+      )}
       {children}
-    </header>
+    </section>
   );
 }
