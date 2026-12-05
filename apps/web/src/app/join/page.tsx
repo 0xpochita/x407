@@ -50,7 +50,7 @@ export default function JoinPage() {
               <h2 className="text-sm font-semibold">{s.title}</h2>
             </div>
             <p className="mt-2 text-sm text-muted">{s.body}</p>
-            <pre className="mt-3 overflow-x-auto rounded-lg bg-fg p-3 font-mono text-[11px] leading-relaxed text-bg">{s.code}</pre>
+            <pre className="mt-3 overflow-x-auto rounded-lg bg-fg p-3 font-code text-[11px] leading-relaxed text-bg">{s.code}</pre>
           </li>
         ))}
       </ol>
