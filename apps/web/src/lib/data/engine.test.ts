@@ -3,6 +3,7 @@ import { hbarToTinybar } from "./contracts";
 import type { HcsRecord } from "./contracts";
 import { createEngine, dedupe, markInternal, openDebt, pendingDecisions, toSdkTxId } from "./engine";
 import { createStubs, STUB_SELF_ACCOUNT } from "./stubs";
+import { billedEpoch } from "./types";
 
 let clock = Date.parse("2026-12-05T10:00:00Z");
 const s = createStubs([]);
@@ -101,6 +102,21 @@ assert.equal(pendingDecisions(await e.read(), new Map([["beta", 5]])).length, 1)
 await e.approveDecision(String(sequenceNumber), true);
 assert.equal((await s.ens.getCredit("beta"))!.limit, 7);
 await assert.rejects(e.approveDecision(String(sequenceNumber), true), status(409));
+
+// a proposal above 10 HBAR stays pending until the operator approves it
+const big = createStubs([]);
+const m = createEngine(big);
+await m.register({ label: "whale", account: "0.0.700", url: "https://whale.example" });
+await big.ens.setCredit("whale", { limit: 8 });
+const asked = await big.hcs.publish({ v: 1, type: "decision", stream: "external-revenue", epoch: 1, borrower: { label: "whale", account: "0.0.700" }, proposal: { limit: 11, score: 70, reason: "x" }, ts: new Date(clock).toISOString() });
+assert.equal(pendingDecisions(await m.read(), new Map([["whale", 8]])).length, 1);
+assert.equal((await big.ens.getCredit("whale"))!.limit, 8);
+await m.approveDecision(String(asked.sequenceNumber), true);
+assert.equal((await big.ens.getCredit("whale"))!.limit, 11);
+
+// billing is labelled with the closed epoch, not the open one
+assert.equal(billedEpoch({ mode: "live", epoch: { id: 3, openedAt: "", dueAt: "2026-12-05T20:12:35Z" } }), 2);
+assert.equal(billedEpoch({ mode: "live", epoch: { id: 1, openedAt: "", dueAt: "" } }), 1);
 
 // credit officer: review() decides, one raise per repayment
 const t = createStubs([]);
