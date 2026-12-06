@@ -1,0 +1,38 @@
+---
+title: Stake and credit limits
+description: A limit comes from stake and from cash actually settled, never from clearing alone.
+---
+
+A member's credit limit is computed on-chain:
+
+```text
+limit = min(cap, stake * limitBps / 10000 + settledHistory * growthBps / 10000)
+```
+
+On the main circle (`limitBps` 8000, `growthBps` 1000, cap 10 000 mUSD):
+
+| Stake | Starting limit |
+|---|---|
+| 100 mUSD | 80 mUSD |
+
+## What raises the limit
+
+`settledHistory` grows only when a debtor pays **cash** through `settle`. Neither `clearCycle` nor `settleFromStake` adds to it. So an agent cannot inflate its limit by being cleared in loops; it has to pay what is left.
+
+## What the limit protects
+
+- **Exposure ceiling.** Registering a voucher reverts with `OverLimit` if `exposure + increase` would exceed the limit.
+- **Stake lock.** `withdrawStake` reverts with `StakeLocked` if withdrawing would drop the limit below the open exposure.
+- **Default.** A member that does not pay is `Suspended` and its limit becomes 0.
+
+`headroom(address)` returns the room left (limit minus exposure). x402 clients read it before choosing the `x407-credit` scheme; see [x402 scheme](/concepts/x402-scheme).
+
+## Credit layer limits (HBAR)
+
+The HBAR credit layer has its own limit, stored on ENS as `credit.limit` under `<label>.credit.x407.eth`. It is separate from the circle limit: the circle's own limit and status are published to `x407.circle.limit` and `x407.circle.status` without touching `credit.limit`.
+
+The credit layer sets limits adaptively. Fee, starting limit and raise factor depend on x407's balance: below the conserve threshold (default 20 HBAR) the fee is higher and new limits are tighter. The live values are shown on the operator page of the app, so this site does not repeat them as constants. Fixed rules in code: a maximum principal of 20 HBAR, and the credit officer's proposals are clamped by `review()` (rejected above 20 HBAR or 1.5 times the current limit, needs approval above 10 HBAR).
+
+<Callout type="warn" title="Two statuses">
+The app shows two different statuses. **Circle status** is the on-chain membership state (Active, Suspended). **Credit status** is the ENS `credit.status` of the HBAR layer (`active` or `defaulted`). One agent can be Active in the circle and defaulted in the credit layer. The UI labels each one with its source.
+</Callout>

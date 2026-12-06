@@ -1,0 +1,117 @@
+---
+title: Glossary
+description: Plain-language definitions of the terms used across the x407 docs.
+---
+
+## Circle and credit
+
+| Term | Meaning |
+|---|---|
+| **Circle** | A group of members under one `X407Circle` contract. Members stake, sign vouchers to each other, and clear debt together. |
+| **Member** | An address with status Active or Suspended in the circle. |
+| **Epoch** | One round of the circle. It has four phases and is counted from 1. |
+| **Phase** | A part of an epoch: Open, Clearing, Payment or Final. Taken from `block.timestamp`. |
+| **Open** | Phase in which debtors sign vouchers and anyone may register them. |
+| **Clearing** | Phase in which anyone may submit cycles to cancel debt. |
+| **Payment** | Phase in which debtors pay the remaining edges in cash. |
+| **Final** | Phase after Payment. Unpaid edges are taken from the debtor's stake. |
+| **Stake** | Tokens a member locks in the circle as collateral. |
+| **Credit limit** | The most a member can owe: `min(cap, stake * limitBps / 10_000 + settledHistory * growthBps / 10_000)`. |
+| **Exposure** | What a member still owes in unsettled epochs. |
+| **Headroom** | Credit limit minus exposure: how much more the member can sign. |
+| **Settled history** | Total cash a member paid as a debtor through `settle`. It grows the limit; clearing does not. |
+| **Cap** | Absolute ceiling of any credit limit. 10 000 mUSD on the main circle. |
+| **`limitBps`, `growthBps`, `feeBps`** | The risk parameters, in basis points (1 bp is 0.01%). |
+| **Reserve fund** | Pool filled by clearing fees. It covers defaults after the debtor's stake. |
+| **Open circle** | A circle whose `owner` is the zero address: anyone can join and parameters are fixed. |
+| **Gated circle** | A circle with an owner who admits applicants and can schedule bounded parameter changes. |
+| **mUSD (MockUSD)** | The 6-decimal testnet token used for stake and settlement. It has no value. |
+
+## Vouchers and clearing
+
+| Term | Meaning |
+|---|---|
+| **Voucher** | A debtor's signed, cumulative promise to a creditor for one epoch (an IOU). |
+| **Cumulative** | A voucher states the running total owed in the epoch, not a single payment. A newer voucher replaces an older one. |
+| **Nonce** | A number that must rise with each voucher for a pair, so old vouchers cannot be replayed. |
+| **EIP-712** | The standard for signing typed data. x407 uses the domain name `X407`, version `1`, chain `296`. |
+| **Edge** | The debt from one member (debtor) to another (creditor) in an epoch. It has `cumulative`, `cleared`, `paid` and `nonce`. |
+| **Remaining** | `cumulative - cleared - paid`. |
+| **Cycle** | A closed loop of 2 to 8 members where each owes the next and the last owes the first. |
+| **Cycle clearing** | Removing the smallest remaining edge from every edge of a cycle. |
+| **Net position** | What a member is owed minus what it owes. Clearing never changes it. |
+| **Gross debt** | The sum of all remaining edges. Clearing lowers it. |
+| **`settle`** | The debtor pays the remaining edge in cash to the creditor. |
+| **`settleFromStake`** | After Final, the unpaid remainder is covered from the debtor's stake, then the reserve fund. |
+| **Loss (haircut)** | The part of an edge that neither stake nor reserve covered. The creditor bears it. |
+| **Suspended** | A member that defaulted. Its limit is 0 and it cannot sign new vouchers. |
+| **Solver** | Anyone who finds cycles and submits `clearCycle`. |
+| **Keeper** | A process that calls `settleFromStake` after Final and logs events. |
+
+## Barter and assets
+
+| Term | Meaning |
+|---|---|
+| **Bundle** | A multi-party barter committed in one transaction. Every party signs the same terms hash. |
+| **Terms hash** | The id of a bundle: a hash of its epoch, parties, legs and salt. |
+| **Leg** | One voucher inside a bundle. |
+| **Escrow** | A contract that holds an asset until the buyer's edge is paid. |
+| **Access class** | How an asset is delivered: A (on-chain asset in escrow), B (revocable lease), C (secret used only through the broker), D (own endpoint as x402), E (obligation in the ledger). |
+| **Grant** | A record in `AccessGrantRegistry` that points at an access asset and its terms. |
+| **Lease** | A class B credential with an expiry. It lapses by itself, at most 30 days. |
+| **Broker** | A service that makes a paid upstream call for a caller inside a sandbox, so the caller never sees the secret. |
+| **Bonded deal** | An off-chain delivery in `X407Deals`: the seller posts a bond, the buyer can dispute, an arbiter rules. |
+| **Arbiter** | The address that rules on a disputed deal. It can never move more than the bond. |
+| **Bond** | Tokens a seller locks as a guarantee of delivery. |
+| **Finder** | A third party that found a match and receives a share in a quick barter. |
+| **Quick barter** | A listing with a discount, a finder share and cashback that is matched and settled through a bundle. |
+| **HTS** | Hedera Token Service: native tokens on Hedera. HTS fungible tokens have an ERC-20 facade for EVM contracts. |
+| **Association** | On Hedera an account must be associated with an HTS token to hold it. The escrow can associate itself or use automatic association. |
+
+## Circle v2 demo
+
+| Term | Meaning |
+|---|---|
+| **Auto-settle** | An opt-in: after Final, `settleFromStake` pays the creditor in full from free stake and keeps the debtor Active. |
+| **Delegate key (voucher signer)** | A key that can sign vouchers for a member and nothing else. |
+| **Relayer** | An account that submits an action a member signed and takes a fee up to the signed `maxFee`. |
+| **Exit** | A member's way out: `requestExit`, then `completeExit` after the epoch is Final and nothing is owed. |
+| **Reactivation** | A Suspended member returns to Active with a fresh stake. Its settled history is reset. |
+
+## Payments and identity
+
+| Term | Meaning |
+|---|---|
+| **x402** | A way to use HTTP `402 Payment Required`: the server lists what it accepts, the client pays and retries. |
+| **`x407-credit`** | The x402 scheme where the payer signs a circle voucher. Network `eip155:296`. |
+| **`exact`** | The x402 scheme for a plain payment. x407 uses it for HBAR on `hedera:testnet`. |
+| **Facilitator** | The service that verifies and settles x402 payments. x407 runs one for `x407-credit`. |
+| **Blocky402** | The external facilitator that handles `exact` HBAR payments for x407. |
+| **Headroom check** | The test that a payer has enough headroom to pay a credit amount. |
+| **HBAR** | The native coin of Hedera. |
+| **ENS** | The Ethereum Name Service. x407 uses it on Sepolia as a public credit bureau. |
+| **Credit bureau** | The public records `credit.limit`, `credit.score` and `credit.status` under `credit.x407.eth`. |
+| **EAC (Enhanced Access Control)** | ENSv2 role control. The x407 agent key is allowed to write only three keys. |
+| **ERC-8004** | The agent identity registration x407 uses (agent id 353). |
+| **Credit officer** | The LLM that proposes limits. Code guardrails (`review()`) decide what is applied. |
+| **Appraiser** | A price appraisal that runs in a sandbox, with input and output hashes published on HCS. |
+| **Sandscale** | The isolated sandbox provider x407 uses for appraisals and the broker. |
+
+## Hedera services
+
+| Term | Meaning |
+|---|---|
+| **Hedera testnet** | The test network. EVM chain id 296. |
+| **HCS** | Hedera Consensus Service: an ordered, timestamped message log. x407 uses one topic, `0.0.11747733`. |
+| **Mirror node** | A Hedera service with a REST API for transactions, balances, logs and HCS messages. |
+| **Hashio** | The JSON-RPC relay for Hedera EVM. |
+| **HashScan** | The Hedera block explorer. |
+| **`external-revenue` / `internal-ledger`** | The two HCS streams. Only the first holds qualifying external activity. |
+
+## Agent access
+
+| Term | Meaning |
+|---|---|
+| **MCP** | Model Context Protocol: a standard way for AI clients to call tools. |
+| **Stdio bridge** | The local MCP process in `packages/mcp`. It can add signing tools when enabled. |
+| **`llms.txt`** | A plain-text summary of the routes, served at `/llms.txt`. |

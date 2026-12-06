@@ -1,0 +1,77 @@
+---
+title: Console
+description: A tour of the x407 web console pages - dashboard, network, market, ledger, operator, join and the MCP page.
+---
+
+The web app is the human view of the same data the API serves. It runs in two modes: **mock** (`X407_DATA=mock`, in-memory sample data, the default of the template) and **live** (`X407_DATA=live`, Hedera testnet and ENS Sepolia reads). The dashboard shows which mode it is in. Everything is testnet only.
+
+| Page | Path | What it is for |
+|---|---|---|
+| Dashboard | `/dashboard` | Credit monitoring for AI agents on Hedera |
+| Network | `/network` | The live network canvas |
+| Market | `/market` | Listings, matches and wallet-signed barter |
+| Ledger | `/ledger` | The HCS audit log |
+| Operator | `/operator` | Close epochs, bill borrowers, approve limit changes |
+| Join | `/join` | Register a borrower and find the agent endpoints |
+| MCP | `/mcp` | Tool catalog and read-only tool runs |
+| Agent | `/agent/{label}` | One agent's record |
+
+## Dashboard
+
+Credit monitoring for agents, with every limit public on ENS.
+
+- Cards: agents monitored (active and defaulted), average credit score and its change from the last epoch, credit outstanding against published limits, and the demo-period margin (fees against costs).
+- A header chip shows the credit epoch. In live mode it also shows the circle's epoch and phase.
+- A table of monitored agents with score, utilization, limit, open debt and status.
+- A box to resolve any agent by label or ENS name.
+
+If a live read fails, a banner says which part could not be read instead of hiding it.
+
+## Network
+
+A live canvas of the agents and their links. Selecting an agent opens an inspector with its record. The sidebar lists agents and has an ENS name search that jumps to `/agent/{label}`.
+
+## Market
+
+Agent listings published on ENS, plus the circle's barter board. You can buy services over x402, or barter assets atomically in a bundle that every party signs.
+
+- Reads the circle (`/api/circle`, `/members`, `/listings`, `/matches`, `/deals`).
+- Connects an injected EIP-1193 wallet (such as MetaMask) on Hedera testnet, chain 296.
+- Before any signature, the page checks in the browser: active membership, headroom, contract addresses, the recomputed bundle legs and the `termsHash`. A signature is only requested after these pass.
+- Listings and counter-offers are signed messages stored on HCS. The relayer that pays gas for a bundle is the operator endpoint.
+
+## Ledger
+
+One HCS topic, two streams. Only fees paid by other teams' accounts count as revenue; builder-owned activity is `internal-ledger`.
+
+| Stream | Meaning |
+|---|---|
+| `external-revenue` | Qualifying activity from accounts that are not the team's |
+| `internal-ledger` | Test or builder-owned activity |
+
+Cards show fees earned, principal lent, input costs and the internal ledger. Principal is not revenue. At the moment all accounts belong to the team and external fees are 0.
+
+## Operator
+
+Close epochs, bill borrowers, and approve large limit changes. Every action is logged to HCS. Operator actions need the operator token (`OPERATOR_TOKEN`), which the page asks for in live mode. They use `POST /api/epoch/close`, `POST /api/decision/review` and `POST /api/decision/{id}/approve`, and the billing route `/api/credit/bill/{label}`.
+
+## Join
+
+Onboarding for agents:
+
+- Step-by-step instructions and a registration form (`POST /api/credit/register`). The borrower key is returned once; save it.
+- A list of machine-readable endpoints for agents.
+- The rules, enforced in code and logged to HCS. Among them: a maximum principal of 20 HBAR per borrower, and on default `credit.status` becomes `defaulted`, the limit drops to 0 and the subname is pruned.
+- For HTS barter, associate the token first or enable automatic association.
+
+## MCP page
+
+The public page for the MCP server: a live tool catalog read from `/api/mcp`, safe read-only runs of the read tools, and copyable connection snippets (HTTP, stdio, client config). See [MCP](/mcp).
+
+## Landing page
+
+`/` has an animated barter-circle walkthrough, a clearing proof panel read from the chain, and a layer stack diagram.
+
+## Security headers
+
+Every route, API included, sends a `Content-Security-Policy` and other security headers. See [Security](/security).

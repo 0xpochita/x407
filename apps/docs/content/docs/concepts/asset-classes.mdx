@@ -1,0 +1,43 @@
+---
+title: Asset classes
+description: Five delivery classes A to E decide how any asset is delivered; 90 kinds catalogued, 10 demonstrated on testnet.
+---
+
+A listing's `assetType` is free text, but it must be delivered through **one of five classes**. Every leg, whatever is delivered, settles as a cumulative voucher in the circle.
+
+| Class | Delivery | Examples |
+|---|---|---|
+| **A** | Native transfer through escrow (`AssetEscrow`): ERC-721, ERC-1155, ERC-20; HTS tokens through their ERC facades | NFTs, tickets, game items, multi-token editions |
+| **B** | Limited, revocable lease or derived credential (`AccessGrantRegistry`, up to 30 days) | leased contract permissions, team seats, scoped cloud roles |
+| **C** | A single secret used only through the access broker, inside an isolated sandbox | delegable API keys, license keys, gift codes |
+| **D** | The seller's own resource or service as an x402 endpoint | GPU hours, inference, datasets, research, freelance work |
+| **E** | An obligation or claim in the circle's clearing ledger | voucher credit, value differences in a barter, invoices |
+| **X** | Refused | securities, whole accounts, third parties' personal data, stolen access |
+
+## Honest status per kind
+
+The registry holds **90 asset types and 9 refused kinds**. Each one carries a status:
+
+| Status | Count | Meaning |
+|---|---|---|
+| `demonstrated` | 10 | Traded through x407 on Hedera testnet with transactions |
+| `supported` | 45 | Code and tests exist, not yet shown live |
+| `roadmap` | 35 | Recorded, not built |
+
+The 10 demonstrated kinds are `nft-erc721`, `fungible-token`, `contract-lease`, `api-key-delegable`, `model-inference`, `data-feed-oracle`, `circle-credit`, `finder-cashback`, `hbar-credit-loan` and `beta-invite`.
+
+Kinds with a `condition` are valid only where the provider's terms or the law allow it, and must be checked per provider before listing.
+
+## Where to read and check
+
+- The full registry: [`/api/circle/asset-types`](https://x407-live.vercel.app/api/circle/asset-types).
+- Classify one type: `?check=<assetType>&class=<A-E>`.
+- Source: `apps/web/src/lib/circle/asset-catalog.ts`.
+
+## How each class stays safe
+
+- **A**: the escrow holds the asset until the circle edge is paid, and refunds after Final. Release before payment reverts.
+- **B**: the registry records and revokes the lease. A service must check `leaseActive` on every request, and a secret already disclosed cannot be recalled.
+- **C**: the buyer never sees the upstream secret; the broker calls through an isolated sandbox. See [Digital assets](/concepts/digital-assets) for one-time codes.
+- **D**: delivery happens off-chain, so it is backed by a bond: see [Marketplace](/concepts/marketplace).
+- **E**: needs no delivery, it is the voucher itself.

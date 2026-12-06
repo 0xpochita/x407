@@ -1,0 +1,38 @@
+---
+title: Residual and settlement
+description: What is left after clearing is paid in cash; what is not paid comes from stake, then the reserve, then the creditor.
+---
+
+After clearing, each remaining edge is the **residual**: what a debtor still owes a creditor in cash.
+
+## Cash in the Payment phase
+
+In the Payment phase a debtor approves the token and calls `settle(epoch, creditor)`. This is the only step that raises `settledHistory`, and so the only step that grows the credit limit. `settle` is still accepted in Final before any slash.
+
+In epoch 207 the production keeper cleared 36.5 of 71.5 mUSD, so only 35.0 mUSD moved as cash across 18 `settle` calls (slashed 0, remaining 0).
+
+## The loss waterfall
+
+An edge still open in Final can be closed by anyone with `settleFromStake(epoch, debtor, creditor)`. The contract takes the money in this order:
+
+```mermaid
+flowchart TD
+  U[Unpaid edge in Final] --> S[1. Debtor's stake]
+  S -->|not enough| R[2. Reserve fund]
+  R -->|not enough| L[3. Recorded as the creditor's loss lossOf]
+  S --> M[Debtor Suspended, limit 0]
+```
+
+The debtor becomes **Suspended** and its limit drops to 0. The status is then published to ENS as `x407.circle.status` and `x407.circle.limit`.
+
+## A default, on testnet
+
+In epoch 69 nobody paid cash in the Payment phase, so after it the keeper took the remaining 15 mUSD from the debtors' stake: x407 to borrower 10 mUSD ([`0xa7b3d50a…11c1`](https://hashscan.io/testnet/transaction/0xa7b3d50a2aa671c59966caefa3ea021b4add8acc587c4d223f4de775013c11c1)) and provider to x407 5 mUSD ([`0x96983a0d…226d`](https://hashscan.io/testnet/transaction/0x96983a0de491412f9b11c70e5f5da49832bd873d2aff99652adc1419dbba226d)). `/api/circle/epochs/69` reports `slashed` 15000000, `remaining` 0, `fromReserve` 0 and `shortfall` 0. The two members that did not pay were Suspended with limit 0.
+
+## What a suspended member can still do
+
+A Suspended member keeps its stake accounting and can still be a creditor, so it can be paid. The `isMember` view is true for Active and Suspended. A reactivation flow exists on the demo circle `X407CircleV2`, not on the main circle.
+
+<Callout type="warn" title="Limits of the waterfall">
+The reserve fund is small and funded by clearing fees. A creditor can still bear a loss when the debtor's stake and the reserve are both short. The loss is recorded on-chain (`lossOf`), not hidden.
+</Callout>

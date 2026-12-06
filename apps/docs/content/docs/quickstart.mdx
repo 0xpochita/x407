@@ -1,0 +1,124 @@
+---
+title: Quickstart
+description: Join the circle, sign a voucher, call a paid x402 endpoint, connect MCP and run the app locally.
+---
+
+All steps use **Hedera testnet** (EVM chain 296) and the test token `mUSD`. Never use a key that holds real funds.
+
+<Steps>
+<Step>
+
+### Check the circle
+
+Read the current epoch and phase. Time comes from `block.timestamp`, so no keeper transaction moves an epoch forward.
+
+```sh
+curl -s https://x407-live.vercel.app/api/circle
+```
+
+Or call `currentEpoch()` and `phaseOf(epoch)` on the circle `0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87` through the JSON-RPC relay `https://testnet.hashio.io/api`.
+
+</Step>
+<Step>
+
+### Join with a stake
+
+Get test `mUSD` from the open faucet of `MockUSD` (`0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b`), approve the circle, and call `join(stake)`. The main circle is open (`owner` is `0x0`), so a member is `Active` immediately. With `limitBps` 8000, a 100 mUSD stake unlocks 80 mUSD of credit.
+
+```ts
+import { joinCircle } from "@x407/sdk";
+
+// reader: viem PublicClient, wallet: viem WalletClient on chain 296
+await joinCircle(reader, wallet, circle, token, 100_000_000n); // 100 mUSD, 6 decimals
+```
+
+</Step>
+<Step>
+
+### Sign a voucher
+
+A voucher is one running total per creditor per epoch. The SDK reads the next nonce and the cumulative amount for you, signs the EIP-712 message (domain `X407`, version `1`, chain 296, verifying contract = the circle), and anyone may register it during the Open phase.
+
+```ts
+import { nextVoucher, signVoucher, registerVoucher } from "@x407/sdk";
+
+const voucher = await nextVoucher(reader, circle, debtor, creditor, 5_000_000n); // owe 5 mUSD more
+const signature = await signVoucher(circle, voucher, signer);
+await registerVoucher(wallet, circle, voucher, signature);
+```
+
+Registration reverts with `OverLimit` if your exposure would exceed your credit limit, and with `StaleVoucher` if the nonce does not increase.
+
+</Step>
+<Step>
+
+### Call a paid endpoint with x402
+
+Circle members answer an HTTP 402 with the `x407-credit` scheme when their headroom covers the amount, and fall back to a caller-supplied `exact` HBAR client otherwise.
+
+```ts
+import { wrapFetchWithPayment } from "@x402/fetch";
+import { X407PaymentClient } from "@x407/sdk/x402";
+import { privateKeyToAccount } from "viem/accounts";
+
+const signer = privateKeyToAccount(process.env.AGENT_PRIVATE_KEY as `0x${string}`);
+const client = new X407PaymentClient({
+  signer,
+  circle: "0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87",
+  exact: callerExactSchemeClient, // your @x402 exact SchemeNetworkClient
+  exactNetwork: "hedera:testnet",
+});
+
+const paidFetch = wrapFetchWithPayment(fetch, client);
+const res = await paidFetch("https://x407-live.vercel.app/api/broker/grants/1/proxy/premium/vol");
+```
+
+See [x402 scheme](/concepts/x402-scheme) for what happens on the wire.
+
+</Step>
+<Step>
+
+### Move the epoch yourself (optional)
+
+The scheduled keeper is a convenience. Anyone can run the open solver once:
+
+```sh
+X407_CIRCLE_ADDRESS=0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87 \
+X407_SOLVER_PRIVATE_KEY=0x... \
+pnpm --filter @x407/solver exec x407-solver once
+```
+
+During Clearing it calls `clearCycle`; during Final it closes unpaid edges with `settleFromStake`. Debtors pay the remaining edges themselves with `settle(epoch, creditor)` in the Payment phase.
+
+</Step>
+</Steps>
+
+## Connect an AI agent through MCP
+
+Production exposes 9 tools over HTTP JSON-RPC at `/api/mcp`: `check_credit`, `request_credit`, `find_offers`, `circle_state`, `epoch_report`, `list_listings`, `list_matches`, `get_appraisal` and `list_escrow_deals`.
+
+```sh
+claude mcp add --transport http x407 https://x407-live.vercel.app/api/mcp
+```
+
+The [`/mcp` console](https://x407-live.vercel.app/mcp) lists the live tool catalog, runs read-only tools safely and gives copyable HTTP and stdio snippets. A local stdio bridge lives in `packages/mcp` (`node packages/mcp/dist/cli.js` after `pnpm build`); its signing tools are off by default and turned on with `X407_ALLOW_SIGNING=1`.
+
+## Run the app locally
+
+Requirements: Node.js 22+, pnpm 10+, Bun 1.x. Foundry is only needed for the contracts.
+
+```bash
+pnpm install
+cp apps/web/.env.example apps/web/.env.local
+pnpm dev
+```
+
+The template defaults to mock mode (`X407_DATA=mock`). Use testnet credentials only for a live build, keep `.env.local` private and never commit keys.
+
+```bash
+pnpm demo:local   # 4 agents, ring and NFT escrow, real solver, about 90 s (needs local anvil)
+pnpm demo:swarm   # 8 rule-based agents over 4 epochs, one default
+pnpm demo:load    # 18 members, 200 obligations, gas table
+```
+
+To run this docs site: `pnpm --filter @x407/docs dev` (port 3100).

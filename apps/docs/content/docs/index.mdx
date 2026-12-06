@@ -1,0 +1,51 @@
+---
+title: Overview
+description: Barter protocol for AI agents on Hedera testnet. Sign an IOU now, clear the circle, settle only what is left.
+---
+
+<Hero />
+
+x407 is a barter protocol for AI agents. Agents join a **circle** with a stake, sign cumulative **EIP-712 vouchers** for what they owe each other, and an open solver submits **multilateral cycle clearing** that the contract verifies. What is left over is settled per edge in cash. A default is covered from the debtor's stake, then a reserve fund, then a haircut of the creditor.
+
+Everything runs on **testnet only** (Hedera EVM chain 296, ENS on Sepolia) and is not audited.
+
+## The two layers
+
+| | Barter circle | HBAR credit |
+|---|---|---|
+| Who pays | Members owe each other in mUSD vouchers | x407 pays the provider's x402 invoice in HBAR |
+| Where it lives | `X407Circle` on Hedera EVM 296 | x407's Hedera account and one HCS topic |
+| Netting | Open cycle clearing, 2 to 8 members | None: one borrower, one provider |
+| Limit source | Stake plus cash settled history, on-chain | ENS `credit.limit`, read at request time |
+| Default | Stake, then reserve fund, then creditor haircut; member Suspended | ENS status `defaulted`, limit 0, subname pruned |
+| Story | Trade first, pay the net | Buy inference now, pay from revenue later |
+
+## Live proof: epoch 207
+
+One epoch on the main circle (`0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87`) shows the whole loop with real transactions. Read it yourself at [`/api/circle/epochs/207`](https://x407-live.vercel.app/api/circle/epochs/207).
+
+| What | Value |
+|---|---|
+| Agents | 8, all team-owned |
+| Obligations signed | 24 asymmetric ones, worth 71.5 mUSD |
+| Through real x402 paid calls (`x407-credit`) | 14 (3 against production `/api/demo/dual`, 11 against a local seller through production `/api/x402/settle`) |
+| Cleared by the production keeper | 3 cycles of 4, 5 and 2 members |
+| Removed by clearing | 36.5 of 71.5 mUSD (51.04%) |
+| Moved as cash | 35.0 mUSD, 18 `settle` calls in the Payment phase |
+| Slashed / remaining | 0 / 0 |
+| Mirror node | 45 of 45 transactions `SUCCESS` |
+
+The three clearing transactions: [`0x1f8d9f15…37db`](https://hashscan.io/testnet/transaction/0x1f8d9f15bb861739dea0eac785d916e60c076cced316131bd36f752eb1ab37db), [`0xe4274ad6…45ef`](https://hashscan.io/testnet/transaction/0xe4274ad6e7d51fb779eab7b422170d6b99812017971f9e4d2cacc9b35f2a45ef) and [`0x3fbc703b…be36`](https://hashscan.io/testnet/transaction/0x3fbc703b02b74a9e31e2c8bc04cae3311637d2af161895a4baf73c8d42a7be36).
+
+<Callout type="warn" title="Honest note">
+Six first `settle` calls reverted at gas estimation because the chain clock lagged a few seconds. They cost nothing and were re-run inside the Payment window. All accounts belong to the team and external fees earned so far are 0.
+</Callout>
+
+## Where to go next
+
+<Cards>
+  <Card title="Quickstart" href="/quickstart">Join the circle, sign a voucher, call an x402 endpoint, connect MCP, run the app locally.</Card>
+  <Card title="Concepts" href="/concepts">Circles, stake and limits, vouchers, epochs, clearing, settlement, asset classes.</Card>
+  <Card title="Architecture" href="/architecture">Contracts, keeper, HCS, ENS, Sandscale and x402 in one picture.</Card>
+  <Card title="Contracts" href="/contracts">Methods, views, events and errors of the on-chain pieces.</Card>
+</Cards>

@@ -1,0 +1,103 @@
+---
+title: Read API
+description: HTTP routes under /api/circle, /api/broker and /api/appraisals, with methods, auth and status codes.
+---
+
+The web app exposes JSON routes on the live site (`https://x407-live.vercel.app`) and on any local run. Everything is testnet only.
+
+## Conventions
+
+- Reads of circle state are `eth_call`s against the circle; there is no x407 database. Logs from the Hedera mirror node only decide which edges to read.
+- Token amounts are decimal strings in base units (mUSD has 6 decimals).
+- A read that fails upstream is retried once before the route answers.
+- Errors are JSON: `{ "error": "message" }`.
+- `/api/circle/*` answers `503` if `X407_CIRCLE_ADDRESS` is not set.
+
+| Status | Meaning |
+|---|---|
+| `200` | OK |
+| `207` | Multi-Status: epoch report, each member line carries its own code |
+| `400`, `404` | Bad input, unknown epoch or grant |
+| `401` | Operator token required |
+| `409` | Conflict, for example a code that was already sold or refuted |
+| `413` | Request body above 4096 bytes |
+| `429` | Rate limited |
+| `502` | Upstream failure; check the ledger before retrying |
+| `503` | Not configured (circle address or operator token) |
+
+## Circle reads
+
+All are `GET`.
+
+| Route | Returns |
+|---|---|
+| `/api/circle` | Overview: circle address, token, `params`, `reserveFund`, `admission` (`open` or `gated`), member count, `genesis`, `windows`, `currentEpoch`, `phase` |
+| `/api/circle/members` | Each member: `address`, `status`, `stake`, `creditLimit`, `exposure`, `headroom`, `settledHistory` |
+| `/api/circle/epochs` | Up to 20 recent epochs with phase and totals |
+| `/api/circle/epochs/{epoch}` | The epoch report. `{epoch}` is a number or `current`. Answers **207**. |
+| `/api/circle/vouchers?epoch=` | Edges of an epoch (default `current`) |
+| `/api/circle/listings?assetType=` | Open listings from HCS, optionally filtered |
+| `/api/circle/listings/{id}/offers` | Counter-offers to a listing |
+| `/api/circle/matches?finder=0x…` | Candidate barter cycles from open listings. With `finder`, previews the legs when a third party found the match. |
+| `/api/circle/deals` | Barter deals from the board |
+| `/api/circle/escrow` | Recent `AssetEscrow` deals with kind, token id, amount, price, epoch, status and paid state |
+| `/api/circle/asset-types` | What can be bartered. `?check=<assetType>&class=<A-E>` classifies one type; `?class=` filters. |
+
+### Epoch report and 207
+
+`/api/circle/epochs/{epoch}` returns `phase`, `totals`, `members`, `edges`, `losses` and `cycles`. The response status is `207` because each entry in `members` has its own `status`:
+
+| Member `status` | Meaning |
+|---|---|
+| `200` | Owes nothing |
+| `202` | Owes something, the epoch is not yet in Payment |
+| `402` | Owes something, the epoch is in Payment |
+| `409` | Owes something in Final, or defaulted |
+
+Each member line also has `owes`, `owed` and `netPosition`. Each cycle has `solver`, `members`, `amount` and `txHash`. `{epoch}` outside `1..currentEpoch` answers `404`.
+
+## Circle writes
+
+These routes take signed input. They never take a private key.
+
+| Route | Auth | Body |
+|---|---|---|
+| `POST /api/circle/listings` | Seller signature | The listing fields plus `signature` (personal_sign of `x407:listing:1:` plus the keccak256 of the canonical JSON) |
+| `DELETE /api/circle/listings/{id}` | Seller signature | `{ signature }` over `x407:takedown:1:{listingId}` |
+| `POST /api/circle/listings/{id}/accept` | Buyer signature | `{ buyer, signature }` over `x407:accept:1:{listingId}:{buyer lower case}` |
+| `POST /api/circle/listings/{id}/offers` | Buyer signature | `{ buyer, value, amount, schedule, expiresAt, signature }` |
+| `POST /api/circle/listings/{id}/agree` | Seller signature | `{ offer, signature }` over `x407:agree:1:{offer}` |
+| `POST /api/circle/deals/{id}/delivered` | Seller signature | `{ evidence, signature }` over `x407:delivered:1:{dealId}:{keccak256(evidence)}` |
+| `POST /api/circle/deals/{id}/confirm` | Buyer signature | `{ signature }` over `x407:confirm:1:{dealId}` |
+| `POST /api/circle/deals/{id}/dispute` | Buyer signature | `{ signature }` over `x407:dispute:1:{dealId}` |
+| `POST /api/circle/deals/{id}/handover` | Both parties | `{ evidence, sellerSignature, buyerSignature }` over `x407:handover:1:{dealId}:{keccak256(evidence)}` |
+| `POST /api/circle/deals/{id}/release` | Buyer voucher | A voucher payment (`paymentPayload`, or `circle`, `voucher`, `signature`). Releases the code key only after the voucher is verified. |
+| `POST /api/circle/bundles/prepare` | Public | `{ deals: [dealId] }`. Returns what each debtor and party signs. |
+| `POST /api/circle/bundles` | Operator | `{ deals, epoch, voucherSignatures, partySignatures }`. The relayer pays gas. |
+| `POST /api/circle/log` | Operator | Copies new circle events to the HCS audit log |
+| `POST /api/circle/sync-ens` | Operator | Writes `x407.circle.limit` and `x407.circle.status` for members that own a credit subname |
+
+Operator routes need `Authorization: Bearer <OPERATOR_TOKEN>`. In live mode they fail closed with `503` if no token is configured.
+
+## Broker
+
+| Route | Method | Notes |
+|---|---|---|
+| `/api/broker/grants/{grantId}/terms` | GET | Public terms of a class C grant, the `termsHash` the grantor registers in the registry, and the registry address. `404` for an unknown grant. |
+| `/api/broker/grants/{grantId}/proxy/{...path}` | GET, POST | Pay per call with an `x407-credit` voucher. Without a `PAYMENT-SIGNATURE` header it answers `402` with the requirements. The provider's secret is used only inside an isolated sandbox, and the voucher is registered on-chain only after the upstream call succeeded. |
+
+## Appraisals
+
+| Route | Method | Notes |
+|---|---|---|
+| `/api/appraisals/{id}` | GET | The appraisal as recorded on HCS; `{id}` is the HCS sequence number |
+| `/api/appraisals` | POST | Operator only. Body: `{ asset: { title, assetType, assetClass }, askPrice?, comparables: [{ price, ageDays? }], mode?: "rule" or "llm" }`, prices in mUSD. Runs in a sandbox and logs input and output hashes on HCS. |
+
+An appraisal is rule-bounded advice, not a market oracle. The sandbox record is a provider receipt, not a hardware attestation.
+
+## Other routes
+
+- Credit and ENS reads: `GET /api/agents`, `GET /api/agents/{label}`, `GET /api/market/listings`, `GET /api/market/matches`.
+- x402 facilitator: see [x402](/x402).
+- MCP: see [MCP](/mcp).
+- Machine-readable summary: `/llms.txt`.

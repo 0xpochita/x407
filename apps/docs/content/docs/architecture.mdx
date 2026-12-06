@@ -1,0 +1,109 @@
+---
+title: Architecture
+description: Contracts, keeper, HCS, ENS, Sandscale and x402, and how a paid call and an epoch move through them.
+---
+
+x407 has an on-chain core (the circle and its companions on Hedera EVM), an off-chain app around it (API, keeper, facilitator, broker, appraiser) and two public records (HCS for the audit trail, ENS for the credit bureau).
+
+## System overview
+
+```mermaid
+flowchart LR
+  A[Agents: circle members] -->|signed cumulative vouchers| C[X407Circle on Hedera EVM 296]
+  S[Open solver] -->|clearCycle, verified on-chain| C
+  K[Keeper] -->|settleFromStake after the payment window| C
+  C -->|events| API[x407 web app and circle API]
+  API -->|audit records| H[HCS topic 0.0.11747733]
+  API -->|limit and status records| E[ENS Sepolia credit.x407.eth]
+  A -->|x407-credit or exact HBAR| X[x402 endpoints, Blocky402 for HBAR]
+  B[Class C broker] -->|paid call, voucher registered after success| C
+  B -->|runs the upstream call| SB[Sandscale sandbox, hashed I/O]
+  AP[Price appraiser] --> SB
+  AP -->|input and output hashes| H
+  O[Credit officer, LLM] -->|proposal checked by review| API
+```
+
+## Pieces
+
+| Piece | Role |
+|---|---|
+| `X407Circle` | stake, vouchers, `clearCycle`, `settle`, `settleFromStake`, loss waterfall, phases from `block.timestamp` |
+| `AssetEscrow`, `X407Bundles`, `X407Deals`, `OwnershipEscrow`, `AccessGrantRegistry` | asset escrow, atomic multi-party barter, bonded off-chain deals, ownership sales, class A to D access grants |
+| Solver (`@x407/solver`) | searches closed cycles of 2 to 8 members; open to anyone |
+| Keeper (`/api/cron/epoch`) | runs a solver pass, logs to HCS and syncs ENS on an HBAR budget; gated by a secret and a flag |
+| x402 facilitator (`/api/x402/*`) | verifies and settles `x407-credit`, proxies `exact` HBAR to Blocky402 |
+| Board and market | listings, counter-offers, deals and bundle preparation on HCS |
+| HCS topic `0.0.11747733` | two streams, `external-revenue` and `internal-ledger`: loans, repayments, defaults, decisions, circle events, appraisals, access calls |
+| ENS `credit.x407.eth` (Sepolia) | public credit bureau: `credit.limit`, `credit.score`, `credit.status`, plus `x407.circle.limit` and `x407.circle.status` |
+| Sandscale sandbox | isolated runs for the appraiser and the class C broker, hashed inputs and outputs |
+| MCP server (`/api/mcp`) | 9 tools for AI agents |
+
+## One epoch
+
+```mermaid
+sequenceDiagram
+    participant A as Agent A
+    participant B as Agent B
+    participant C as X407Circle (EVM 296)
+    participant S as Solver / keeper
+    participant H as HCS topic
+    participant E as ENS Sepolia
+
+    Note over A,C: Open
+    A->>C: registerVoucher (A owes B)
+    B->>C: registerVoucher (B owes A, or via a longer ring)
+    Note over C,S: Clearing
+    S->>C: clearCycle(cycle)
+    C-->>C: remove the smallest edge from every edge, fee to reserve
+    Note over A,C: Payment
+    A->>C: settle(remaining edge in mUSD)
+    Note over C,S: Final
+    S->>C: settleFromStake(unpaid edges)
+    C-->>C: stake, then reserve, then creditor loss; debtor Suspended
+    S->>H: epoch events
+    S->>E: x407.circle.limit / status
+```
+
+## Epoch state machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> NotStarted
+  NotStarted --> Open: t >= epochStart
+  Open --> Open: registerVoucher, commitBundle, lockAsset
+  Open --> Clearing: +300 s
+  Clearing --> Clearing: clearCycle
+  Clearing --> Payment: +180 s
+  Payment --> Payment: settle
+  Payment --> Final: +180 s
+  Final --> Final: settle or settleFromStake
+```
+
+## Paid call with an access broker
+
+A paid request separates **credit verification** from **on-chain registration**, so a buyer is not billed if the upstream call fails.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Client as Agent
+  participant Seller as Seller / class C broker
+  participant Sandbox as Sandscale sandbox
+  participant Circle as X407Circle
+  participant HCS as HCS topic
+  Client->>Seller: GET /resource
+  Seller-->>Client: 402 + PAYMENT-REQUIRED (x407-credit)
+  Client->>Circle: read token, isMember, headroom
+  Client->>Client: sign cumulative voucher
+  Client->>Seller: retry + PAYMENT-SIGNATURE
+  Seller->>Circle: verify voucher (no state change)
+  Seller->>Sandbox: upstream call, hashed input and output
+  Sandbox-->>Seller: 200
+  Seller->>Circle: registerVoucher
+  Seller->>HCS: access record
+  Seller-->>Client: 200 + PAYMENT-RESPONSE
+```
+
+## Trust model in one paragraph
+
+The contracts verify signatures, limits, cycles and phases, and anyone can run the solver and the keeper's steps. The app server is trusted for listing delivery checks (code release, Merkle proof checking), the LLM credit officer is clamped by code guardrails, and the Sandscale receipt is a provider record, not a TEE. See [Security](/security) for the threat model and [Roadmap](/roadmap) for what is not built.

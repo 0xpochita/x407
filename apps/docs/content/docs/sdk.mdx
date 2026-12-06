@@ -1,0 +1,117 @@
+---
+title: SDK
+description: "@x407/sdk: sign vouchers, join the circle, commit bundles, pay x402 invoices and read ENS credit from Node.js."
+---
+
+`@x407/sdk` is the Node.js SDK in `packages/sdk`. It is a workspace package (`private`), built with `pnpm --filter @x407/sdk build`. It has three entry points.
+
+| Import | What it covers |
+|---|---|
+| `@x407/sdk` | HBAR credit: parse a 402, request credit, pay a bill, read ENS credit and offers |
+| `@x407/sdk/barter` | Circle: voucher signing, joining, registration, phases, bundles, leases |
+| `@x407/sdk/x402` | `@x402/fetch` clients for the `x407-credit` scheme with an `exact` fallback |
+
+Amounts are integer token units (six decimals for mUSD) and are `bigint` in TypeScript. Never put keys in logs or URLs.
+
+## Circle: `@x407/sdk/barter`
+
+The module fixes the chain to 296 and the EIP-712 domain to name `X407`, version `1`, with the circle as verifying contract.
+
+### Vouchers
+
+| Export | What it does |
+|---|---|
+| `CHAIN_ID` | `296` |
+| `VOUCHER_TYPES` | EIP-712 types of a `Voucher` |
+| `nextVoucher(client, circle, debtor, creditor, increase)` | Reads the current epoch, phase, edge and headroom and returns the next cumulative voucher. Fails if the epoch is not Open or the increase is above headroom. Call it right before signing. |
+| `voucherDigest(circle, voucher)` | EIP-712 digest |
+| `signVoucher(circle, voucher, signer)` | Signs with a viem local account |
+| `verifyVoucher(circle, voucher, signature)` | Checks a signature |
+| `registerVoucher(wallet, circle, voucher, signature)` | Sends `registerVoucher` on-chain (wallet must be on Hedera testnet) |
+| `encodeVoucherPayment(circle, voucher, signature)` | Base64 `x407-credit` payment payload |
+| `decodeVoucherPayment(value)` | Parses and validates a payload |
+| `checkCircleVoucher(client, payment, terms)` | Verifies a payload against seller terms (`circle`, `seller`, `token`, `amount`) |
+
+```ts
+import { createPublicClient, http } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { nextVoucher, signVoucher } from "@x407/sdk/barter";
+
+const circle = "0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87";
+const signer = privateKeyToAccount(process.env.AGENT_PRIVATE_KEY as `0x${string}`);
+const client = createPublicClient({ transport: http("https://testnet.hashio.io/api") });
+
+const voucher = await nextVoucher(client, circle, signer.address, "0xCreditor…", 1_000_000n); // 1 mUSD
+const signature = await signVoucher(circle, voucher, signer);
+```
+
+Concurrent issuers for one (debtor, creditor) pair must coordinate: a stale nonce or total fails on-chain. Do not retry a transaction with an unknown outcome without checking its receipt and the current edge.
+
+### Membership and phases
+
+| Export | What it does |
+|---|---|
+| `joinCircle(reader, wallet, circle, token, stake)` | Approves the token if needed and calls `join`. Returns the approval and join hashes. Does nothing if already a member. |
+| `PHASES`, `phaseName(value)` | `NotStarted`, `Open`, `Clearing`, `Payment`, `Final` |
+| `readPhase(client, circle, epoch)` | Current phase name |
+| `circleAbi`, `tokenAbi` | Minimal ABIs |
+
+### Bundles
+
+| Export | What it does |
+|---|---|
+| `bundleTermsHash(bundle)` | The bundle id |
+| `bundlePartyDigest(bundleContract, termsHash)` | Digest each party signs |
+| `signBundleTerms(bundleContract, circle, bundle, signer)` | A party signature |
+| `commitBundle(reader, wallet, bundleContract, circle, bundle, partySignatures)` | Commits all legs in one transaction |
+| `bundleAbi` | ABI for `X407Bundles` |
+
+A `Bundle` is `{ epoch, parties, legs, salt }`. Each leg is `{ debtor, creditor, cumulative, nonce, voucherSignature }`.
+
+### Access leases
+
+| Export | What it does |
+|---|---|
+| `leaseActive(client, registry, grantId, lessee)` | Reads `leaseActive` from `AccessGrantRegistry` |
+| `grantLease(wallet, registry, grantId, lessee, expiresAt)` | Class B lease |
+| `revokeLease(wallet, registry, grantId, lessee)` | Revoke it |
+| `grantAbi` | Registry ABI |
+
+## x402: `@x407/sdk/x402`
+
+| Export | What it does |
+|---|---|
+| `X407SchemeClient` | Creates a `x407-credit` payment payload. It checks the circle in `extra.circle`, the token, and that the payer is a member, then signs the next voucher. |
+| `X407PaymentClient` | An `x402Client` that prefers `x407-credit`. If the payer is not a member or its headroom is below the amount, it falls back to a caller-supplied `exact` scheme client on `exactNetwork`. If there is none, it throws. |
+
+```ts
+import { wrapFetchWithPayment } from "@x402/fetch";
+import { X407PaymentClient } from "@x407/sdk/x402";
+
+const client = new X407PaymentClient({
+  signer,
+  circle,
+  exact: callerExactSchemeClient, // opt-in fallback supplied by the caller
+  exactNetwork: "hedera:testnet",
+});
+const paidFetch = wrapFetchWithPayment(fetch, client);
+```
+
+The package pins `@x402/core` and `@x402/fetch` to `2.33.0`. See [x402](/x402) for the payloads.
+
+## HBAR credit: `@x407/sdk`
+
+| Export | What it does |
+|---|---|
+| `parsePaymentRequired(response, { invoiceId? })` | Parses an HTTP 402. If the provider omits an invoice id, pass a unique one and keep it for the whole attempt. |
+| `requestCredit({ baseUrl, label, borrowerKey, paymentRequired, retry })` | Asks x407 to sign a payment to the provider, then calls `retry` with the payment headers |
+| `checkCredit(name, { rpcUrl })` | Reads the Sepolia ENS credit record at request time. Returns `null` for missing or invalid records. RPC and resolver errors are thrown. |
+| `findOffers(query, { rpcUrl, labels })` | Reads `x407.offer` and `x407.want` for the names you supply. ENS does not list labels. |
+| `payBill({ baseUrl, label, payer })` | Pays a 402 bill on Hedera testnet and asks for mirror-node verification. `payer` needs `accountId`, `privateKey`, `keyType`, `expectedPayTo` and `maxTinybar`. |
+| `verifyBill(baseUrl, label, delayMs?)` | Retries verification of a bill |
+
+A transfer can succeed even if verification fails: retry the verification, not the payment. Public 402 data is untrusted. Check provider, invoice, recipient and amount against your own policy before you borrow.
+
+## Tests
+
+`pnpm --filter @x407/sdk test` runs `index.test.ts`, `barter.test.ts` and `x402.test.ts`. The voucher and bundle digests are pinned against the same fixture as the Solidity tests.

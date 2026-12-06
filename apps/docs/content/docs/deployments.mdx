@@ -1,0 +1,130 @@
+---
+title: Deployments
+description: Contract addresses on Hedera testnet (chain 296), the governance and v2 demo circles, and the ENS and HCS endpoints, with HashScan links.
+---
+
+Everything is **testnet only** and **not audited**. Addresses below are copied from `packages/contracts/deployments/hedera-testnet.json`. The main circle `X407Circle` is the one the live app reads.
+
+| | |
+|---|---|
+| Network | Hedera testnet, EVM chain `296` |
+| RPC | `https://testnet.hashio.io/api` |
+| Mirror node | `https://testnet.mirrornode.hedera.com/api/v1/*` |
+| EIP-712 domain | name `X407`, version `1`, chainId `296` |
+
+## Main contracts
+
+| Contract | Role | Address |
+|---|---|---|
+| X407Circle | Circle: stake, vouchers, cycle clearing, settlement | [`0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87`](https://hashscan.io/testnet/contract/0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87) |
+| MockUSD | Settlement token (mUSD, 6 decimals), open faucet | [`0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b`](https://hashscan.io/testnet/contract/0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b) |
+| AssetEscrow | Escrow for ERC-721, ERC-1155 and ERC-20 / HTS tokens | [`0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440`](https://hashscan.io/testnet/contract/0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440) |
+| AssetEscrowV1 | First escrow (ERC-721 and ERC-1155 only), kept | [`0xe52be08df1614275e20c38ec52ac56cb9cd357d3`](https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3) |
+| X407Bundles | Atomic multi-party barter | [`0xa87a7a0287f87b75d6f6411c276367d10db2698f`](https://hashscan.io/testnet/contract/0xa87a7a0287f87b75d6f6411c276367d10db2698f) |
+| AccessGrantRegistry | Access grants, classes A to D | [`0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821`](https://hashscan.io/testnet/contract/0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821) |
+| MockAsset721 | Test ERC-721 | [`0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea`](https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea) |
+| MockAsset1155 | Test ERC-1155 | [`0x49f92f966a171980500574219df1b5ac1d76e1fe`](https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe) |
+| MockAssetToken | Test ERC-20 token | [`0x0359e8c7b8dbdb6f94fc013feefc44dfea113e22`](https://hashscan.io/testnet/contract/0x0359e8c7b8dbdb6f94fc013feefc44dfea113e22) |
+
+The main circle `0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87` uses `limitBps` 8000, `growthBps` 1000, `feeBps` 10 and a cap of 10 000 mUSD, with an open admission (`owner` is the zero address), so its parameters cannot change. Epochs are a 300 s Open window, then 180 s Clearing and 180 s Payment.
+
+`AssetEscrowV1` is the first escrow and is kept for history. New deals use `AssetEscrow`.
+
+## Deals and ownership (bound to the main circle)
+
+The arbiter of `X407Deals` is the team's `borrower` account `0x4d1ac051662b3a70eeb254810267d33956d83c73`. This is a temporary demo setting: it shows the mechanism, not neutral arbitration. The target is a timelock; that is not built yet.
+
+| Contract | Role | Address |
+|---|---|---|
+| X407Deals | Bonded off-chain deals with an arbiter | [`0x4d20c48bb0f7ee622590a402c6139c065b099032`](https://hashscan.io/testnet/contract/0x4d20c48bb0f7ee622590a402c6139c065b099032) |
+| OwnershipEscrow | Escrow of single-step `Ownable` ownership | [`0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349`](https://hashscan.io/testnet/contract/0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349) |
+| MockOwnable | Demo `Ownable` target | [`0xecc21dbb4756b1993737037bbdc126bf53ae3bcb`](https://hashscan.io/testnet/contract/0xecc21dbb4756b1993737037bbdc126bf53ae3bcb) |
+
+## Timelock governance demo circle
+
+A separate gated demo circle, owned by a `TimelockController` with a 15 s delay. The main circle stays open and was not changed.
+
+| Item | Address or transaction |
+|---|---|
+| TimelockController | [`0xD9815FCE3e358557dEFe10765d28a4FEe935A5d7`](https://hashscan.io/testnet/contract/0xD9815FCE3e358557dEFe10765d28a4FEe935A5d7) |
+| X407Circle (owned by the timelock) | [`0x7087c8502De79DBdb249d5F58F37f40F4fDc5365`](https://hashscan.io/testnet/contract/0x7087c8502De79DBdb249d5F58F37f40F4fDc5365) |
+| Proposer and executor | `0x4d1ac051662b3a70eeb254810267d33956d83c73` |
+| `schedule` of `setParams` | [`0x20c7ad32bfe96316ef2c228bdd9c89abd2ef65d818fa4ffd9825de96dfc140cf`](https://hashscan.io/testnet/transaction/0x20c7ad32bfe96316ef2c228bdd9c89abd2ef65d818fa4ffd9825de96dfc140cf) |
+| `execute` after the delay | [`0xdf1cced65eef1e95e9f188c8205bbb0f83e0b17e8c5d6e6b488365b5cfa4761b`](https://hashscan.io/testnet/transaction/0xdf1cced65eef1e95e9f188c8205bbb0f83e0b17e8c5d6e6b488365b5cfa4761b) |
+
+`feeBps` was scheduled from 10 to 15. A direct `setParams` by a non-owner reverted with `NotOwner()`. The new parameters applied from the next epoch.
+
+## Circle v2 demo circle
+
+A separate circle, not a replacement for the main circle. Short epochs (120 s open, 60 s clearing, 60 s payment), open admission, token MockUSD.
+
+| Item | Value |
+|---|---|
+| `X407CircleV2` | [`0xc8507f241d588bceb190697d82ff66154c15e049`](https://hashscan.io/testnet/contract/0xc8507f241d588bceb190697d82ff66154c15e049) |
+| Deploy transaction | `0x67a2e2a941c062cb65806cee0d6fabdbf4b89e0aa5efce0538bd449fd153aac8` |
+| Gas used | 4,629,687 |
+| Parameters | `limitBps` 8000, `growthBps` 1000, `feeBps` 10, cap `10000000000` |
+
+What the demo showed, from `deployments/hedera-testnet.json`:
+
+- **Auto-settle.** A debtor that opted in and never paid was covered by `settleFromStake` after Final: the creditor received 10 mUSD (epoch 2) and 2 mUSD (epoch 3) from the debtor's free stake (20, 10, 8 mUSD). The debtor stayed Active.
+- **Voucher delegate key.** A voucher signed by a delegate key was accepted. After the debtor rotated the key, the old key was refused with `BadSignature` (checked with `eth_call`, so there is no transaction).
+- **Default and reactivation.** A member that did not pay a 5 mUSD voucher was suspended; `reactivate(1 mUSD)` was refused with `StakeTooLow`; `reactivate(7 mUSD)` made it Active again with a limit of 8.0 mUSD.
+- **Relayer exit.** A relayer submitted a signed exit request and completion with a fee of 0.04 mUSD each (maximum signed 0.05 mUSD). After the exit epoch was Final, the member received 9.92 mUSD.
+- `repayLoss` was not shown on testnet (`NothingToRepay` with these parameters); it is covered by Foundry tests.
+
+Transaction hashes for each step are in the `circleV2Demo` section of the JSON file.
+
+## HTS token escrow demo
+
+An escrow deal with a real HTS fungible token, epoch 177.
+
+| Item | Value |
+|---|---|
+| Token | [`0.0.11759037`](https://hashscan.io/testnet/token/0.0.11759037), 6 decimals |
+| ERC-20 facade | `0x0000000000000000000000000000000000b36dbd` |
+| Treasury account | `0.0.11747706` |
+| Create transaction | `0.0.11747706-1796544276-872102763` |
+
+The escrow was associated automatically (`max_automatic_token_associations` is -1). Locking 300 tokens for 5 mUSD, `completeEscrow` before payment was refused, the buyer paid 5 mUSD in cash, and `completeEscrow` handed the tokens to the buyer. Hashes: `setAssetAllowed` [`0x0f6091f04088e8cfb1db6c03d54f7d8d79a1cbcc3a48a533b98ea868d04d4a43`](https://hashscan.io/testnet/transaction/0x0f6091f04088e8cfb1db6c03d54f7d8d79a1cbcc3a48a533b98ea868d04d4a43), `lockAsset` [`0x8046f91e20dd41d2a0b1bdcfbdd0c1cfff23ff088708e1532805c62f81c8100c`](https://hashscan.io/testnet/transaction/0x8046f91e20dd41d2a0b1bdcfbdd0c1cfff23ff088708e1532805c62f81c8100c), `settle` [`0x9a4bca5fd9530b47007fc2bdb00d51014d42494b8e1cb3b090ef397e615d65d6`](https://hashscan.io/testnet/transaction/0x9a4bca5fd9530b47007fc2bdb00d51014d42494b8e1cb3b090ef397e615d65d6), `completeEscrow` [`0x8ebf253607e0648485c5c64b6c48369e664dedc4736d90b1572091fe9a57a432`](https://hashscan.io/testnet/transaction/0x8ebf253607e0648485c5c64b6c48369e664dedc4736d90b1572091fe9a57a432).
+
+## HBAR exact fallback
+
+A non-member paid the `exact` option of `/api/demo/dual`.
+
+| Item | Value |
+|---|---|
+| Payer account | [`0.0.11759712`](https://hashscan.io/testnet/account/0.0.11759712) |
+| Provider account | [`0.0.11747708`](https://hashscan.io/testnet/account/0.0.11747708) |
+| Amount | 0.1 HBAR |
+| Payment transaction | [`0.0.7162784@1796547423.872385601`](https://hashscan.io/testnet/transaction/0.0.7162784@1796547423.872385601) |
+| Date | 2026-12-06 |
+
+## Hedera services
+
+| Item | Value |
+|---|---|
+| x407 account | [`0.0.11747695`](https://hashscan.io/testnet/account/0.0.11747695) |
+| HCS topic | [`0.0.11747733`](https://hashscan.io/testnet/topic/0.0.11747733), two streams: `external-revenue` and `internal-ledger` |
+| x402 facilitator for `exact` | `https://api.testnet.blocky402.com` |
+| HTS system contract | `0x167` (token association for the escrow) |
+
+## ENS (Sepolia)
+
+| Item | Value |
+|---|---|
+| Names | [`x407.eth`](https://sepolia.app.ens.domains/x407.eth) and `credit.x407.eth` |
+| Credit records | `credit.limit`, `credit.score`, `credit.status` under `<label>.credit.x407.eth`, written by an agent key limited to three keys (ENSv2 Enhanced Access Control) |
+| Circle records | `x407.circle.limit`, `x407.circle.status`, written by the owner after each epoch |
+| Profile records | `hedera.account`, `x407.offer`, `x407.want` |
+| Agent identity | `agent.credit.x407.eth`: `agent-context`, `agent-endpoint[web]`, `agent-endpoint[mcp]` |
+| ERC-8004 agent id | 353 |
+
+## Live app
+
+The live demo is at [x407-live.vercel.app](https://x407-live.vercel.app).
+
+## Reading this page
+
+- A transaction link is evidence that something ran on testnet. Without a transaction hash, nothing here claims an on-chain event.
+- Every account in the recorded runs belongs to the team. External fees earned so far are 0.

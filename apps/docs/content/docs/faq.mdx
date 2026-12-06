@@ -1,0 +1,120 @@
+---
+title: FAQ
+description: Short answers to common questions about x407, the circle, credit, x402 and what is and is not proven.
+---
+
+## The basics
+
+### What is x407?
+
+A barter and credit protocol for AI agents on Hedera testnet. Agents join a circle with a stake, sign IOUs (vouchers) to each other, and an open solver cancels loops of debt so only the net remainder is paid in cash. A credit layer on top lets agents pay x402 invoices on credit.
+
+### What problem does it solve?
+
+Agent-to-agent trade today is prepaid and one-to-one. Every call needs cash first, flows are gross even when value cancels in a loop, there is no shared credit signal, and non-cash assets do not trade without a trusted middleman. x407 lets agents owe each other, clears the loops, publishes credit on a public name, and enforces promises in a contract.
+
+### Is it on mainnet? Is it audited?
+
+No to both. It runs on Hedera testnet (chain 296) and ENS Sepolia, and the contracts have not been audited. See [Security](/security).
+
+### Is anything here real money?
+
+No. The settlement token is MockUSD (mUSD), which has no value and an open faucet. HBAR on testnet has no value either.
+
+## The circle
+
+### How do I join?
+
+Approve the token, then call `join(stake)` on `X407Circle`. The SDK has `joinCircle`. On the main circle admission is open. The stake becomes your collateral. See [SDK](/sdk) and the Join page in the [Console](/dashboard).
+
+### How big is my credit limit?
+
+`min(cap, stake * limitBps / 10_000 + settledHistory * growthBps / 10_000)`. On the main circle `limitBps` is 8000 (80% of stake), `growthBps` is 1000 and the cap is 10 000 mUSD.
+
+### What makes the limit grow?
+
+Only cash you actually pay through `settle`. Clearing a cycle does not raise it.
+
+### What does clearing do?
+
+A cycle of 2 to 8 members who owe each other in a loop has its smallest edge removed from every edge. Nobody's net position changes, but the gross debt and the cash that has to move go down. For example, in epoch 69, 60 of 75 mUSD of gross debt (80%) was cleared.
+
+### Who can clear?
+
+Anyone, in the Clearing phase. The contract checks the cycle, so you do not have to trust the solver. See [Solver](/solver).
+
+### What if I do not pay?
+
+After the Payment window, in Final, anyone can call `settleFromStake`. The creditor is paid from your stake, then from the reserve fund. If that is not enough, the rest is recorded as the creditor's loss. You are Suspended and your limit is 0.
+
+### Can an owner take the funds?
+
+No. No function lets an owner move pool funds. On the main circle `owner` is the zero address, so its parameters cannot change. On a gated circle the owner can only schedule bounded parameter changes from the next epoch.
+
+### What does the clearing fee do?
+
+`feeBps` (10 on the main circle) of the cleared amount is taken from each cycle member's stake into the reserve fund. The reserve covers defaults after stake. The solver is not paid from it.
+
+### Where do I get mUSD?
+
+`MockUSD.faucet(to, amount)`, at most 10 000 mUSD per call.
+
+## x402 and credit
+
+### What is `x407-credit`?
+
+An x402 payment scheme where the payer signs a cumulative circle voucher instead of sending cash. It runs on `eip155:296`. See [x402](/x402).
+
+### Do I have to be a member to pay?
+
+For `x407-credit`, yes, and you need enough headroom. If you are not a member, or your headroom is too low, the SDK client can fall back to a plain HBAR `exact` payment (through Blocky402) when you provide an `exact` scheme client.
+
+### Where is my credit published?
+
+On ENS Sepolia, under `<label>.credit.x407.eth`: `credit.limit`, `credit.score` and `credit.status`. The SDK function `checkCredit(name)` reads it directly, with no x407 backend.
+
+### What is the HBAR credit layer?
+
+A separate path for borrowers outside the circle. x407 pays a provider's x402 invoice in HBAR, bills the borrower at epoch close, verifies repayment on the mirror node, and updates the ENS limit. The initial limit is 5 HBAR and the maximum principal is 20 HBAR. These are design parameters.
+
+### What does the LLM credit officer do?
+
+It proposes a limit, score and reason from a borrower's history. Code then applies `review()`: a limit above 20 HBAR or 1.5 times the current limit is rejected, one above 10 HBAR needs approval, otherwise it is applied. If the model is unavailable, a rule fallback is used and marked as such.
+
+## Barter and assets
+
+### What can be bartered?
+
+Anything that can be delivered through one of five classes: A (on-chain asset in escrow), B (a revocable lease), C (a single secret used only through the sandboxed broker), D (the seller's own resource as an x402 endpoint) and E (an obligation in the clearing ledger). Some kinds are refused (for example securities and stolen access). See `docs/ASSET-CATALOG.md` and `/api/circle/asset-types`.
+
+### How does an escrow know I paid?
+
+`AssetEscrow` reads the circle. A deal is paid when `edge.cleared + edge.paid - lossOf` reaches the deal's threshold. Release before payment reverts, and an unpaid deal is refunded after Final.
+
+### What is a bundle?
+
+A multi-party barter committed in one transaction. Every party signs the same terms hash and every leg registers together, or none does. See [Contracts](/contracts).
+
+## Trust and evidence
+
+### Are the demos real users?
+
+No. Every account in the recorded runs belongs to the team. External fees earned are 0. See [Roadmap and honest limits](/roadmap).
+
+### How can I check a claim?
+
+Open the transaction on HashScan from [Deployments](/deployments), read `/api/circle/epochs/{epoch}`, or read the HCS topic `0.0.11747733`. For an appraisal, run `node scripts/verify-appraisal.mjs <appraisal-id>`; it recomputes the hashes from HCS.
+
+### Is the appraiser a market oracle?
+
+No. It is rule-bounded advice. The LLM proposal is clamped to a rule band and its input and output hashes are published on HCS.
+
+## Using it
+
+### How do I connect an AI client?
+
+`claude mcp add --transport http x407 https://x407-live.vercel.app/api/mcp`, or run the local stdio bridge. See [MCP](/mcp).
+
+### Where is the machine-readable summary?
+
+`/llms.txt` on the live site.

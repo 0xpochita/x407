@@ -1,0 +1,156 @@
+---
+title: Events and errors
+description: Every event and custom error of the x407 contracts, by contract.
+---
+
+Names are copied from the interfaces in `packages/contracts/src/interfaces`. Indexed arguments are marked.
+
+## X407Circle
+
+### Events
+
+| Event | Arguments |
+|---|---|
+| `Joined` | `address indexed member`, `uint256 stake` |
+| `Admitted` | `address indexed member` |
+| `JoinCancelled` | `address indexed member`, `uint256 amount` |
+| `StakeAdded` | `address indexed member`, `uint256 amount`, `uint256 stake` |
+| `StakeWithdrawn` | `address indexed member`, `uint256 amount`, `uint256 stake` |
+| `VoucherRegistered` | `uint64 indexed epoch`, `address indexed debtor`, `address indexed creditor`, `uint256 cumulative`, `uint64 nonce`, `uint256 increase` |
+| `CycleCleared` | `uint64 indexed epoch`, `address indexed solver`, `address[] members`, `uint256 amount` |
+| `ReserveFunded` | `uint64 indexed epoch`, `address indexed member`, `uint256 fee` |
+| `Paid` | `uint64 indexed epoch`, `address indexed debtor`, `address indexed creditor`, `uint256 amount` |
+| `Slashed` | `uint64 indexed epoch`, `address indexed debtor`, `address indexed creditor`, `uint256 amount`, `uint256 shortfall` |
+| `ReserveUsed` | `uint64 indexed epoch`, `address indexed creditor`, `uint256 amount` |
+| `Suspended` | `address indexed member` |
+| `ParamsScheduled` | `uint64 indexed fromEpoch`, `Params params` |
+
+In `CycleCleared`, `members[i]` owes `members[i + 1]` and the last owes the first; every edge was reduced by `amount`. In `Slashed`, `amount` was taken from the stake and `shortfall` is what neither stake nor reserve covered (the creditor's loss).
+
+### Errors
+
+| Error | When |
+|---|---|
+| `NotMember` | The address is not a member |
+| `AlreadyMember` | Join by an existing member or applicant |
+| `BadAmount` | Zero amount, a withdrawal above the stake, or invalid constructor arguments |
+| `BadSignature` | The signature does not match the debtor (or its delegate key) |
+| `WrongPhase` | The call is not allowed in the epoch's current phase |
+| `StaleVoucher` | Cumulative or nonce not higher than the stored one |
+| `OverLimit` | Exposure would exceed the credit limit |
+| `BadCycle` | Length, duplicate or non-member in a cycle |
+| `EmptyEdge` | A cycle edge has nothing left to clear |
+| `NothingToSettle` | Nothing remains on the edge |
+| `StakeLocked` | A withdrawal would leave the exposure above the limit |
+| `NotOwner` | Owner-only function called by someone else |
+| `NotPending` | `admit` or `cancelJoin` for an address with no pending stake |
+| `SuspendedMember` | A voucher whose debtor is Suspended |
+| `BadParams` | Parameters outside the allowed ranges |
+
+## X407CircleV2
+
+All events and errors above, plus:
+
+### Events
+
+| Event | Arguments |
+|---|---|
+| `AutoSettleSet` | `address indexed member`, `bool enabled`, `uint64 since` |
+| `AutoSettled` | `uint64 indexed epoch`, `address indexed debtor`, `address indexed creditor`, `uint256 amount` |
+| `VoucherSignerScheduled` | `address indexed member`, `address indexed signer`, `uint64 fromEpoch` |
+| `RelayerFeePaid` | `address indexed member`, `address indexed relayer`, `ActionKind kind`, `uint256 fee` |
+| `ExitRequested` | `address indexed member`, `uint64 epoch` |
+| `ExitCancelled` | `address indexed member` |
+| `ExitCompleted` | `address indexed member`, `uint256 amount`, `uint256 fee` |
+| `LossRepaid` | `uint64 indexed epoch`, `address indexed debtor`, `address indexed creditor`, `uint256 amount`, `address payer` |
+| `Reactivated` | `address indexed member`, `uint256 freshStake`, `uint256 stake` |
+
+### Errors
+
+| Error | When |
+|---|---|
+| `ActionExpired` | The action's `deadline` passed |
+| `BadNonce` | Nonce is not `actionNonceOf(member)` |
+| `BadAction` | Wrong `ActionKind` for the function |
+| `FeeTooHigh` | Fee above the signed `maxFee` |
+| `FeeUnavailable` | The free stake cannot pay the fee; nothing is taken |
+| `Exiting` | An exit is already requested |
+| `NotExiting` | No exit was requested |
+| `ExitEpochNotFinal` | The epoch of the request is not Final yet |
+| `DebtOpen` | Exposure above zero |
+| `ClaimsOpen` | Unpaid incoming edges |
+| `LossOpen` | A loss that was never repaid |
+| `NotSuspended` | `reactivate` by a member that is not Suspended |
+| `StakeTooLow` | The stake after the fresh stake is below the amount that was defaulted |
+| `NothingToRepay` | `repayLoss` with no loss open |
+
+## AssetEscrow
+
+| Kind | Name and arguments |
+|---|---|
+| Event | `AssetAllowed(address indexed asset, bool allowed)` |
+| Event | `AssetLocked(uint256 indexed dealId, address indexed seller, address indexed buyer, address asset, uint256 tokenId, uint256 amount, uint256 price, uint64 epoch, uint256 threshold)` |
+| Event | `EscrowCompleted(uint256 indexed dealId, address indexed buyer)` |
+| Event | `EscrowRefunded(uint256 indexed dealId, address indexed seller)` |
+| Error | `NotOwner` |
+| Error | `AssetNotAllowed` |
+| Error | `BadDeal`: zero price or amount, same party, non-member, past epoch, ERC-721 amount other than 1, ERC-20 `tokenId` other than 0, or a transfer that delivers less than `amount` |
+| Error | `AssociateFailed(int64 responseCode)` |
+| Error | `NotLocked` |
+| Error | `NotPaidYet` |
+| Error | `NotFinalYet` |
+
+## X407Bundles
+
+| Kind | Name and arguments |
+|---|---|
+| Event | `BundleCommitted(bytes32 indexed termsHash, uint64 indexed epoch, address[] parties, uint256 legCount)` |
+| Error | `BadBundle`: sizes, duplicate party, or a leg outside the parties |
+| Error | `BadPartySignature(address party)` |
+| Error | `AlreadyCommitted` |
+
+## X407Deals
+
+| Kind | Name and arguments |
+|---|---|
+| Event | `DealOpened(uint256 indexed dealId, address indexed seller, address indexed buyer, bytes32 termsHash, uint256 bond, uint64 deliverBy, uint64 window)` |
+| Event | `Delivered(uint256 indexed dealId, uint64 disputeUntil)` |
+| Event | `Confirmed(uint256 indexed dealId)` |
+| Event | `Disputed(uint256 indexed dealId, address indexed buyer)` |
+| Event | `Released(uint256 indexed dealId, uint256 bondToSeller)` |
+| Event | `Ruled(uint256 indexed dealId, uint256 requestedToBuyer, uint256 toBuyer, uint256 toSeller)` |
+| Event | `DisputeExpired(uint256 indexed dealId, uint256 toBuyer)` |
+| Event | `Cancelled(uint256 indexed dealId, uint256 bondToSeller)` |
+| Error | `NotMember`, `NotSeller`, `NotBuyer`, `NotArbiter` |
+| Error | `BadDeal`: zero bond, same party, bad deadline or window |
+| Error | `WrongStatus` |
+| Error | `TooLate`: the delivery deadline or the dispute window has passed |
+| Error | `TooEarly`: the window or the ruling time has not passed |
+
+## OwnershipEscrow
+
+| Kind | Name and arguments |
+|---|---|
+| Event | `Announced(uint256 indexed dealId, address indexed seller, address indexed buyer, address target, uint256 price, uint64 epoch, uint64 expiresAt, uint256 threshold)` |
+| Event | `OwnershipLocked(uint256 indexed dealId, address indexed target)` |
+| Event | `OwnershipCompleted(uint256 indexed dealId, address indexed buyer)` |
+| Event | `OwnershipReturned(uint256 indexed dealId, address indexed seller)` |
+| Event | `AnnouncementWithdrawn(uint256 indexed dealId)` |
+| Error | `BadDeal`: zero price, same party, non-member, bad epoch or expiry, or target already in a deal |
+| Error | `NotOwnerOfTarget`, `NotSeller`, `WrongStatus` |
+| Error | `NotYetOwner`: the escrow does not own the target yet |
+| Error | `NotPaidYet`, `NotExpired`, `AlreadyPaid` |
+
+## AccessGrantRegistry
+
+| Kind | Name and arguments |
+|---|---|
+| Event | `GrantRegistered(uint256 indexed grantId, address indexed owner, AccessClass class, bytes32 assetRef, bytes32 termsHash, string uri)` |
+| Event | `GrantDeactivated(uint256 indexed grantId)` |
+| Event | `LeaseGranted(uint256 indexed grantId, address indexed lessee, uint64 expiresAt)` |
+| Event | `LeaseRevoked(uint256 indexed grantId, address indexed lessee)` |
+| Error | `BadClass`, `NotGrantOwner`, `NotActive`, `WrongClass`, `BadExpiry` |
+
+## Reading events from the app
+
+The app's circle read path decodes the circle events from Hedera mirror-node contract logs, then reads the authoritative values with `eth_call`. Log decoding only chooses which edges to read; it never supplies an amount.

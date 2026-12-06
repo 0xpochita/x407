@@ -1,0 +1,59 @@
+---
+title: Digital assets
+description: Encrypted one-time codes and license files whose delivery the buyer can check with a Merkle proof.
+---
+
+Digital goods are hard to barter because the seller can hand over something else once paid, and the buyer can claim it never arrived. x407 handles two cases with checks that run before any voucher is registered.
+
+## Encrypted one-time codes
+
+For a code such as a gift card or an invite:
+
+1. The seller lists the code with a `ciphertextHash` and a `keyCommitment`. The code itself sits encrypted in a vault.
+2. The buyer accepts and signs a voucher.
+3. The decryption key is **released only after the buyer's voucher is verified** (`/api/circle/deals/[id]/release`).
+4. The buyer decrypts locally and confirms. If the code is already used, the buyer refutes it, and `bundles/prepare` answers 409, so no voucher is registered and nothing is paid.
+
+On testnet (epoch 173) a demo code `beta-invite` was sold for 1 mUSD between two team-owned members: voucher through `X407Bundles` ([`0x19224c37…6f3b`](https://hashscan.io/testnet/transaction/0x19224c370d6d6765be828beb8b82285ea2f7059d866145d9c62d2b202c716f3b)), cash settle [`0x11b6c664…c717`](https://hashscan.io/testnet/transaction/0x11b6c66413b3a93ad3dc4558e0e31f1fba76f6639e09cd3f49b68f14de54c717), remaining 0. A second code, `gift-card-code`, was refuted ("code already used"), so nothing was registered or paid. The demo codes are demo strings, not real invites.
+
+Concurrent refutes of the same code are exclusive, and a listing cannot be deleted or taken down once it is accepted or its key was released.
+
+## Verifiable license and file delivery
+
+For a larger file, the seller commits to a **Merkle root** of the file (`fileRoot`) in the listing:
+
+- Leaves and inner nodes use domain separation (`0x00` for a leaf, `0x01` for a node), so a leaf cannot pass as a node.
+- The file key is sealed to the buyer with X25519 (`sealKey` and `unsealKey`).
+- A buyer who gets a different file can dispute with a Merkle chunk proof. The server checks the proof (`verifyFileCheatingProof`), with two proof kinds: `key-mismatch` and `merkle-mismatch`.
+
+```mermaid
+sequenceDiagram
+  participant S as Seller
+  participant B as Buyer
+  participant API as x407 app
+  participant D as X407Deals
+  S->>API: listing with fileRoot, keyCommitment, ciphertextHash
+  S->>D: bond
+  B->>API: accept with sealing public key
+  S->>API: delivered with sealed key
+  B->>B: decrypt and compute the Merkle root
+  alt root equals fileRoot
+    B->>API: confirm
+    API->>API: bundles/prepare ok, voucher registered, cash paid
+  else root differs
+    B->>API: dispute with chunk proof
+    API-->>B: bundles/prepare answers 409, no voucher
+    D->>B: arbiter rules the bond to the buyer
+  end
+```
+
+### Live on testnet (epoch 224)
+
+A license file was sold twice through the app's own marketplace API (script `apps/web/scripts/license-proof.ts`):
+
+- **Honest seller:** the delivered file's Merkle root equals the listing's `fileRoot`. A false cheating claim is rejected with HTTP 409. The buyer confirms, a bundle registers the voucher, the buyer pays 1 mUSD in cash, and the seller's bond is released.
+- **Cheating seller:** the delivered file's root differs. The buyer's chunk proof is accepted, `bundles/prepare` refuses the deal (409) so no voucher is ever registered, and the arbiter rules the whole 2 mUSD bond to the buyer. The seller is paid nothing.
+
+<Callout type="warn" title="What is and is not on-chain">
+The proof check runs in the app server, not on chain. The arbiter is a single team account, and all accounts are team-owned, with `MockUSD` as the token. The transactions are listed in the repository's `CLAIMS.md`.
+</Callout>
