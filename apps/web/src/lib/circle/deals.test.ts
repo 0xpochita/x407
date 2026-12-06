@@ -62,7 +62,8 @@ assert.equal(postRelease.takenDown.has(id), false);
 assert.equal(postRelease.deals[0]?.keyReleasedAt, 2000);
 assert.notEqual(deliveredText(id, "ev"), deliveredText(id, "ev", undefined, `0x${"1".repeat(64)}`));
 assert.equal(takedownText(id), `x407:takedown:1:${id}`);
-// sealedKey + delivered fits in one HCS message
+// sealedKey + delivered and code-vault fit in one HCS message
 encodeHcs({ v: 1, type: "offer", stream: "internal-ledger", epoch: 999999, reason: JSON.stringify({ kind: "delivered", deal: id, evidence: "url", sealedKey: { ephemeralPub: `0x${"1".repeat(64)}`, iv: `0x${"2".repeat(24)}`, tag: `0x${"3".repeat(32)}`, ciphertext: `0x${"4".repeat(64)}` }, ciphertextHash: `0x${"5".repeat(64)}`, signature: sig }), ts: new Date().toISOString() });
+encodeHcs({ v: 1, type: "offer", stream: "internal-ledger", epoch: 999999, reason: JSON.stringify({ kind: "code-vault", deal: id, ciphertext: `0x${"a".repeat(64)}`, iv: `0x${"b".repeat(24)}`, tag: `0x${"c".repeat(32)}`, wrappedKey: { ciphertext: `0x${"d".repeat(132)}`, iv: `0x${"e".repeat(24)}`, tag: `0x${"f".repeat(32)}` } }), ts: new Date().toISOString() });
 
 console.log("deals ok");

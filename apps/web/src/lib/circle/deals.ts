@@ -12,6 +12,14 @@ export type Agree = { kind: "agree"; deal: string; counter: string; signature: s
 export type Delivered = { kind: "delivered"; deal: string; evidence: string; signature: string; sealedKey?: SealedKeyEnvelope; ciphertextHash?: string };
 export type Verdict = { kind: "confirm" | "dispute"; deal: string; signature: string; reason?: string; cheatingProved?: boolean; chunkIndex?: number };
 export type KeyReleased = { kind: "key-released"; deal: string; ciphertextHash: string; keyCommitment: string; voucherHash: string };
+export type CodeVault = {
+  kind: "code-vault";
+  deal: string;
+  ciphertext: string;
+  iv: string;
+  tag: string;
+  wrappedKey?: { ciphertext: string; iv: string; tag: string };
+};
 export type Takedown = { kind: "takedown"; deal: string; signature: string };
 export type Bundled = { kind: "bundle"; deals: string[]; termsHash: string; txHash: string };
 export type Handover = { kind: "handover"; deal: string; evidence: string; sellerSignature: string; buyerSignature: string };
@@ -45,7 +53,7 @@ export async function signedBy(address: string, message: string, signature: stri
   return signer?.toLowerCase() === address.toLowerCase();
 }
 
-export type Entry = (Accept | Counter | Agree | Delivered | Verdict | KeyReleased | Takedown | Handover | Bundled) & { at?: number }; // at: seconds, from the HCS record
+export type Entry = (Accept | Counter | Agree | Delivered | Verdict | KeyReleased | CodeVault | Takedown | Handover | Bundled) & { at?: number }; // at: seconds, from the HCS record
 export type Deal = {
   id: string; seller: string; buyer: string; assetClass: Signed["assetClass"]; assetType: string; price: string;
   finder?: string; amount?: string; schedule?: string;
@@ -89,6 +97,7 @@ export function replayBoard(listings: Signed[], entries: Entry[]) {
     if (e.kind === "counter") counters.set(counterId(e), e);
     const listing = byId.get(e.deal);
     if (!listing) continue;
+    if (e.kind === "code-vault") continue;
     if (e.kind === "takedown") {
       // A takedown never cancels a deal or a code whose key was already released.
       if (!deals.has(e.deal)) takenDown.add(e.deal);
