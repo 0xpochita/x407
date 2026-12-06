@@ -14,9 +14,11 @@ export const abi = parseAbi([
 
 const PHASES: Phase[] = ["NotStarted", "Open", "Clearing", "Payment", "Final"];
 
-export type Config = { circle: Address; privateKey: Hex; rpcUrl?: string; mirrorUrl?: string };
+/** `pairs`: replaces the mirror node lookup. `budgetWei`: stop sending once the estimated gas cost of a transaction would take the run past it (1 HBAR = 1e18). */
+export type Config = { circle: Address; privateKey: Hex; rpcUrl?: string; mirrorUrl?: string; budgetWei?: bigint; pairs?: () => Promise<Pair[]> };
+export class OverBudget extends Error {}
 
-export function chainCircle(config: Config): Circle {
+export function chainCircle(config: Config): Circle & { spentWei(): bigint } {
   const rpc = config.rpcUrl || "https://testnet.hashio.io/api";
   const mirror = config.mirrorUrl || "https://testnet.mirrornode.hedera.com";
   const chain = defineChain({ id: 296, name: "Hedera testnet", nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
@@ -25,14 +27,25 @@ export function chainCircle(config: Config): Circle {
   const wallet = createWalletClient({ account, chain, transport: http(rpc) });
   const base = { address: config.circle, abi } as const;
 
-  const confirm = async (hash: Hex) => {
+  let spent = BigInt(0);
+  // Estimate before sending; the estimate also reverts, at no cost, when the call would fail.
+  const guard = async (gas: bigint) => {
+    const cost = gas * (await reader.getGasPrice());
+    if (config.budgetWei !== undefined && spent + cost > config.budgetWei) throw new OverBudget("over the HBAR budget of this run");
+    return cost;
+  };
+  const confirm = async (hash: Hex, estimate: bigint) => {
     const receipt = await reader.waitForTransactionReceipt({ hash });
+    spent += receipt.gasUsed * receipt.effectiveGasPrice || estimate;
     if (receipt.status !== "success") throw new Error(`Transaction ${hash} reverted`);
     return hash;
   };
 
   return {
+    spentWei: () => spent,
     async pairs() {
+      // A local chain has no mirror node: the caller supplies the pairs.
+      if (config.pairs) return config.pairs();
       const out: Pair[] = [];
       let next: string | null = `/api/v1/contracts/${config.circle}/results/logs?order=asc&limit=100`;
       while (next) {
@@ -56,11 +69,15 @@ export function chainCircle(config: Config): Circle {
     // Simulate first so a call that would revert costs no gas.
     async clearCycle(epoch, members) {
       const { request } = await reader.simulateContract({ ...base, account, functionName: "clearCycle", args: [BigInt(epoch), members as Address[]] });
-      return confirm(await wallet.writeContract(request));
+      const gas = await reader.estimateContractGas({ ...base, account, functionName: "clearCycle", args: [BigInt(epoch), members as Address[]] });
+      const estimate = await guard(gas); // before sending: a call over budget must cost nothing
+      return confirm(await wallet.writeContract(request), estimate);
     },
     async settleFromStake(p) {
       const { request } = await reader.simulateContract({ ...base, account, functionName: "settleFromStake", args: [BigInt(p.epoch), p.debtor as Address, p.creditor as Address] });
-      return confirm(await wallet.writeContract(request));
+      const gas = await reader.estimateContractGas({ ...base, account, functionName: "settleFromStake", args: [BigInt(p.epoch), p.debtor as Address, p.creditor as Address] });
+      const estimate = await guard(gas); // before sending: a call over budget must cost nothing
+      return confirm(await wallet.writeContract(request), estimate);
     },
   };
 }

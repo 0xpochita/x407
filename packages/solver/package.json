@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./run": { "types": "./dist/run.d.ts", "import": "./dist/run.js" },
+    "./chain": { "types": "./dist/chain.d.ts", "import": "./dist/chain.js" },
+    "./cycles": { "types": "./dist/cycles.d.ts", "import": "./dist/cycles.js" }
+  },
   "bin": { "x407-solver": "./dist/cli.js" },
   "scripts": { "build": "tsc -p tsconfig.json", "test": "bun src/solver.test.ts", "lint": "tsc --noEmit -p tsconfig.json", "start": "node dist/cli.js" },
   "dependencies": { "viem": "^2.58.10" },

@@ -4,10 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "pnpm --filter @x407/sdk build && next build",
+    "build": "pnpm --filter @x407/sdk build && pnpm --filter @x407/solver build && next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "bun src/lib/credit.test.ts && bun src/lib/data/engine.test.ts && bun src/lib/data/llm.test.ts && bun src/lib/data/hedera.test.ts && bun src/lib/data/ledger-export.test.ts && bun src/lib/data/ens.test.ts && bun src/lib/data/identity.test.ts && bun src/app/api/mcp/mcp.test.ts && bun src/lib/sandbox/appraiser.test.ts && bun src/lib/circle/views.test.ts && bun src/lib/circle/listings.test.ts && bun src/lib/circle/deals.test.ts && bun src/lib/circle/bundle-plan.test.ts && bun src/lib/circle/ens-plan.test.ts && bun src/lib/data/barter-x402.test.ts && bun src/lib/broker/broker.test.ts && bun src/lib/circle/asset-catalog.test.ts && bun src/app/api/circle/marketplace.test.ts"
+    "test": "bun src/lib/credit.test.ts && bun src/lib/data/engine.test.ts && bun src/lib/data/llm.test.ts && bun src/lib/data/hedera.test.ts && bun src/lib/data/ledger-export.test.ts && bun src/lib/data/ens.test.ts && bun src/lib/data/identity.test.ts && bun src/app/api/mcp/mcp.test.ts && bun src/lib/sandbox/appraiser.test.ts && bun src/lib/circle/views.test.ts && bun src/lib/circle/listings.test.ts && bun src/lib/circle/deals.test.ts && bun src/lib/circle/bundle-plan.test.ts && bun src/lib/circle/ens-plan.test.ts && bun src/lib/data/barter-x402.test.ts && bun src/lib/broker/broker.test.ts && bun src/lib/circle/asset-catalog.test.ts && bun src/app/api/circle/marketplace.test.ts && bun src/lib/circle/cron.test.ts"
   },
   "dependencies": {
     "@hiero-ledger/sdk": "^2.91.0",
@@ -15,6 +15,7 @@
     "@x402/core": "^2.33.0",
     "@x402/hedera": "^2.33.0",
     "@x407/sdk": "workspace:*",
+    "@x407/solver": "workspace:*",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -18,17 +18,23 @@ export type Action =
   | { kind: "slash"; epoch: number; debtor: string; creditor: string; txHash: string }
   | { kind: "error"; epoch: number; message: string };
 
-const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
+// The first line of a contract revert ends with a colon; the reason is on the next line.
+const message = (e: unknown) => {
+  if (!(e instanceof Error)) return String(e);
+  const [first = "", ...rest] = e.message.split("\n").map((l) => l.trim()).filter(Boolean);
+  return first.endsWith(":") && rest[0] ? `${first} ${rest[0]}` : first;
+};
 
 async function debtsOf(circle: Circle, pairs: Pair[]): Promise<Debt[]> {
   const all = await Promise.all(pairs.map(async (p) => ({ from: p.debtor, to: p.creditor, amount: await circle.remaining(p) })));
   return all.filter((d) => d.amount > BigInt(0));
 }
 
-export async function runOnce(circle: Circle): Promise<Action[]> {
+/** `minEpoch`: ignore older epochs (a scheduled run only needs the recent ones). */
+export async function runOnce(circle: Circle, options: { minEpoch?: number } = {}): Promise<Action[]> {
   const actions: Action[] = [];
   const unique = new Map((await circle.pairs()).map((p) => [`${p.epoch}|${p.debtor}|${p.creditor}`.toLowerCase(), p]));
-  const epochs = [...new Set([...unique.values()].map((p) => p.epoch))].sort((a, b) => a - b);
+  const epochs = [...new Set([...unique.values()].map((p) => p.epoch))].filter((e) => e >= (options.minEpoch ?? 0)).sort((a, b) => a - b);
   for (const epoch of epochs) {
     const pairs = [...unique.values()].filter((p) => p.epoch === epoch);
     const phase = await circle.phaseOf(epoch);

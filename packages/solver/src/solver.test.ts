@@ -46,6 +46,8 @@ const done = await runOnce(clearing.circle);
 assert.ok(done.length > 0 && done.every((a) => a.kind === "clear"));
 assert.equal(bestCycle([...clearing.left].map(([k, amount]) => ({ from: k.split("|")[0]!, to: k.split("|")[1]!, amount }))), null);
 
+// an epoch older than minEpoch is left alone (the pairs of the fake circle are in epoch 1)
+assert.deepEqual(await runOnce(fake("Clearing", graph).circle, { minEpoch: 2 }), []);
 for (const phase of ["Open", "Payment"] as const) assert.deepEqual(await runOnce(fake(phase, graph).circle), []);
 
 const final = fake("Final", [d("A", "B", 2), d("B", "C", 0)]);
