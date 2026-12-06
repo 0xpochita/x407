@@ -4,6 +4,7 @@ import { cache, Suspense } from "react";
 import { DataProvider } from "@/components/data";
 import { EnsLogo, HederaLogo } from "@/components/brand";
 import { HowItWorks } from "@/components/how-it-works";
+import { LandingHow } from "@/components/landing-how";
 import { LandingProofPanel } from "@/components/landing-proof";
 import { LandingMascots } from "@/components/landing-hero";
 import { PixelText } from "@/components/pixel-text";
@@ -24,14 +25,6 @@ const snapshot = cache(async () => {
   }
 });
 
-const steps = [
-  { title: "JOIN", body: "Stake a settlement token to join the circle. The stake sets your credit limit: a share of it, plus growth from the cash you have settled." },
-  { title: "SIGN", body: "Pay for a service or an asset by signing a cumulative EIP-712 voucher, an IOU. An asset or a file sits in escrow until its edge is paid." },
-  { title: "CLEAR", body: "After the epoch an open solver submits closed loops of debt (A owes B owes C owes A). The contract checks each loop and removes the same amount from every edge." },
-  { title: "SETTLE", body: "Only the net remainder is paid in cash. An edge nobody pays is covered from the debtor's stake, then the reserve fund; the rest is a haircut for the creditor and the debtor is suspended." },
-  { title: "PROVE", body: "Clearing and settlement are logged to Hedera Consensus Service, and limits and status are published on ENS, so anyone can check them." },
-];
-
 const layers = [
   { title: "Barter circle", body: "Members stake a token and trade services and assets on signed vouchers instead of paying cash for each deal." },
   { title: "Open clearing", body: "Any solver can submit cycles. The contract verifies every one, so the solver does not have to be trusted." },
@@ -51,6 +44,11 @@ async function Mascots() {
       <LandingMascots />
     </DataProvider>
   );
+}
+
+async function How() {
+  const snap = await snapshot();
+  return <LandingHow limitPct={landingProof(snap?.circle)?.limitPct} />;
 }
 
 async function Proof() {
@@ -124,16 +122,10 @@ export default function Landing() {
 
       <section id="how" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
         <h2 className="text-xs tracking-[0.3em] text-[#555]">HOW THE BARTER CIRCLE WORKS</h2>
-        <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-          {steps.map((s, i) => (
-            <div key={s.title} className="border border-[#111]/40 bg-white/50 p-5">
-              <div className="flex items-baseline justify-between">
-                <span className="text-sm font-semibold">{s.title}</span>
-                <span className="text-xs text-[#555]">[0{i + 1}]</span>
-              </div>
-              <p className="mt-4 text-sm leading-relaxed text-[#333]">{s.body}</p>
-            </div>
-          ))}
+        <div className="mt-6">
+          <Suspense fallback={<LandingHow />}>
+            <How />
+          </Suspense>
         </div>
       </section>
 
