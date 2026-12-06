@@ -1,6 +1,6 @@
 # Gas and scale
 
-**This is a local simulation.** The numbers below come from `pnpm demo:load` and `pnpm demo:swarm`, which run the real contracts and the real solver on a local Foundry chain (anvil, chain id 296) with the public anvil test keys. Gas is measured in EVM gas units on anvil. Hedera uses the same gas schedule for the EVM, but it prices and meters some operations differently, so treat the HBAR figures as estimates, not as testnet measurements. The only testnet measurement here is the four-member ring at the end.
+**This is a local simulation.** The numbers below come from `pnpm demo:load` and `pnpm demo:swarm`, which run the real contracts and the real solver on a local Foundry chain (anvil, chain id 296) with the public anvil test keys. Gas is measured in EVM gas units on anvil. Hedera uses the same gas schedule for the EVM, but it prices and meters some operations differently, so treat the HBAR figures as estimates, not as testnet measurements. The testnet measurements at the end cover the epoch 178 four-member ring (voucher registration + cash settle) and the epoch 187 five-member ring cleared by the production keeper.
 
 Reproduce: `pnpm demo:load` (about 30 s), `pnpm demo:swarm` (about 15 s). Both need Foundry and use deterministic inputs, so every run gives the same numbers.
 
@@ -72,4 +72,13 @@ The four registrations cost 0.954 HBAR in total (about 0.24 HBAR each).
 - `0x69bf` pays `0x3521`: [`0x50c2d5dc…d75a`](https://hashscan.io/testnet/transaction/0x50c2d5dc6f83cbb7594a49d7cbe36d2e58f6ba4a544751a8076bb813d377d75a)
 - TEST approves 1 mUSD (`0x34bc7bf9…4465`) and pays `0x69bf`: [`0xc15d7fb6…85f4`](https://hashscan.io/testnet/transaction/0xc15d7fb6c76c9d2a9eb49fc807a7543ab7cfb27317b28c7225cf5499525385f4)
 
-So this run shows four members registering vouchers and paying them in cash on testnet, and it does not show a multi-party clearing on testnet (the local simulation above does). Hedera gas for a cash `settle` was 95,558 to 127,058 gas, 0.18 to 0.22 HBAR.
+So this run shows four members registering vouchers and paying them in cash on testnet, and it does not show a multi-party clearing on testnet (the epoch 187 run below and the local simulation above do). Hedera gas for a cash `settle` was 95,558 to 127,058 gas, 0.18 to 0.22 HBAR.
+
+## Five-member ring cleared by the production keeper (epoch 187)
+
+Multi-party clearing on testnet, cleared by the production keeper on the main circle (`0xa9bd…0f87`): in epoch 187 five team-owned members (`TEST`, `0x3521`, `0x83eb`, and two fresh accounts) signed a ring of asymmetric vouchers of `1.5`, `3`, `2`, `4`, and `2.5` mUSD (`TEST → 0x3521` 1.5, `0x3521 → 0x83eb` 3, `0x83eb → fresh1` 2, `fresh1 → fresh2` 4, `fresh2 → TEST` 2.5). Script: `packages/demo/src/ring-multi.ts`, command `X407_SECRETS=<dir> node dist/ring-multi.js setup|register|pay`.
+
+Nobody ran the solver by hand: the scheduled keeper (`/api/cron/epoch`) cleared the five-member cycle in the Clearing window, `1.5` mUSD per edge ([`0xc535268b…04b3`](https://hashscan.io/testnet/transaction/0xc535268becd4e092a0eb59dd5bfb895ea9c7a085edc071f1e134aa5557ba04b3), `gas_used` `257,360` by the relayer on the main circle), so `7.5` of `13` mUSD (`57.7%`) disappeared with no cash moving ([`/api/circle/epochs/187`](https://x407-live.vercel.app/api/circle/epochs/187): `gross` 13, `cleared` 7.5, `paid` 5.5, `slashed` 0, `shortfall` 0, `remaining` 0). The debtors paid the remaining `5.5` mUSD in cash in the Payment phase; nothing was slashed.
+
+- **Budget limit caught and fixed:** The first attempt (epoch 185) was not cleared because the keeper's per-run HBAR budget (`X407_CRON_BUDGET_HBAR`) of `0.5` HBAR was just below the estimated gas of a five-member cycle (`0.5094` HBAR). The debtors paid in cash with no slash, the budget was raised to `1.5` HBAR, and the ring repeated in epoch 187.
+- **Honest note on the keeper:** The `/api/cron/epoch` route itself runs on Vercel, and a scheduler on the team's machine triggers it every `120 s` because the GitHub Actions schedule did not fire. All five accounts belong to the team.
