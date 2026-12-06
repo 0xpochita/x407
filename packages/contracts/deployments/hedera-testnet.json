@@ -96,5 +96,64 @@
         "hashscan": "https://hashscan.io/testnet/contract/0xecc21dbb4756b1993737037bbdc126bf53ae3bcb"
       }
     }
+  },
+  "htsDeal": {
+    "note": "HTS fungible token escrow demo, epoch 177, from the TEST account; the escrow was associated automatically (max_automatic_token_associations = -1)",
+    "token": {
+      "id": "0.0.11759037",
+      "erc20Facade": "0x0000000000000000000000000000000000b36dbd",
+      "decimals": 6,
+      "treasury": "0.0.11747706",
+      "createTx": "0.0.11747706-1796544276-872102763",
+      "hashscan": "https://hashscan.io/testnet/token/0.0.11759037"
+    },
+    "txs": {
+      "setAssetAllowed": "0x0f6091f04088e8cfb1db6c03d54f7d8d79a1cbcc3a48a533b98ea868d04d4a43",
+      "approve": "0xa7169d90fae7f04f385457c13fb26060a32c2717fe425c93266bf940256685db",
+      "lockAsset": "0x8046f91e20dd41d2a0b1bdcfbdd0c1cfff23ff088708e1532805c62f81c8100c",
+      "registerVoucher": "0xc6bcea3d9efae72fd350f935c5e6e5e5af33d758badb84040874822a2cf3cc2a",
+      "settle": "0x9a4bca5fd9530b47007fc2bdb00d51014d42494b8e1cb3b090ef397e615d65d6",
+      "completeEscrow": "0x8ebf253607e0648485c5c64b6c48369e664dedc4736d90b1572091fe9a57a432"
+    }
+  },
+  "circleV2Demo": {
+    "note": "A separate demo circle (X407CircleV2, short epochs 120/60/60 s, open, token MockUSD), not a replacement for the main circle 0xa9bd\u20260f87. Deployed from TEST on 6 December 2026 from main 02102b0; nothing else deployed with it.",
+    "contract": {
+      "name": "X407CircleV2",
+      "address": "0xc8507f241d588bceb190697d82ff66154c15e049",
+      "tx": "0x67a2e2a941c062cb65806cee0d6fabdbf4b89e0aa5efce0538bd449fd153aac8",
+      "gasUsed": 4629687,
+      "hashscan": "https://hashscan.io/testnet/contract/0xc8507f241d588bceb190697d82ff66154c15e049"
+    },
+    "params": {
+      "limitBps": 8000,
+      "growthBps": 1000,
+      "feeBps": 10,
+      "cap": "10000000000",
+      "epochLength": 120,
+      "clearingWindow": 60,
+      "paymentWindow": 60
+    },
+    "members": {
+      "creditor": "0xec41f6c82e804bdc0fd511d7596feb7bfaed5077",
+      "debtor": "0xEF3D322b022C9cE5BE3635162A847cBFdF3d3D81",
+      "delegateKeyOld": "0x8d23A96144248cb39e239a93294d71a61c5929A0",
+      "delegateKeyNew": "0x7F00f4De567C023e92F31fD625b25A0d6cd54fa5"
+    },
+    "txs": {
+      "creditorApprove": "0xeaae3a4bd288bc2f1667b6f041bf648de91e9075e1f90471c9dfeb9412a557e1",
+      "creditorJoin": "0xcf7b171c4eea503f446f8d3823c7674c9eb814cf7487e14f0e8fc5a17c6befd1",
+      "debtorFaucet": "0xb66af65f0b0e1feedf65c4653aaf313b17330623e407dfb668552a59e6f39a22",
+      "debtorApprove": "0x58e1a63223bcddc0fb2872e5a070c3a5561e070b311e6551e43609dabc88e0b8",
+      "debtorJoin": "0xe33c9f3c3351bdba63b8cd07873f6d46df0d2dbe78db33194399efe8d1dbb1e0",
+      "debtorSetAutoSettle": "0x1dbabf73045fc9f18137ae357323735e498557601dbeeb9009868a31543c1930",
+      "debtorSetVoucherSigner1": "0xbc29eaf6aa21b94b2b4c2ce78bfd26b262fa831a5f72792e3973f2177704a31e",
+      "registerVoucherEpoch2ByDelegate1": "0x2edd8c23cc9344f28d04c0c8745088f2ddc5468fa17aa2c3bf200ae802556f41",
+      "debtorRotateToDelegate2": "0x1d8342c2f8aa6aca031396cd1818a6d612bd2cee7a4428bb3b9fc91cc5fbc19b",
+      "registerVoucherEpoch3ByDelegate2": "0x4b6f8a0b78b615f2bae0cd391b76df2cab695c47299b3c5979e216b96a955456",
+      "settleFromStakeEpoch2": "0x342ae5dd3e110074141073c46735d97b54fa74b9aa41d0796e47fea023684846",
+      "settleFromStakeEpoch3": "0xeec7dc303bd7cbcd50a64e16a75353cfd45539313c827da96e8c6d41caa5e915"
+    },
+    "result": "The debtor opted in to auto-settle and never paid. After Final, settleFromStake paid the creditor 10 mUSD (epoch 2) and 2 mUSD (epoch 3) from the debtor's free stake (20 \u2192 10 \u2192 8 mUSD); the debtor stayed Active, loss 0, settled history 0. The old voucher key was refused after the rotation (BadSignature, checked with eth_call, no transaction)."
   }
 }
