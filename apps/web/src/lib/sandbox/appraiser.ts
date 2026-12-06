@@ -1,6 +1,7 @@
 // BX price appraiser: validates the request, runs rule or LLM-assisted mode, enforces schema + rule band clamping,
 // and records hashes (including rubricHash, model, inputHash, llmRequestHash, llmResponseHash, outputHash) on HCS.
 // No hardware attestation or TEE claim; LLM output is advice only.
+import { gunzipSync, gzipSync } from "node:zlib";
 import { dataMode, getAdapters } from "../data/adapters";
 import type { HcsAdapter, HcsRecord } from "../data/contracts";
 import { epochsOf, EngineError } from "../data/engine";
@@ -53,6 +54,51 @@ export type AppraiseDeps = {
 };
 
 const appraisalProofs = new Map<number, AppraisalProofData>();
+const PROOF_CHUNK_CHARS = 720;
+
+export function clearAppraisalProofCacheForTests() {
+  appraisalProofs.clear();
+}
+
+async function publishProofChunks(hcs: HcsAdapter, epoch: number, appraisalSeq: number, proofData: AppraisalProofData) {
+  const b64 = gzipSync(Buffer.from(JSON.stringify(proofData), "utf8")).toString("base64");
+  const total = Math.max(1, Math.ceil(b64.length / PROOF_CHUNK_CHARS));
+  for (let i = 0; i < total; i++) {
+    const data = b64.slice(i * PROOF_CHUNK_CHARS, (i + 1) * PROOF_CHUNK_CHARS);
+    await hcs.publish({
+      v: 1,
+      type: "appraisal-proof",
+      stream: "internal-ledger",
+      epoch,
+      proof: { appraisalSeq, part: i + 1, total, data },
+      ts: new Date().toISOString(),
+    });
+  }
+}
+
+export function reconstructProofFromHcs(records: HcsRecord[], appraisalSeq: number): AppraisalProofData | undefined {
+  const parts = new Map<number, { total: number; data: string }>();
+  for (const r of records) {
+    if (r.type !== "appraisal-proof" || r.proof?.appraisalSeq !== appraisalSeq) continue;
+    const { part, total, data } = r.proof;
+    if (!Number.isInteger(part) || !Number.isInteger(total) || part < 1 || part > total || typeof data !== "string") continue;
+    if (!parts.has(part)) parts.set(part, { total, data });
+  }
+  if (!parts.size) return undefined;
+  const total = parts.values().next().value!.total;
+  if (parts.size !== total) return undefined;
+  const joined: string[] = [];
+  for (let i = 1; i <= total; i++) {
+    const chunk = parts.get(i);
+    if (!chunk || chunk.total !== total) return undefined;
+    joined.push(chunk.data);
+  }
+  try {
+    return JSON.parse(gunzipSync(Buffer.from(joined.join(""), "base64")).toString("utf8")) as AppraisalProofData;
+  } catch {
+    return undefined;
+  }
+}
 
 export function parseInput(raw: Record<string, unknown>): ParsedAppraisalInput {
   const asset = (raw.asset ?? {}) as Record<string, unknown>;
@@ -221,12 +267,13 @@ async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promi
   if (liveMode || deps.hcs) {
     const hcs = deps.hcs ?? getAdapters().hcs;
     const records = await hcs.read();
+    const epoch = epochsOf(records).current;
     const sandbox = { inputHash, outputHash, rubricHash, llmRequestHash, llmResponseHash, sandboxId, runId };
     const res = await hcs.publish({
       v: 1,
       type: "appraisal",
       stream: "internal-ledger",
-      epoch: epochsOf(records).current,
+      epoch,
       appraisal: {
         price: appraisal.price,
         low: appraisal.low,
@@ -245,6 +292,7 @@ async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promi
     });
     id = res.sequenceNumber;
     txId = res.txId;
+    await publishProofChunks(hcs, epoch, id, proofData);
     appraisalProofs.set(id, proofData);
   }
 
@@ -275,10 +323,12 @@ export async function appraise(input: ParsedAppraisalInput, deps: AppraiseDeps =
   return appraiseRuleMode(ruleInput, deps);
 }
 
-export async function getAppraisal(id: number): Promise<HcsRecord & { proofData?: AppraisalProofData }> {
+export async function getAppraisal(id: number, deps: { hcs?: HcsAdapter } = {}): Promise<HcsRecord & { proofData?: AppraisalProofData }> {
   if (!Number.isInteger(id) || id < 1) throw new EngineError("Invalid appraisal id", 400);
-  const found = (await getAdapters().hcs.read()).find((r) => r.sequenceNumber === id && r.type === "appraisal");
+  const records = await (deps.hcs ?? getAdapters().hcs).read();
+  const found = records.find((r) => r.sequenceNumber === id && r.type === "appraisal");
   if (!found) throw new EngineError("Appraisal not found", 404);
-  const proofData = appraisalProofs.get(id);
+  const proofData = appraisalProofs.get(id) ?? reconstructProofFromHcs(records, id);
+  if (proofData) appraisalProofs.set(id, proofData);
   return proofData ? { ...found, proofData } : found;
 }

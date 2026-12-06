@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
@@ -106,6 +107,46 @@ async function fetchHcsFromMirror(topicId, seq) {
   return JSON.parse(Buffer.from(body.message, "base64").toString("utf8"));
 }
 
+async function fetchProofFromMirror(topicId, appraisalSeq) {
+  const parts = new Map();
+  let next = `/api/v1/topics/${topicId}/messages?sequencenumber=gte:${appraisalSeq + 1}&order=asc&limit=100`;
+  while (next) {
+    const res = await fetch(`https://testnet.mirrornode.hedera.com${next}`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) break;
+    const body = await res.json();
+    for (const m of body.messages || []) {
+      try {
+        const msg = JSON.parse(Buffer.from(m.message, "base64").toString("utf8"));
+        if (msg?.type === "appraisal-proof" && msg.proof?.appraisalSeq === appraisalSeq) {
+          const { part, total, data } = msg.proof;
+          if (Number.isInteger(part) && Number.isInteger(total) && part >= 1 && part <= total && typeof data === "string" && !parts.has(part)) {
+            parts.set(part, { total, data });
+          }
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    }
+    const firstTotal = parts.size ? parts.values().next().value.total : 0;
+    if (firstTotal > 0 && parts.size >= firstTotal) break;
+    next = body.links?.next ?? null;
+  }
+  if (!parts.size) return undefined;
+  const total = parts.values().next().value.total;
+  if (parts.size !== total) return undefined;
+  const joined = [];
+  for (let i = 1; i <= total; i++) {
+    const chunk = parts.get(i);
+    if (!chunk || chunk.total !== total) return undefined;
+    joined.push(chunk.data);
+  }
+  try {
+    return JSON.parse(gunzipSync(Buffer.from(joined.join(""), "base64")).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const idArg = args[0];
@@ -129,6 +170,9 @@ async function main() {
   }
 
   let proofData = apiRecord?.proofData;
+  if (!proofData && !filePath) {
+    proofData = await fetchProofFromMirror(topicId, id).catch(() => undefined);
+  }
   if (filePath) {
     const parsed = JSON.parse(readFileSync(filePath, "utf8"));
     proofData = parsed.proofData ?? parsed;

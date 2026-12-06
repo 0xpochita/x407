@@ -23,6 +23,7 @@ export type HcsType =
   | "barter-executed"
   | "barter-expired"
   | "appraisal"
+  | "appraisal-proof"
   | "access" // class C broker call
   | "epoch"; // circle audit entry: reason = contract event name, txId = EVM tx hash
 
@@ -77,6 +78,7 @@ export type HcsMessage = {
     llmRequestHash?: string;
     llmResponseHash?: string;
   }; // isolated run, hashed I/O
+  proof?: { appraisalSeq: number; part: number; total: number; data: string }; // chunked gzipped base64 proofData for durable verification
   ts: string; // ISO 8601
 };
 
