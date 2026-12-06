@@ -256,7 +256,7 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
               </div>
               <div className="mt-3 flex gap-1.5 font-mono text-[10px] whitespace-nowrap text-muted">
                 <span className="rounded border border-line px-1.5 py-0.5"><Hbar n={balance} /></span>
-                <span className="rounded border border-line px-1.5 py-0.5 text-ok">+<Hbar n={m.net} /> margin</span>
+                <span className={`rounded border border-line px-1.5 py-0.5 ${m.net >= 0 ? "text-ok" : "text-bad"}`}>{m.net >= 0 ? "+" : ""}<Hbar n={m.net} /> margin</span>
                 <span className="rounded border border-line px-1.5 py-0.5">ERC-8004 {erc8004.agentId ? `#${erc8004.agentId}` : "pending"}</span>
               </div>
             </button>

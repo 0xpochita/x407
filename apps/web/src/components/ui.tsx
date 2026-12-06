@@ -1,20 +1,18 @@
 import Image from "next/image";
 import { Fragment } from "react";
 import { isOnChainTx } from "@/lib/data/types";
+import { formatHbar } from "@/lib/format";
 import { hashscan, type Agent, type Status } from "@/lib/mock";
 import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
 
-export const hbar = (n: number) => `${+n.toFixed(2)} HBAR`;
+export const hbar = (n: number) => formatHbar(n);
 
 export function Hbar({ n, sign = "" }: { n: number; sign?: string }) {
   return (
     <span className="inline-flex items-center gap-[0.3em] whitespace-nowrap">
       <HederaLogo className="size-[0.9em] shrink-0" />
-      <span>
-        {sign}
-        {+n.toFixed(2)} HBAR
-      </span>
+      <span>{formatHbar(n, sign)}</span>
     </span>
   );
 }
