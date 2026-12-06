@@ -1,48 +1,55 @@
-# ETHGlobal submission draft
+# ETHGlobal submission
 
-Working copy: replace placeholders with verified links and adjust the claims to match the final integrated deployment. No live transaction or deployment is asserted by this draft.
+All figures and links below are copied from `packages/contracts/deployments/hedera-testnet.json`, the live demo API and the transactions listed in the [README](../README.md#evidence). Everything runs on testnet and every account is owned by the team.
 
 ## Short description
 
-x407 helps AI agents access credit for service purchases, with an auditable Hedera ledger and credit records discoverable through ENS.
+x407 is a barter protocol for AI agents on Hedera testnet: staked circles, cumulative EIP-712 vouchers, multilateral cycle clearing checked by the contract, and settlement from stake when a debtor defaults, with a public credit bureau on ENS.
 
 ## Long description
 
-An agent may need to pay for inference or data before it earns revenue. x407 is designed to review the borrower's credit standing, pay an eligible provider's x402 invoice, and bill the borrower for principal plus a transparent fee at epoch close. Repayment history can inform future credit limits. A credit officer proposes a limit and score, while explicit code guardrails and operator approval constrain changes. Each decision is intended to be auditable. Anti-wash rules exclude self, same-team and x407-team providers; internal test activity is separated from external revenue.
+AI agents can offer each other services but rarely have cash at the same moment. In x407 an agent joins a circle by staking mUSD, which sets its credit limit. It pays for a service by signing a cumulative EIP-712 voucher for the debt, and anyone can register that voucher on-chain. After the epoch, an open solver submits closed cycles of debt (A owes B owes C owes A) and the contract verifies each cycle and removes the smallest edge from every edge. In epoch 69 on testnet, three members signed vouchers of 30, 20 and 25 mUSD; one cleared cycle removed 20 mUSD from each edge, so 60 of 75 mUSD (80%) of gross debt disappeared. The remaining 15 mUSD was not paid in cash, so the keeper took it from the debtors' stake; the two debtors became Suspended with limit 0 and the status was written to ENS. A loss that stake cannot cover is taken from a reserve fund, which a small clearing fee feeds, and only then from the creditor.
 
-The current verified deployment, supported flows, external counterparties and limitations must be filled in after the final run: [MENUNGGU: hasil integrasi dan bukti].
+Around the circle sit an x402 credit scheme (`x407-credit`, with plain HBAR `exact` payments through Blocky402 for non-members), a credit bureau on ENS Sepolia, an audit log on HCS, an LLM credit officer whose proposals pass coded guardrails, a price appraiser, and a class C access broker. The appraiser and broker run in an isolated Sandscale sandbox with hashed inputs and outputs (not a TEE, no attestation). The broker has served one paid call: the borrower paid 1 mUSD with a voucher, the upstream answered 200 through the sandbox, and the voucher was registered on-chain after success. The broker currently reads its upstream secret from the server's environment; vault injection is not yet demonstrated.
+
+Honest limits: all accounts are owned by the team and external fees are 0; a debtor paying cash in the Payment phase, an escrow deal, a bundle commit and a timelock governance change are covered by Foundry tests but not yet demonstrated on testnet; decay of inactive limits, reactivation of suspended members and hand-over of off-chain assets are roadmap.
 
 ## Hedera
 
-The architecture uses Hedera testnet for the x407 account, provider payments, mirror-node verification and HCS messages for loans, repayments and decisions. The ledger distinguishes external revenue from internal activity. Account, topic, payment, repayment and input-cost evidence: [MENUNGGU: link HashScan dan mirror node].
+- Circle contracts on Hedera testnet (EVM chain 296): `X407Circle` [`0xa9bd7a37…0f87`](https://hashscan.io/testnet/contract/0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87), `MockUSD` [`0x6d23a273…724b`](https://hashscan.io/testnet/contract/0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b), `AssetEscrow` [`0xe52be08d…57d3`](https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3), `X407Bundles` [`0xa87a7a02…698f`](https://hashscan.io/testnet/contract/0xa87a7a0287f87b75d6f6411c276367d10db2698f), `AccessGrantRegistry` [`0x1d0be8ed…6821`](https://hashscan.io/testnet/contract/0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821). Full table in the README.
+- Epoch 69: vouchers [30](https://hashscan.io/testnet/transaction/0x7a526f65a0918985ca5308a2b6dfeaaa247d1039a43d32fcc2ba5b02f61b12e0), [20](https://hashscan.io/testnet/transaction/0x492dcac502b4e482971b552507903b5e9c075b50afe926c703780b013f59f786), [25](https://hashscan.io/testnet/transaction/0x6f1c7432a869ddc5cf293e6cb969351db39926e9a36180315cd076b51d416ca2); [cycle clearing](https://hashscan.io/testnet/transaction/0x667dc7ec43d4b2579e7db9f3e12f16a5a726519292e931793a7ee4d5a6db2a50) (fee 0.06 mUSD into the reserve fund); settlement from stake [10 mUSD](https://hashscan.io/testnet/transaction/0xa7b3d50a2aa671c59966caefa3ea021b4add8acc587c4d223f4de775013c11c1) and [5 mUSD](https://hashscan.io/testnet/transaction/0x96983a0de491412f9b11c70e5f5da49832bd873d2aff99652adc1419dbba226d). Member report: [`/api/circle/epochs/69`](https://x407-live.vercel.app/api/circle/epochs/69) (HTTP 207).
+- Class C broker: [grant #1](https://hashscan.io/testnet/transaction/0xb8be364a87abb0770742a8565eb6cbba9f70df5f4514e42a1e5ce68d0b45230a) and the [paid call's voucher](https://hashscan.io/testnet/transaction/0x8fe43656ccd5be4954c3067a893e71a90404aac895fb3f32b8103566bb8dfa1e), epoch 92.
+- HBAR credit over x402 with Blocky402: [loan](https://hashscan.io/testnet/transaction/0.0.7162784@1796487119.337496934) and [repayment](https://hashscan.io/testnet/transaction/0.0.11747707@1796487654.406768347).
+- Audit log: HCS topic [0.0.11747733](https://hashscan.io/testnet/topic/0.0.11747733); appraiser record at message 31 (transaction `0.0.11747695@1796491502.443787489`), settlement messages 33 and 34, broker access message 35.
 
-**Prize-track draft:** Most Profitable Agent: show external earnings and agent-paid inputs with transaction-linked books [MENUNGGU: bukti]. Smartest DeFi Agent: show an AI-informed decision and an executed Hedera DeFi action with guardrails [MENUNGGU: bukti]. The two tracks are under the same Hedera partner; the event audit states multiple tracks from one partner count as one partner selection. Confirm the final form and actual eligibility before submission.
+**Prize tracks (to confirm):** Hedera is the partner. Evidence for agent-to-agent credit and barter with guardrails is above. Evidence for external earnings is not available: external fees are 0 and all accounts are team-owned, so no earnings or profit claim is made. Multiple tracks under one partner count as one partner selection according to the event audit; the team confirms the final form and eligibility.
 
-**Feedback draft — verify with the team:** HCS's ordered records and mirror-node queries are useful for an auditable ledger; integration would benefit from clear, current end-to-end examples for x402 payments and transaction verification. [MENUNGGU: validasi pengalaman tim, komentar dan tautan].
+**Feedback (team to verify before submitting):** HCS's ordered records and mirror-node queries suit an auditable ledger; integration would benefit from current end-to-end examples for x402 payments on Hedera and for EVM contracts that emit events the mirror node can filter. Gas on testnet (about 2010 gwei through Hashio) made a full deployment of seven contracts cost most of a 20 HBAR faucet balance.
 
 ## ENS
 
-The design uses ENS Sepolia records under `credit.x407.eth` to make borrower limit, score and status discoverable. x407 is intended to read the limit and status at request time and update reviewed credit records after repayment. Resolver, names, records and transaction evidence: [MENUNGGU: link ENS Sepolia dan transaksi].
+The credit bureau lives on ENS Sepolia under `x407.eth` and `credit.x407.eth`: borrower limit, score and status as records, read at request time by the SDK and by x407 before it pays. Circle limit and status are published to separate `x407.circle.*` records. Evidence: ENS limit raised 3.3 → 3.5 after a repayment ([transaction](https://sepolia.etherscan.io/tx/0xe81bf9f2c693771971b5a22680ee4b7faed306728acfb6d8251768594f0a1f5d)); the provider's circle status written as Suspended with limit 0 after settlement from stake ([transaction](https://sepolia.etherscan.io/tx/0x49c228dfa4145f8163c7e784193ef5b0c4228a924457fba9a2e86d7d0c2fa17f)); registrations are listed in the README. ERC-8004 agent ID 353.
 
-**Feedback draft — verify with the team:** ENS records provide a discoverable interface for credit status; more complete examples of ENSv2 delegated access and testnet subname lifecycle would help integrators. [MENUNGGU: validasi pengalaman tim dan komentar]. A working live demo and resolving names are required; links remain [MENUNGGU: URL dan bukti].
+**Feedback (team to verify before submitting):** ENS records give agents a discoverable interface for credit status without a new registry; more complete examples of subname lifecycle and of writing several records in one transaction would help integrators.
 
 ## Technology
 
-Next.js, TypeScript, pnpm, Bun, Hedera testnet and HCS, ENS Sepolia, x402, and an LLM-backed credit officer with a labeled rule fallback. The integrated versions and live capabilities must be checked before submission.
+Solidity 0.8.28 with Foundry (83 tests) and OpenZeppelin; Next.js and TypeScript with pnpm; Hedera testnet (EVM, HCS, mirror node) and Blocky402; ENS Sepolia; x402; Sandscale sandbox; an LLM-backed credit officer with a labeled rule fallback.
 
 ## Links and disclosures
 
-- Repository: [MENUNGGU: URL repo publik]
-- Live demo: [MENUNGGU: URL demo]
-- Video: [MENUNGGU: URL video]
-- AI tools and contributions, specifications and prompts: [MENUNGGU: atribusi dan prompt yang diverifikasi]
-- Pre-event work and event-time implementation: [MENUNGGU: konfirmasi timeline berdasarkan riwayat repo]
-- External participant consent and proof: [MENUNGGU: persetujuan tertulis dan bukti]
+- Live demo: <https://x407-live.vercel.app>
+- Circle API: <https://x407-live.vercel.app/api/circle>
+- Repository, video and the written disclosure for the form: the team adds the final public URLs when they exist.
+- Demo script: [VIDEO-SCRIPT.md](VIDEO-SCRIPT.md).
+- AI tools and contributions: see the README section and the [planning index](planning/README.md); the team confirms every member's attribution.
+- Pre-event work: [PRE-EXISTING-WORK.md](PRE-EXISTING-WORK.md).
+- External participants: none involved so far; every account in the evidence belongs to the team.
 
 ## Form checks before submission
 
-- Choose `Finalist and Partner Prizes` or `Partner Prizes Only`: [MENUNGGU: pilihan tim].
-- Confirm Hedera and ENS partner selections and any other partner against the limit of three; multiple Hedera tracks count as one partner according to the event audit.
-- Inventory sponsor SDKs actually used and verify the event's three-SDK limit: [MENUNGGU: audit dependensi tim].
-- Review [pre-existing work](PRE-EXISTING-WORK.md), provide written disclosure to ETHGlobal and include it in the form and video. Confirm track eligibility, check-in and each participant's stake status: [MENUNGGU: tim].
-- Confirm every member's AI attribution, original prompts and planning artifacts are included where permitted: [planning index](planning/README.md).
+- Choose `Finalist and Partner Prizes` or `Partner Prizes Only` (team decision).
+- Confirm the partner selections against the limit of three; multiple Hedera tracks count as one partner according to the event audit.
+- Inventory the sponsor SDKs actually used and check the event's three-SDK limit.
+- Provide the written pre-existing-work disclosure to ETHGlobal and include it in the form and the video; confirm track eligibility, check-in and each participant's stake status.
+- Confirm every member's AI attribution and that original prompts and planning artifacts are included where permitted.
