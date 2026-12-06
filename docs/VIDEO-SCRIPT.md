@@ -20,6 +20,6 @@ Checklist: no key or token on screen; show the repository URL and the disclosure
 
 Open the [grant #2 transaction](https://hashscan.io/testnet/transaction/0x5a38aa0a38884ee6c99573ad9f52f05d052bb5f572bdf7f94eb1aea52e42804b), the [lease](https://hashscan.io/testnet/transaction/0xe2ffdfe0b333be6227f9a995b95ee1deb12f2e214fffe6f116b5f645fead1a27) and the [revocation](https://hashscan.io/testnet/transaction/0xac891b4da857f8684892f57d8efa024641a4f39f11e575417a21e59a7d274250). Say: "Access can be leased too: the borrower got a lease, then it was revoked and `leaseActive` turned false. The registry only records it; the service must check it on every request."
 
-## Placeholder: NFT for a sandboxed compute job
+## Optional segment: NFT for a sandboxed compute job (epoch 133)
 
-Add after the live run, with the transaction hashes in the README: the two listings and the match, the bundle commit, the clearing, the cash settlement of the remainder, the appraisal run delivered as the service, and the escrow release. Do not show or claim any step without its hash. The 3:20 table above must still end under 4:00 after this is added.
+Show [`/api/circle/epochs/133`](https://x407-live.vercel.app/api/circle/epochs/133), then the bundle and the release on HashScan (hashes in the README). Narration: "Any asset can be bartered. Here an NFT is swapped for a compute job, a price appraisal run in an isolated sandbox. The NFT waits in escrow, both legs are committed in one bundle, the solver clears 25 on each side, the remaining 15 is paid in cash, and the escrow releases the NFT." Keep the whole video under 4:00.

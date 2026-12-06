@@ -56,7 +56,7 @@ Source in [`packages/contracts`](packages/contracts), addresses in [`deployments
 | MockAsset721 | testnet ERC-721 for escrow tests | [`0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea`](https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea) |
 | MockAsset1155 | testnet ERC-1155 for escrow tests | [`0x49f92f966a171980500574219df1b5ac1d76e1fe`](https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe) |
 
-Shown on testnet in epoch 130: an ERC-20 escrow deal paid in cash in the Payment phase (lock [0x5daed49d…7f16](https://hashscan.io/testnet/transaction/0x5daed49da024d3fd9375e2626ba66cfef0a75bf8faf27e3b4b24faa9022f7f16), voucher [0x7f04e13a…cad6](https://hashscan.io/testnet/transaction/0x7f04e13a24490f647eff26473300e9324faa2478a09c956f94ffe02d7968cad6), cash settle [0x223f8341…eeca](https://hashscan.io/testnet/transaction/0x223f8341e1e8988ab41bc537c3810d5a0a3bb2d49291452c193f4880603feeca), release [0x5c350339…bfbf](https://hashscan.io/testnet/transaction/0x5c350339fd7aaee330485b31919498b985a72e237b3423654450f1d0c8c5dfbf); release before payment reverts). HTS token association is not shown. Not yet demonstrated on testnet: an `X407Bundles` commit (part of the NFT-for-compute demo below) and a gated circle with timelock governance (`setParams` through `TimelockController` is covered only by Foundry tests in `GovernanceTest`; running a gated circle on testnet is on the roadmap). See [Roadmap](#roadmap) for what is not built.
+Shown on testnet in epoch 130: an ERC-20 escrow deal paid in cash in the Payment phase (lock [0x5daed49d…7f16](https://hashscan.io/testnet/transaction/0x5daed49da024d3fd9375e2626ba66cfef0a75bf8faf27e3b4b24faa9022f7f16), voucher [0x7f04e13a…cad6](https://hashscan.io/testnet/transaction/0x7f04e13a24490f647eff26473300e9324faa2478a09c956f94ffe02d7968cad6), cash settle [0x223f8341…eeca](https://hashscan.io/testnet/transaction/0x223f8341e1e8988ab41bc537c3810d5a0a3bb2d49291452c193f4880603feeca), release [0x5c350339…bfbf](https://hashscan.io/testnet/transaction/0x5c350339fd7aaee330485b31919498b985a72e237b3423654450f1d0c8c5dfbf); release before payment reverts). HTS token association is not shown. An `X407Bundles` commit was shown in epoch 133 (NFT-for-compute demo below). Not yet demonstrated on testnet: a gated circle with timelock governance (`setParams` through `TimelockController` is covered only by Foundry tests in `GovernanceTest`; running a gated circle on testnet is on the roadmap). See [Roadmap](#roadmap) for what is not built.
 
 ## Evidence
 
@@ -91,16 +91,16 @@ A revocable lease in AccessGrantRegistry, between team-owned accounts: grant #2 
 
 ### Barter demo: NFT (class A) for a sandboxed compute job (class D, a price appraisal run in an isolated sandbox)
 
-_Placeholder, filled in after the live run. Nothing below is a claim until a transaction hash is listed._
+Epoch 133, between two team-owned members: `test` sells an ERC-721 NFT for 40 mUSD, `borrower` sells one price appraisal run in the isolated sandbox for 25 mUSD. This is a demo compute job, not GPU hours.
 
-- Listings and counter-offer: _pending_
-- NFT locked in escrow: _pending_
-- Bundle commit (`X407Bundles`): _pending_
-- Cycle clearing and amount: _pending_
-- Cash settlement of the remainder in the Payment phase: _pending_
-- Compute job delivered (appraisal HCS record and sandbox run) and escrow release: _pending_
-- ENS status update: _pending_
-- Epoch report: `/api/circle/epochs/<n>`: _pending_
+- Listings, counter-offers, agreement, delivery and confirmation are signed entries on HCS (messages 37 to 44).
+- Compute job delivered: appraisal HCS message 36, sandbox run `65ce84fc-e96d-465c-8871-83d3b4e4e0d8`. The buyer confirmed it before the bundle (message 44).
+- NFT locked in escrow deal #2: [`0xc1c1f530…85cc`](https://hashscan.io/testnet/transaction/0xc1c1f53027bf2add126381167511f362dcd24ef2c86cbb8faa246b65084f85cc).
+- Bundle commit (`X407Bundles`), both legs atomically: [`0x8a1f1d6e…ab07`](https://hashscan.io/testnet/transaction/0x8a1f1d6e01a8ee9ce4cbe29bfaaba721edd5ad1ffbbb4a76ad461e6ba431ab07).
+- Cycle clearing, 25 mUSD on each edge (50 of 65 cleared): [`0xd4ceda63…0ce8`](https://hashscan.io/testnet/transaction/0xd4ceda639ecec14cf89480466c5c089a719399c95d97ea7d58ff4ad102ba0ce8).
+- Cash payment of the remaining 15 mUSD in the Payment phase: [`0x390c8c3c…8727`](https://hashscan.io/testnet/transaction/0x390c8c3c279d674d43961f5fed2cdab61b13c398a62ac213466c0ae4caa78727).
+- Escrow release, the NFT is now owned by `borrower`: [`0x1e6efa49…1e66`](https://hashscan.io/testnet/transaction/0x1e6efa49d97018bfdf748b2b2d532149168bf78b84a5f8a078fe58c47e6d1e66).
+- Epoch report: [`/api/circle/epochs/133`](https://x407-live.vercel.app/api/circle/epochs/133) (gross 65, cleared 50, paid 15, remaining 0). ENS status needed no change (both members stayed Active).
 
 ### Price appraiser
 
