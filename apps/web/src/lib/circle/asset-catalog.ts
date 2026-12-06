@@ -91,7 +91,7 @@ export const ASSET_CATALOG: CatalogEntry[] = [
     ["onchain-invoice", "On-chain invoice", "invoice signed by the debtor", "E", "roadmap"],
     ["installments", "Scheduled installments", "payment per epoch", "E", "roadmap"],
     ["barter-difference", "Value difference in a barter", "50 against 98: the gap becomes credit", "E", "supported"],
-    ["finder-cashback", "Finder share and cashback", "bundle legs of a quick barter", "E", "roadmap"],
+    ["finder-cashback", "Finder share and cashback", "bundle legs of a quick barter", "E", "demonstrated"],
     ["hbar-credit-loan", "Credit-backed HBAR payment", "x407 pays a provider's x402 invoice, borrower repays", "E", "demonstrated"],
   ]),
   ...group("everyday off-chain digital assets", [
