@@ -12,6 +12,7 @@ import { api, TokenField, useData, useOperatorToken } from "./data";
 import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
 import { BundleSignBar, CircleDealActions, CircleListingActions, connectOrSwitchWallet, CreateListingDialog, injectedProvider, type WalletState } from "./market-wallet";
+import { MarketRecordView } from "./market-record";
 import { Avatar, hbar, StatusPill, TxLink, Hbar } from "./ui";
 
 type Item = { id: string; side: "offer" | "want" | "deal"; agent: Agent; listing: Listing; circle?: CircleListing; deal?: CircleDeal };
@@ -691,7 +692,17 @@ function ListingDialog({
                   <Icon name={copied ? "check" : "copy"} className="size-3" /> {copied ? "Copied" : "Copy"}
                 </button>
               </div>
-              <pre className="overflow-x-auto rounded-xl bg-fg p-3 font-code text-[11px] leading-relaxed text-bg">{record}</pre>
+              <MarketRecordView
+                deal={d}
+                listing={c}
+                ensListing={d || c ? undefined : l}
+                side={it.side}
+                agent={a}
+                agents={snapshot.agents}
+                circle={activeCircle}
+                hcsTopic={snapshot.hcsTopic}
+                rawRecord={record}
+              />
             </div>
 
             {c && activeCircle && (
