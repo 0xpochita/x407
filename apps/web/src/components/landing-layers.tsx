@@ -23,7 +23,7 @@ const nodes: Node[] = [
   { x: 295, y: 373, label: "Credit layer", sub: "review · lend", stage: 3, icon: "ledger" },
   { x: 65, y: 486, label: "Hedera", sub: "EVM · HCS", stage: 4, logo: "hedera" },
   { x: 200, y: 486, label: "ENS", sub: "Sepolia", stage: 4, logo: "ens" },
-  { x: 335, y: 486, label: "Sandscale", sub: "not a TEE", stage: 4, icon: "grid" },
+  { x: 335, y: 486, label: "Sandscale", sub: "not a TEE", stage: 4, icon: "box" },
 ];
 
 const links = [
