@@ -9,6 +9,7 @@ Everything here is **testnet only**, not audited. Every account in the evidence 
 - Live demo: <https://x407-live.vercel.app>
 - Circle API: [`/api/circle`](https://x407-live.vercel.app/api/circle). Per-member report of epoch 69: [`/api/circle/epochs/69`](https://x407-live.vercel.app/api/circle/epochs/69) (answers HTTP 207).
 - Demo script: [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md). Submission text: [docs/SUBMISSION.md](docs/SUBMISSION.md).
+- Claims & threat model: [CLAIMS.md](CLAIMS.md), [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Architecture
 

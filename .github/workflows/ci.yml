@@ -19,6 +19,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm build
+      - run: pnpm check:claims
+      - run: pnpm check:links
 
   commit-policy:
     runs-on: ubuntu-latest
