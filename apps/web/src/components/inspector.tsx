@@ -196,8 +196,8 @@ function AgentView({ agent }: { agent: Agent }) {
     { id: "curl", title: "curl", body: `curl ${mode === "live" ? "https://x407-live.vercel.app" : "https://x407.app"}/api/agents/${agent.label}` },
     {
       id: "sdk",
-      title: "SDK (reads ENS directly, no x407 backend)",
-      body: `import { checkCredit } from "x407"\n\nconst c = await checkCredit("${agent.isSelf ? "nimbus.credit.x407.eth" : agent.name}")\nif (c.status === "active" && c.available >= price) accept()`,
+      title: "SDK (@x407/sdk in this repo, not on npm; reads ENS directly)",
+      body: `import { checkCredit } from "@x407/sdk"\n\nconst c = await checkCredit("${agent.isSelf ? "nimbus.credit.x407.eth" : agent.name}", { rpcUrl })\nif (c?.status === "active" && c.limit >= price) accept()`,
     },
     { id: "mcp", title: "MCP", body: `check_credit({ "name": "${agent.isSelf ? "nimbus.credit.x407.eth" : agent.name}" })` },
   ];

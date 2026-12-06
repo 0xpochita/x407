@@ -21,20 +21,22 @@ const steps: { title: string; body: string; icon: IconName; file: string; code: 
     body: "Wrap your fetch. When a provider answers 402, x407 pays the provider's payTo address. Funds never touch your wallet.",
     icon: "bolt",
     file: "agent.ts",
-    code: `import { requestCredit } from "x407"
+    code: `import { parsePaymentRequired, requestCredit } from "@x407/sdk"
 
 const res = await fetch(url)
 if (res.status === 402)
-  return requestCredit(res, { borrower: "nimbus" })`,
+  await requestCredit({ baseUrl, label: "nimbus", borrowerKey,
+    paymentRequired: await parsePaymentRequired(res),
+    retry: (headers) => fetch(url, { headers }) })`,
   },
   {
     title: "Repay at epoch close",
     body: "Your bill is principal plus 1 HBAR per loan. Pay it with any x402 client. Repaying on time raises your limit by 25%.",
     icon: "check",
     file: "repay.ts",
-    code: `import { payBill } from "x407"
+    code: `import { payBill } from "@x407/sdk"
 
-await payBill("nimbus")`,
+await payBill({ baseUrl, label: "nimbus", payer })`,
   },
   {
     title: "List on ENS",

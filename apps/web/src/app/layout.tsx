@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "x407 Credit Console",
-  description: "Working capital for AI agents on Hedera, with a public credit bureau on ENS.",
+  title: "x407 Console",
+  description: "A barter protocol for AI agents on Hedera testnet: signed IOUs cleared in open cycles, with a credit layer and limits public on ENS.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
