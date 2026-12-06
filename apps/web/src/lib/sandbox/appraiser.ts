@@ -1,22 +1,60 @@
-// BX price appraiser: validates the request, runs the rule in an isolated sandbox (live)
-// or in-process (mock), checks the output, and records hashes on HCS.
+// BX price appraiser: validates the request, runs rule or LLM-assisted mode, enforces schema + rule band clamping,
+// and records hashes (including rubricHash, model, inputHash, llmRequestHash, llmResponseHash, outputHash) on HCS.
+// No hardware attestation or TEE claim; LLM output is advice only.
 import { dataMode, getAdapters } from "../data/adapters";
-import type { HcsRecord } from "../data/contracts";
+import type { HcsAdapter, HcsRecord } from "../data/contracts";
 import { epochsOf, EngineError } from "../data/engine";
+import {
+  APPRAISAL_LLM_HOST, APPRAISAL_LLM_URL, APPRAISAL_RUBRIC, DEFAULT_LLM_MODEL, RUBRIC_HASH,
+  appraiseLlmSandbox, buildLlmRequestBytes, combineWithRule, parseLlmProposal, sha256Hex,
+  type SandboxLlmOutput,
+} from "./appraise-llm";
 import { appraiseRule, type Appraisal, type AppraisalInput } from "./appraise-rule";
-import { programFor, runIsolated } from "./runner";
+import { ensureAllowlistHost, programFor, runIsolated, type IsolationOptions, type SandboxRun } from "./runner";
+
+export type ParsedAppraisalInput = AppraisalInput & { mode?: "rule" | "llm" };
+
+export type AppraisalProofData = {
+  rubric: string;
+  model: string;
+  input: AppraisalInput;
+  requestB64: string;
+  responseB64: string;
+  output: Appraisal;
+};
 
 export type AppraisalResult = Appraisal & {
   id: number | null; // HCS sequence number
-  isolation: "sandscale" | "local";
+  mode: "rule" | "llm";
+  adviceOnly: true;
+  isolation: "sandscale" | "local" | "not isolated";
+  isolationReason?: string;
+  model?: string;
+  clamped?: boolean;
+  rubricHash?: string;
   inputHash?: string;
+  llmRequestHash?: string;
+  llmResponseHash?: string;
   outputHash?: string;
   sandboxId?: string;
   runId?: string;
   txId?: string;
+  proofData?: AppraisalProofData;
 };
 
-export function parseInput(raw: Record<string, unknown>): AppraisalInput {
+export type AppraiseDeps = {
+  mode?: "live" | "mock";
+  hcs?: HcsAdapter;
+  model?: string;
+  llmApiKey?: string;
+  ensureAllowlist?: (host: string) => Promise<{ allowed: boolean; reason?: string }>;
+  runSandbox?: (program: string, input: unknown, opts?: IsolationOptions) => Promise<SandboxRun>;
+  callLlm?: (requestBytes: Buffer) => Promise<{ responseBytes: Buffer; isolation?: "sandscale" | "not isolated"; sandboxId?: string; runId?: string }>;
+};
+
+const appraisalProofs = new Map<number, AppraisalProofData>();
+
+export function parseInput(raw: Record<string, unknown>): ParsedAppraisalInput {
   const asset = (raw.asset ?? {}) as Record<string, unknown>;
   const assetClass = String(asset.assetClass ?? "");
   if (!["A", "B", "C", "D"].includes(assetClass)) throw new EngineError("asset.assetClass must be A, B, C or D", 400);
@@ -35,7 +73,17 @@ export function parseInput(raw: Record<string, unknown>): AppraisalInput {
     if (ageDays !== undefined && !(ageDays >= 0 && Number.isFinite(ageDays))) throw new EngineError("ageDays must be ≥ 0", 400);
     return ageDays === undefined ? { price } : { price, ageDays };
   });
-  return { asset: { title, assetType, assetClass: assetClass as AppraisalInput["asset"]["assetClass"] }, ...(ask === undefined ? {} : { askPrice: ask }), comparables };
+  let mode: "rule" | "llm" | undefined;
+  if (raw.mode !== undefined) {
+    if (raw.mode !== "rule" && raw.mode !== "llm") throw new EngineError("mode must be rule or llm", 400);
+    mode = raw.mode;
+  }
+  return {
+    asset: { title, assetType, assetClass: assetClass as AppraisalInput["asset"]["assetClass"] },
+    ...(ask === undefined ? {} : { askPrice: ask }),
+    comparables,
+    ...(mode !== undefined ? { mode } : {}),
+  };
 }
 
 function checkOutput(out: unknown): Appraisal {
@@ -46,17 +94,36 @@ function checkOutput(out: unknown): Appraisal {
   return a;
 }
 
-export async function appraise(input: AppraisalInput): Promise<AppraisalResult> {
-  if (dataMode() !== "live") return { ...appraiseRule(input), id: null, isolation: "local" };
+async function fetchAnthropicDirect(requestBytes: Buffer, apiKey: string): Promise<Buffer> {
+  const resp = await fetch(APPRAISAL_LLM_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: new Uint8Array(requestBytes),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const responseBytes = Buffer.from(await resp.arrayBuffer());
+  if (!resp.ok) {
+    throw new EngineError(`LLM request failed (${resp.status}): ${responseBytes.toString("utf8").slice(0, 200)}`, 502);
+  }
+  return responseBytes;
+}
 
-  let run;
+async function appraiseRuleMode(input: AppraisalInput, deps: AppraiseDeps): Promise<AppraisalResult> {
+  const liveMode = (deps.mode ?? dataMode()) === "live";
+  if (!liveMode) return { ...appraiseRule(input), id: null, mode: "rule", adviceOnly: true, isolation: "local" };
+
+  let run: SandboxRun;
   try {
-    run = await runIsolated(programFor(appraiseRule), input);
+    run = await (deps.runSandbox ?? runIsolated)(programFor(appraiseRule), input);
   } catch (e) {
     throw new EngineError(`Sandbox unavailable: ${(e as Error).message}`, 503);
   }
   const result = checkOutput(JSON.parse(run.stdout));
-  const { hcs } = getAdapters();
+  const hcs = deps.hcs ?? getAdapters().hcs;
   const records = await hcs.read();
   const sandbox = { inputHash: run.inputHash, outputHash: run.outputHash, sandboxId: run.sandboxId, runId: run.runId };
   const res = await hcs.publish({
@@ -64,17 +131,154 @@ export async function appraise(input: AppraisalInput): Promise<AppraisalResult> 
     type: "appraisal",
     stream: "internal-ledger",
     epoch: epochsOf(records).current,
-    appraisal: { price: result.price, low: result.low, high: result.high, confidence: result.confidence, verdict: result.verdict, assetClass: input.asset.assetClass },
+    appraisal: { price: result.price, low: result.low, high: result.high, confidence: result.confidence, verdict: result.verdict, assetClass: input.asset.assetClass, mode: "rule", isolation: "sandscale" },
     sandbox,
     reason: result.reason.slice(0, 300),
     ts: new Date().toISOString(),
   });
-  return { ...result, id: res.sequenceNumber, isolation: run.isolation, ...sandbox, txId: res.txId };
+  return { ...result, id: res.sequenceNumber, mode: "rule", adviceOnly: true, isolation: run.isolation, ...sandbox, txId: res.txId };
 }
 
-export async function getAppraisal(id: number): Promise<HcsRecord> {
+async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promise<AppraisalResult> {
+  const liveMode = (deps.mode ?? dataMode()) === "live";
+  const rule = appraiseRule(input);
+  const model = deps.model ?? (process.env.LLM_MODEL || DEFAULT_LLM_MODEL);
+  const inputBytes = Buffer.from(JSON.stringify(input), "utf8");
+  const inputHash = sha256Hex(inputBytes);
+  const rubricHash = RUBRIC_HASH;
+  const requestBytes = buildLlmRequestBytes(input, model);
+  const llmRequestHash = sha256Hex(requestBytes);
+
+  let responseBytes: Buffer;
+  let isolation: "sandscale" | "not isolated" = "not isolated";
+  let isolationReason: string | undefined;
+  let sandboxId = "server";
+  let runId = "not-isolated";
+
+  if (deps.callLlm) {
+    const mocked = await deps.callLlm(requestBytes);
+    responseBytes = mocked.responseBytes;
+    isolation = mocked.isolation ?? "not isolated";
+    sandboxId = mocked.sandboxId ?? (isolation === "sandscale" ? "sb-mock" : "server");
+    runId = mocked.runId ?? (isolation === "sandscale" ? "run-mock" : "not-isolated");
+  } else {
+    const apiKey = deps.llmApiKey ?? process.env.LLM_API_KEY;
+    if (!apiKey) throw new EngineError("LLM_API_KEY is not configured", 503);
+
+    let ranInSandbox = false;
+    if (liveMode && process.env.SANDSCALE_API_KEY) {
+      const allow = await (deps.ensureAllowlist ?? ensureAllowlistHost)(APPRAISAL_LLM_HOST);
+      if (allow.allowed) {
+        try {
+          const run = await (deps.runSandbox ?? runIsolated)(
+            programFor(appraiseLlmSandbox),
+            { requestBytesB64: requestBytes.toString("base64") },
+            { network: "allowlist", env: { LLM_API_KEY: apiKey } },
+          );
+          const out = JSON.parse(run.stdout) as SandboxLlmOutput;
+          responseBytes = Buffer.from(out.responseBytesB64, "base64");
+          isolation = "sandscale";
+          sandboxId = run.sandboxId;
+          runId = run.runId;
+          ranInSandbox = true;
+        } catch (e) {
+          isolationReason = `Sandscale allowlist execution failed (${e instanceof Error ? e.message : String(e)}); ran on server (not isolated)`;
+        }
+      } else {
+        isolationReason = `Sandscale egressAllowlist could not include ${APPRAISAL_LLM_HOST} (${allow.reason ?? "denied"}); ran on server (not isolated)`;
+      }
+    } else {
+      isolationReason = liveMode
+        ? "SANDSCALE_API_KEY is not configured; ran on server (not isolated)"
+        : "Mock/local mode; ran outside Sandscale (not isolated)";
+    }
+
+    if (!ranInSandbox) {
+      responseBytes = await fetchAnthropicDirect(requestBytes, apiKey);
+    }
+  }
+
+  const llmResponseHash = sha256Hex(responseBytes!);
+  let proposal;
+  try {
+    proposal = parseLlmProposal(responseBytes!);
+  } catch (e) {
+    throw new EngineError(`Invalid LLM appraisal output: ${(e as Error).message}`, 502);
+  }
+  const { appraisal, clamped } = combineWithRule(input, rule, proposal);
+  const outputHash = sha256Hex(Buffer.from(JSON.stringify(appraisal), "utf8"));
+  const proofData: AppraisalProofData = {
+    rubric: APPRAISAL_RUBRIC,
+    model,
+    input,
+    requestB64: requestBytes.toString("base64"),
+    responseB64: responseBytes!.toString("base64"),
+    output: appraisal,
+  };
+
+  let id: number | null = null;
+  let txId: string | undefined;
+  if (liveMode || deps.hcs) {
+    const hcs = deps.hcs ?? getAdapters().hcs;
+    const records = await hcs.read();
+    const sandbox = { inputHash, outputHash, rubricHash, llmRequestHash, llmResponseHash, sandboxId, runId };
+    const res = await hcs.publish({
+      v: 1,
+      type: "appraisal",
+      stream: "internal-ledger",
+      epoch: epochsOf(records).current,
+      appraisal: {
+        price: appraisal.price,
+        low: appraisal.low,
+        high: appraisal.high,
+        confidence: appraisal.confidence,
+        verdict: appraisal.verdict,
+        assetClass: input.asset.assetClass,
+        mode: "llm",
+        model,
+        clamped,
+        isolation,
+      },
+      sandbox,
+      reason: appraisal.reason.slice(0, 100),
+      ts: new Date().toISOString(),
+    });
+    id = res.sequenceNumber;
+    txId = res.txId;
+    appraisalProofs.set(id, proofData);
+  }
+
+  return {
+    ...appraisal,
+    id,
+    mode: "llm",
+    adviceOnly: true,
+    isolation,
+    ...(isolationReason && { isolationReason }),
+    model,
+    clamped,
+    rubricHash,
+    inputHash,
+    llmRequestHash,
+    llmResponseHash,
+    outputHash,
+    sandboxId,
+    runId,
+    ...(txId && { txId }),
+    proofData,
+  };
+}
+
+export async function appraise(input: ParsedAppraisalInput, deps: AppraiseDeps = {}): Promise<AppraisalResult> {
+  const { mode, ...ruleInput } = input;
+  if (mode === "llm") return appraiseLlmMode(ruleInput, deps);
+  return appraiseRuleMode(ruleInput, deps);
+}
+
+export async function getAppraisal(id: number): Promise<HcsRecord & { proofData?: AppraisalProofData }> {
   if (!Number.isInteger(id) || id < 1) throw new EngineError("Invalid appraisal id", 400);
   const found = (await getAdapters().hcs.read()).find((r) => r.sequenceNumber === id && r.type === "appraisal");
   if (!found) throw new EngineError("Appraisal not found", 404);
-  return found;
+  const proofData = appraisalProofs.get(id);
+  return proofData ? { ...found, proofData } : found;
 }
