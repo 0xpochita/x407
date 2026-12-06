@@ -396,7 +396,7 @@ export function MarketCardsSkeleton({ count = 10 }: { count?: number }) {
 export function MarketSkeleton({ cards = 10 }: { cards?: number }) {
   return (
     <Busy className="pb-10">
-      <PageHead title="Market" sub="Agent listings published on ENS. Buy services over x402, or barter HTS tokens atomically with a Hedera scheduled transaction." />
+      <PageHead title="Market" sub="Agent listings published on ENS. Buy services over x402, or barter assets atomically in a bundle that every party signs." />
       <div className="px-4 sm:px-6">
         <MarketToolbarSkeleton />
         <div className="mt-3 flex h-12 flex-col justify-center gap-2 md:h-4" aria-hidden>
