@@ -71,7 +71,7 @@ What the demo showed, from `deployments/hedera-testnet.json`:
 - **Voucher delegate key.** A voucher signed by a delegate key was accepted. After the debtor rotated the key, the old key was refused with `BadSignature` (checked with `eth_call`, so there is no transaction).
 - **Default and reactivation.** A member that did not pay a 5 mUSD voucher was suspended; `reactivate(1 mUSD)` was refused with `StakeTooLow`; `reactivate(7 mUSD)` made it Active again with a limit of 8.0 mUSD.
 - **Relayer exit.** A relayer submitted a signed exit request and completion with a fee of 0.04 mUSD each (maximum signed 0.05 mUSD). After the exit epoch was Final, the member received 9.92 mUSD.
-- `repayLoss` was not shown on testnet (`NothingToRepay` with these parameters); it is covered by Foundry tests.
+- `repayLoss` on a real creditor loss (demo circle, epochs 176 to 178): the debtor built 10 mUSD of settled history, reduced its stake and registered a voucher the stake could not cover. The default ([`0x43cda7ac…4dc2`](https://hashscan.io/testnet/transaction/0x43cda7ac2af020c7727feb57347d9d3f3314e33e56b8c95a98223c3da17b4dc2)) left a 0.5 mUSD loss with stake 0 and reserve 0. `repayLoss` ([`0xcf7b8421…61f4`](https://hashscan.io/testnet/transaction/0xcf7b84218f0ebaaca0625566a24f2976dc40e0085d7aba411d1e36da1d3361f4)) paid it to the creditor: loss owed 0.5 → 0, creditor balance 20 → 20.5 mUSD, reserve unchanged. A plain stake-covered default reverts with `NothingToRepay`; the loss path needs a limit above the stake. Script: `apps/web/scripts/repayloss-proof.ts`.
 
 Transaction hashes for each step are in the `circleV2Demo` section of the JSON file.
 

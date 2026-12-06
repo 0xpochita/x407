@@ -16,6 +16,7 @@ import { landingProof } from "@/lib/circle/landing";
 
 const wordmark = "url(/logo/x407-wordmark.png) left center / contain no-repeat";
 const README = "https://github.com/0xpochita/x407#readme";
+const DOCS = "https://x407-docs.vercel.app";
 
 // One read per request, shared by the mascots and the proof. A failed read never breaks the page.
 const snapshot = cache(async () => {
@@ -67,6 +68,9 @@ export default function Landing() {
           </a>
           <a href="/llms.txt" className="hidden hover:underline lg:inline">
             llms.txt
+          </a>
+          <a href={DOCS} target="_blank" rel="noreferrer" className="hover:underline">
+            Docs
           </a>
           <Link href="/market" className="hover:underline">
             Market
@@ -152,6 +156,9 @@ export default function Landing() {
           <Link href="/mcp" className={outline}>
             MCP endpoint
           </Link>
+          <a href={DOCS} target="_blank" rel="noreferrer" className={outline}>
+            Docs
+          </a>
           <a href={README} target="_blank" rel="noreferrer" className={outline}>
             README on GitHub
           </a>

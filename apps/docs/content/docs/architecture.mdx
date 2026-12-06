@@ -30,7 +30,7 @@ flowchart LR
 | `X407Circle` | stake, vouchers, `clearCycle`, `settle`, `settleFromStake`, loss waterfall, phases from `block.timestamp` |
 | `AssetEscrow`, `X407Bundles`, `X407Deals`, `OwnershipEscrow`, `AccessGrantRegistry` | asset escrow, atomic multi-party barter, bonded off-chain deals, ownership sales, class A to D access grants |
 | Solver (`@x407/solver`) | searches closed cycles of 2 to 8 members; open to anyone |
-| Keeper (`/api/cron/epoch`) | runs a solver pass, logs to HCS and syncs ENS on an HBAR budget; gated by a secret and a flag |
+| Keeper (`/api/cron/epoch`) | runs a solver pass, logs to HCS and syncs ENS on an HBAR budget; gated by a secret and a flag. Triggered every 120 s by a self-redispatching GitHub Actions loop, with a local scheduler as backup |
 | x402 facilitator (`/api/x402/*`) | verifies and settles `x407-credit`, proxies `exact` HBAR to Blocky402 |
 | Board and market | listings, counter-offers, deals and bundle preparation on HCS |
 | HCS topic `0.0.11747733` | two streams, `external-revenue` and `internal-ledger`: loans, repayments, defaults, decisions, circle events, appraisals, access calls |
