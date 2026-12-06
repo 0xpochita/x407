@@ -1,6 +1,7 @@
 {
   "name": "x407",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "pnpm --filter @x407/web dev",
     "build": "pnpm -r build",
