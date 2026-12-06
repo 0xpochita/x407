@@ -15,10 +15,20 @@ export function toMirrorTxId(sdkId: string): string {
   return `${payer}-${s}-${n}`;
 }
 
-/** GET on the mirror node. 404 -> null, 408/429/5xx retried a few times, other errors throw. */
+/** GET on the mirror node. 404 -> null, 408/429/5xx and network errors retried a few times, other errors throw. */
 export async function mirror<T>(path: string, tries = 3): Promise<T | null> {
   for (let i = 0; ; i++) {
-    const res = await fetch(new URL(path, mirrorUrl()), { cache: "no-store" });
+    let res: Response;
+    try {
+      res = await fetch(new URL(path, mirrorUrl()), { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    } catch (e) {
+      // Connection reset or timeout: this is a read, so try again.
+      if (i + 1 < tries) {
+        await new Promise((r) => setTimeout(r, 300 * (i + 1)));
+        continue;
+      }
+      throw e;
+    }
     if (res.status === 404) return null;
     if (res.ok) return (await res.json()) as T;
     if (i + 1 < tries && (res.status === 408 || res.status === 429 || res.status >= 500)) {

@@ -2,6 +2,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { dataMode } from "./adapters";
 import { EngineError } from "./engine";
+import { retryRead } from "./retry";
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -43,6 +44,9 @@ export async function body(req: Request): Promise<Record<string, unknown>> {
   } catch {}
   throw new EngineError("Body must be a JSON object");
 }
+
+/** For GET routes that only read: one retry on a flaky upstream before answering 502. */
+export const handleRead = (fn: () => Promise<Response | object>) => handle(() => retryRead(fn));
 
 export async function handle(fn: () => Promise<Response | object>) {
   try {
