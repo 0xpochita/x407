@@ -7,6 +7,7 @@
 // Nobody runs the solver here. Keys are read from files and never printed. Stops if the funder would spend over X407_RING_BUDGET_HBAR (default 4).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { signVoucher } from "@x407/sdk/barter";
+import { PHASE, retryEstimate, waitForPhase } from "./phase.js";
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, parseAbi, parseEther, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 
@@ -86,7 +87,10 @@ async function register() {
   const [genesis, length] = await Promise.all([reader.readContract({ address: circle, abi, functionName: "genesis" }), reader.readContract({ address: circle, abi, functionName: "epochLength" })]);
   let epoch = await reader.readContract({ address: circle, abi, functionName: "currentEpoch" });
   const left = () => Number(genesis + epoch * length) - now();
-  if (left() < 120) { console.log(`only ${left()} s of epoch ${epoch} left; waiting`); await sleep(left() + 6); epoch = await reader.readContract({ address: circle, abi, functionName: "currentEpoch" }); }
+  if (left() < 120) { // wait for the chain itself to move to the next epoch: its block time can trail the local clock
+    const old = epoch; console.log(`only ${left()} s of epoch ${epoch} left; waiting`);
+    while ((epoch = await reader.readContract({ address: circle, abi, functionName: "currentEpoch" })) === old) await sleep(2);
+  }
   console.log(`epoch ${epoch}, ${left()} s of the Open phase left`);
   const payers = [A.c, A.c, A.c, A.c, A.c]; // edge i is registered by payers[i] (one account, topped up for it)
   const price = await reader.getGasPrice();
@@ -112,7 +116,8 @@ async function pay() {
     if (done.some((x) => x.cleared > BigInt(0)) && now() > s0 + 300 + 20) { console.log("the keeper has cleared"); break; }
     await sleep(10);
   }
-  while (now() < s0 + 300 + 180 + 2) await sleep(5);
+  const phaseNow = async () => Number(await reader.readContract({ address: circle, abi, functionName: "phaseOf", args: [epoch] }));
+  await waitForPhase({ read: phaseNow, atLeast: PHASE.Payment, sleep, pollSeconds: 2 }); // the chain's own phase, not local seconds
   const rows = await Promise.all(A.edges.map(async (e) => ({ e, x: await reader.readContract({ address: circle, abi, functionName: "edge", args: [epoch, e.from.address, e.to.address] }) })));
   for (const r of rows) console.log(`${A.names.get(r.e.from.address)} -> ${A.names.get(r.e.to.address)}: cumulative ${Number(r.x.cumulative) / 1e6}, cleared ${Number(r.x.cleared) / 1e6}`);
   // Pay every edge that still has something left; the debtor's own account pays the gas (TEST only if it has a remainder).
@@ -124,7 +129,9 @@ async function pay() {
       if ((spent.get(A.test.address) ?? BigInt(0)) + parseEther("0.3") > TEST_CAP + parseEther("0.05")) { console.log("TEST would pass its gas cap; stop"); process.exitCode = 3; continue; }
       await tx(A.test, "TEST approves the circle", () => call(A.test, usd, tokenAbi, "approve", [circle, left]));
     }
-    await tx(r.e.from, `${A.names.get(r.e.from.address)} pays ${A.names.get(r.e.to.address)} ${Number(left) / 1e6} mUSD`, () => call(r.e.from, circle, abi, "settle", [epoch, r.e.to.address]));
+    const label = `${A.names.get(r.e.from.address)} pays ${A.names.get(r.e.to.address)} ${Number(left) / 1e6} mUSD`;
+    // a revert at gas estimation sent nothing: try again a moment later, only while the Payment phase lasts
+    await retryEstimate(() => tx(r.e.from, label, () => call(r.e.from, circle, abi, "settle", [epoch, r.e.to.address])), { sleep, tries: 3, backoffSeconds: 1, stillOpen: async () => (await phaseNow()) < PHASE.Final, onRetry: (n) => console.log(`${label}: reverted at gas estimation (try ${n} of 3)`) });
   }
 }
 const mode = process.argv[2];

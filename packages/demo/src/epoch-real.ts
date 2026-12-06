@@ -15,6 +15,7 @@ import type { AddressInfo } from "node:net";
 import { circleAbi, signVoucher, tokenAbi } from "@x407/sdk/barter";
 import { X407PaymentClient } from "@x407/sdk/x402";
 import { applyCycle, bestCycle, type Debt } from "@x407/solver/cycles";
+import { PHASE, retryEstimate, waitForPhase } from "./phase.js";
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, parseAbi, parseEther, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 
@@ -278,24 +279,26 @@ async function pay() {
   const st = loadState();
   const epoch = BigInt(process.env.X407_EPOCH || st.epoch || "0");
   if (!epoch) throw new Error("no epoch: run `run` first");
-  const [genesis, length] = await Promise.all([reader.readContract({ address: circle, abi: circleAbi, functionName: "epochStart", args: [1n] }), reader.readContract({ address: circle, abi: circleAbi, functionName: "epochLength" })]);
-  const s0 = Number(genesis + (epoch - 1n) * length);
-  const payStart = s0 + 300 + 180;
-  console.log(`epoch ${epoch}: the Payment phase starts in ${payStart - now()} s; the keeper clears before that`);
-  while (now() < payStart + 1) await sleep(2);
+  const phaseNow = async () => Number(await reader.readContract({ address: circle, abi: circleAbi, functionName: "phaseOf", args: [epoch] }));
+  console.log(`epoch ${epoch}: waiting for the chain to report the Payment phase (phase now ${await phaseNow()}); the keeper clears before that`);
+  // the chain's block time can trail the local clock, so wait on phaseOf, never on local seconds
+  const phase = await waitForPhase({ read: phaseNow, atLeast: PHASE.Payment, sleep, pollSeconds: 2, maxPolls: 600 });
+  console.log(`the chain reports phase ${phase} (${phase === PHASE.Payment ? "Payment" : "Final"})`);
   const pairs = [...PLAN.map((e) => ({ d: A[e.from]!, to: A[e.to]!.account.address })), ...DUAL_CALLERS.map((l) => ({ d: A[l]!, to: PROVIDER }))];
   const owed = await Promise.all(pairs.map(async (p) => ({ ...p, left: await reader.readContract({ address: circle, abi: circleAbi, functionName: "remaining", args: [epoch, p.d.account.address, p.to] }) })));
   const todo = owed.filter((x) => x.left > 0n);
   const edgesCleared = await Promise.all(todo.map((x) => reader.readContract({ address: circle, abi: circleAbi, functionName: "edge", args: [epoch, x.d.account.address, x.to] })));
   console.log(`${todo.length} edges have a remainder; ${edgesCleared.filter((e) => e.cleared > 0n).length} of them were reduced by the keeper's clearing`);
-  const payments: NonNullable<State["payments"]> = (st.payments = []);
+  const payments: NonNullable<State["payments"]> = (st.payments ??= []); // keep earlier payments when pay is run again
   const byDebtor = new Map<string, typeof todo>();
   for (const x of todo) byDebtor.set(x.d.l, [...(byDebtor.get(x.d.l) ?? []), x]);
   await Promise.all([...byDebtor.entries()].map(async ([l, list]) => {
     for (const x of list) {
-      if (now() > s0 + 300 + 180 + 175) { console.log(`${x.d.name} -> ${nameOf(A, x.to)}: Payment phase nearly over; not paid`); continue; }
+      if ((await phaseNow()) >= PHASE.Final) { console.log(`${x.d.name} -> ${nameOf(A, x.to)}: the Payment phase is over on chain; not paid`); continue; }
       try {
-        const r = await send(A, x.d, `${x.d.name} pays ${nameOf(A, x.to)} ${Number(x.left) / U} mUSD`, () => call(x.d.account, circle, circleAbi, "settle", [epoch, x.to]));
+        // a revert at gas estimation sent nothing, so it is safe to try again a moment later (still inside the window only)
+        const label = `${x.d.name} pays ${nameOf(A, x.to)} ${Number(x.left) / U} mUSD`;
+        const r = await retryEstimate(() => send(A, x.d, label, () => call(x.d.account, circle, circleAbi, "settle", [epoch, x.to])), { sleep, tries: 3, backoffSeconds: 1, stillOpen: async () => (await phaseNow()) < PHASE.Final, onRetry: (n, e) => console.log(`${label}: reverted at gas estimation (try ${n} of 3): ${e instanceof Error ? e.message.split("\n")[0] : e}`) });
         payments.push({ debtor: x.d.name, creditor: nameOf(A, x.to), amount: String(Number(x.left) / U), tx: r.hash });
       } catch (err) { console.log(`${l}: ${err instanceof Error ? err.message.split("\n")[0] : err}`); }
     }
