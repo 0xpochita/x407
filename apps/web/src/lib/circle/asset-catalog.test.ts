@@ -23,6 +23,6 @@ assert.equal(classify("my-custom-thing").ok, false);
 assert.deepEqual(classify("my-custom-thing", "D"), { ok: true, class: "D" });
 
 // Only items traded live are marked demonstrated.
-assert.deepEqual(ASSET_CATALOG.filter((e) => e.status === "demonstrated").map((e) => e.id).sort(), ["api-key-delegable", "circle-credit", "contract-lease", "data-feed-oracle", "finder-cashback", "fungible-token", "hbar-credit-loan", "model-inference", "nft-erc721"]);
+assert.deepEqual(ASSET_CATALOG.filter((e) => e.status === "demonstrated").map((e) => e.id).sort(), ["api-key-delegable", "beta-invite", "circle-credit", "contract-lease", "data-feed-oracle", "finder-cashback", "fungible-token", "hbar-credit-loan", "model-inference", "nft-erc721"]);
 
 console.log("asset catalog ok");

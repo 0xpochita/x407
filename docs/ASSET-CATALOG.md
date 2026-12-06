@@ -13,4 +13,4 @@ A listing's `assetType` is free, but it must be delivered through one of five cl
 
 Every leg of a barter, whatever is delivered, settles as a cumulative voucher in the circle, so mixed trades (an NFT against GPU hours against a dataset) clear in one cycle.
 
-Status per kind is recorded honestly: `demonstrated` means traded through x407 on Hedera testnet with transactions (9 kinds today), `supported` means code and tests exist, `roadmap` means not built. Kinds marked with a `condition` are valid only where the provider's terms or the law allow it.
+Status per kind is recorded honestly: `demonstrated` means traded through x407 on Hedera testnet with transactions (10 kinds today), `supported` means code and tests exist, `roadmap` means not built. Kinds marked with a `condition` are valid only where the provider's terms or the law allow it.
