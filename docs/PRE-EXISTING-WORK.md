@@ -4,7 +4,7 @@ This disclosure must be reviewed by the human team, sent to ETHGlobal as require
 
 ## Earlier research and design
 
-The private project vault identifies research, analysis, early product/architecture design and execution planning as dated 3 December 2026. For example, the research note records a 3 December fetch; the design and execution plan say they were drafted on 3 December. The current vault repository first records the imported notes in `b36239c` at 2026-12-05 22:18:19 +07:00. This is evidence of the vault's stated provenance, not independent proof of the original creation date. The notes were carried forward as background for x407; exact reuse and disclosure of each private artifact remain [MENUNGGU: verifikasi tim dan publikasi yang aman].
+The private project vault identifies research, analysis, early product/architecture design and execution planning as dated 3 December 2026. For example, the research note records a 3 December fetch; the design and execution plan say they were drafted on 3 December. The current vault repository first records the imported notes in `b36239c` at 2026-12-05 22:18:19 +07:00. This is evidence of the vault's stated provenance, not independent proof of the original creation date. The notes were carried forward as background for x407; a cleaned public copy of the research, design and plan notes is in [`docs/planning/vault/`](planning/vault/); session logs, the backlog and team notes were left out.
 
 ## Repository chronology
 
