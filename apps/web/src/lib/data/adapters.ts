@@ -7,6 +7,7 @@ import { createLlmAdapter } from "./llm";
 import { buyInput, createX402Adapter, type InvoiceStore, type PaidInvoice } from "./x402";
 import { hbarToTinybar } from "./contracts";
 import { MAX_PRINCIPAL } from "../mock";
+import { invalidateSnapshot } from "./snapshot-cache";
 import { createStubs } from "./stubs";
 
 /** F2.5: sign only, the provider settles. The transaction id is fixed at signing time. */
@@ -40,12 +41,31 @@ function hcsInvoiceStore(hcs: HcsAdapter): InvoiceStore {
 }
 
 // Live mode never falls back to stubs: a missing setting is an error, not fake data.
+/** A write changes what the console shows: drop the cached snapshot once it ran, whether it worked or not. */
+function afterWrite<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+  return async (...args) => {
+    try {
+      return await fn(...args);
+    } finally {
+      invalidateSnapshot();
+    }
+  };
+}
+
 function live(): Adapters {
   const hcs = createHcsAdapter();
+  const ens = createEnsAdapter();
+  const hedera = createHederaAdapter();
   return {
-    ens: createEnsAdapter(),
-    hcs,
-    hedera: createHederaAdapter(),
+    ens: {
+      ...ens,
+      createSubname: afterWrite(ens.createSubname.bind(ens)),
+      setCredit: afterWrite(ens.setCredit.bind(ens)),
+      setListing: afterWrite(ens.setListing.bind(ens)),
+      prune: afterWrite(ens.prune.bind(ens)),
+    },
+    hcs: { ...hcs, publish: afterWrite(hcs.publish.bind(hcs)) },
+    hedera: { ...hedera, transferHbar: afterWrite(hedera.transferHbar.bind(hedera)) },
     txStatus: async (txId) => {
       const found = await mirror<{ transactions: { result: string }[] }>(`/api/v1/transactions/${toMirrorTxId(txId)}`);
       if (!found?.transactions.length) return "missing";

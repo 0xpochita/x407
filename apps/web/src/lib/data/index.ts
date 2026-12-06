@@ -1,4 +1,5 @@
 // Server-only entry point: one snapshot for pages and one engine for route handlers.
+import { AsyncResource } from "node:async_hooks";
 import { connection } from "next/server";
 import { cache } from "react";
 import { ASSET_CATALOG, catalogSummary } from "../circle/asset-catalog";
@@ -10,6 +11,8 @@ import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
 import { getAgentIdentity, listCreditSubnames } from "./ens";
 import { readRegistrationUri, registryPointsBack, selfIdentity } from "./identity";
 import { borrowersOf, hasBorrowed, CLAIM, liveLoans, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
+import { retryRead } from "./retry";
+import { FRESH_MS, loadSnapshot, state, STALE_MS } from "./snapshot-cache";
 import { formatUsdUnits, type CircleSnapshot, type Snapshot } from "./types";
 
 const ASSET_CLASSES = {
@@ -85,7 +88,8 @@ async function liveSnapshot(): Promise<Snapshot> {
   const attempt = async <T>(what: string, fn: () => Promise<T> | T, fallback: T): Promise<T> => {
     const at = started++;
     try {
-      return await fn();
+      // Every snapshot read is a read: one retry smooths over a flaky RPC or mirror node.
+      return await retryRead(async () => fn());
     } catch (e) {
       console.error(`snapshot: ${what}`, e);
       failed.push({ at, what: `${what} unavailable` });
@@ -194,9 +198,22 @@ async function liveSnapshot(): Promise<Snapshot> {
   };
 }
 
-// One read per request: the console layout and the page under it ask for the snapshot in the same render.
+// Created at module load, outside any request: a refresh started from it is not tracked by (and does not hold open) the page render that triggered it.
+const background = new AsyncResource("x407-snapshot-refresh");
+const current = (value: Snapshot): Snapshot => ({ ...value, now: new Date().toISOString() });
+
+// One read per request: the console layout and the page under it ask for the snapshot in the same render (React cache).
+// Across requests the live snapshot is kept for a few seconds (see snapshot-cache.ts); every write invalidates it.
 export const getSnapshot = cache(async (): Promise<Snapshot> => {
   if (dataMode() === "mock") return mockSnapshot();
   await connection(); // read at request time, never at build time (N5)
-  return liveSnapshot();
+  const hit = state.slot;
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (hit && age < FRESH_MS) return current(hit.value);
+  if (hit && age < STALE_MS) {
+    // Not awaited and not handed to after(): inside a page render after() held the response open until the refresh ended.
+    background.runInAsyncScope(() => void loadSnapshot(liveSnapshot).catch(() => undefined));
+    return current(hit.value);
+  }
+  return loadSnapshot(liveSnapshot);
 });

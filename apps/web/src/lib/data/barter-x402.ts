@@ -3,6 +3,7 @@ import { createPublicClient, createWalletClient, defineChain, http, isAddress, t
 import { privateKeyToAccount } from "viem/accounts";
 import { parseKey } from "./hedera";
 import { EngineError } from "./engine";
+import { invalidateSnapshot } from "./snapshot-cache";
 
 const chain = defineChain({ id: 296, name: "Hedera testnet", nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 }, rpcUrls: { default: { http: ["https://testnet.hashio.io/api"] } }, testnet: true });
 const rpc = () => process.env.HEDERA_RPC_URL?.trim() || "https://testnet.hashio.io/api";
@@ -81,6 +82,7 @@ export async function settleCredit(body: Record<string, unknown>, deps: CreditDe
       const estimated = await client!.estimateContractGas({ account, address: circle, abi: circleAbi, functionName: "registerVoucher", args });
       const gas = checkedGasLimit(estimated);
       const hash = await wallet.writeContract({ address: circle, abi: circleAbi, functionName: "registerVoucher", args, gas });
+      invalidateSnapshot(); // circle state changed
       const receipt = await client!.waitForTransactionReceipt({ hash });
       return { hash, ok: receipt.status === "success" };
     };

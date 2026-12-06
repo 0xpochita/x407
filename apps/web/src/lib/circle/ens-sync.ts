@@ -5,6 +5,7 @@ import { sepolia } from "viem/chains";
 import { EngineError, PARENT } from "../data/engine";
 import { dnsEncodeName, getSepoliaClient, listCreditSubnames, PERMISSIONED_RESOLVER_ABI, readTexts } from "../data/ens";
 import { mirror } from "../data/hedera";
+import { invalidateSnapshot } from "../data/snapshot-cache";
 import { CIRCLE_KEYS, planWrites, type Write } from "./ens-plan";
 import { members } from "./read";
 
@@ -43,6 +44,7 @@ export async function syncCircleEns() {
   const wallet = createWalletClient({ account, chain: sepolia, transport: http(process.env.SEPOLIA_RPC_URL) });
   const { request } = await client.simulateContract({ address: resolver, abi: PERMISSIONED_RESOLVER_ABI, functionName: "multicall", args: [setTextCalls(writes)], account });
   const txHash = await wallet.writeContract(request);
+  invalidateSnapshot(); // the records changed on chain, whatever the receipt says
   const receipt = await client.waitForTransactionReceipt({ hash: txHash, pollingInterval: 1_000 });
   if (receipt.status !== "success") throw new Error(`ENS multicall reverted: ${txHash}`);
   return { written: writes, txHash, left: all.length - writes.length };
