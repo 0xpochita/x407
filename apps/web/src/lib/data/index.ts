@@ -1,5 +1,6 @@
 // Server-only entry point: one snapshot for pages and one engine for route handlers.
 import { connection } from "next/server";
+import { cache } from "react";
 import { ASSET_CATALOG, catalogSummary } from "../circle/asset-catalog";
 import { dealList as circleDeals, listings as circleListings, matches as circleMatches } from "../circle/board";
 import { circleSnapshot } from "../circle/read";
@@ -78,18 +79,35 @@ export function toLedger(records: HcsRecord[]): LedgerEntry[] {
 }
 
 async function liveSnapshot(): Promise<Snapshot> {
-  const errors: string[] = [];
+  // Reads that do not depend on each other start together; `errors` keeps the order in which they were started.
+  const failed: { at: number; what: string }[] = [];
+  let started = 0;
   const attempt = async <T>(what: string, fn: () => Promise<T> | T, fallback: T): Promise<T> => {
+    const at = started++;
     try {
       return await fn();
     } catch (e) {
       console.error(`snapshot: ${what}`, e);
-      errors.push(`${what} unavailable`);
+      failed.push({ at, what: `${what} unavailable` });
       return fallback;
     }
   };
   const a = getAdapters();
-  const records = await attempt("HCS ledger", () => getEngine().read(), [] as HcsRecord[]);
+  const circleEnabled = Boolean(process.env.X407_CIRCLE_ADDRESS?.trim());
+  const agentId = Number(process.env.X407_ERC8004_AGENT_ID) || null;
+  const registry = ERC8004.registry as `0x${string}`;
+  const recordsRead = attempt("HCS ledger", () => getEngine().read(), [] as HcsRecord[]);
+  // STATUS qa-identity: DIPERBAIKI 2026-12-05 | unit LOLOS (identity.test.ts) | E2E BELUM
+  // x407 has identity records, not credit records.
+  const selfRead = attempt("ENS record of agent", () => getAgentIdentity(`agent.${PARENT}`, { erc8004Registry: registry, erc8004ChainId: 296, erc8004AgentId: agentId ? String(agentId) : undefined }), null);
+  const accountRead = attempt("x407 account", () => a.hedera.accountId(), "");
+  // Names registered through x407 (HCS) plus every live subname found on ENS.
+  const namedRead = attempt("ENS subname list", () => listCreditSubnames(), [] as string[]);
+  const balanceRead = attempt("balance", () => a.hedera.balanceHbar(), 0);
+  const feesRead = attempt("network fees", () => a.hedera.feesPaidHbar(), 0);
+  const topicRead = attempt("HCS topic", () => a.hcs.topicId(), "");
+  const circleRead = circleEnabled ? attempt("circle protocol", () => circleSnapshot(), null) : Promise.resolve(null);
+  const records = await recordsRead;
 
   const toAgent = (label: string, team: string, c: CreditRecord | null, extra: Partial<Agent>): Agent => ({
     label,
@@ -108,16 +126,11 @@ async function liveSnapshot(): Promise<Snapshot> {
     ...extra,
   });
 
-  // STATUS qa-identity: DIPERBAIKI 2026-12-05 | unit LOLOS (identity.test.ts) | E2E BELUM
-  // x407 has identity records, not credit records.
-  const agentId = Number(process.env.X407_ERC8004_AGENT_ID) || null;
-  const registry = ERC8004.registry as `0x${string}`;
-  const self = await attempt("ENS record of agent", () => getAgentIdentity(`agent.${PARENT}`, { erc8004Registry: registry, erc8004ChainId: 296, erc8004AgentId: agentId ? String(agentId) : undefined }), null);
+  const self = await selfRead;
   const pointsBack = !!agentId && !!self?.erc8004Verified && (await attempt("ERC-8004 registration", async () => registryPointsBack(await readRegistrationUri(registry, agentId), `agent.${PARENT}`, agentId), false));
-  const account = await attempt("x407 account", () => a.hedera.accountId(), "");
-  // Names registered through x407 (HCS) plus every live subname found on ENS.
+  const account = await accountRead;
   const registered = borrowersOf(records);
-  const named = await attempt("ENS subname list", () => listCreditSubnames(), [] as string[]);
+  const named = await namedRead;
   const internal = list(process.env.X407_INTERNAL_ACCOUNTS);
   const extra = named.map((n) => n.split(".")[0]).filter((label) => label !== "agent" && !registered.has(label));
   const everyone = [...registered.values(), ...extra.map((label) => ({ label, account: "", team: label, url: "", stream: "external-revenue" as const }))];
@@ -137,10 +150,9 @@ async function liveSnapshot(): Promise<Snapshot> {
   const epochs = epochsOf(records);
   const scored = agents.filter((x) => !x.isSelf);
   const average = scored.length ? Math.round(scored.reduce((s, x) => s + x.score, 0) / scored.length) : 0;
-  const balance = await attempt("balance", () => a.hedera.balanceHbar(), 0);
-  const circleEnabled = Boolean(process.env.X407_CIRCLE_ADDRESS?.trim());
+  const balance = await balanceRead;
   const [circleState, boardListings, boardMatches, boardDeals] = await Promise.all([
-    circleEnabled ? attempt("circle protocol", () => circleSnapshot(), null) : Promise.resolve(null),
+    circleRead,
     circleEnabled ? attempt("circle listings", () => circleListings(null, records), { decimals: 6, listings: [] }) : Promise.resolve({ decimals: 6, listings: [] }),
     circleEnabled ? attempt("circle matches", () => circleMatches(undefined, records), { decimals: 6, matches: [] }) : Promise.resolve({ decimals: 6, matches: [] }),
     circleEnabled ? attempt("circle deals", () => circleDeals(records), { decimals: 6, disputeWindow: 900, deals: [] }) : Promise.resolve({ decimals: 6, disputeWindow: 900, deals: [] }),
@@ -171,19 +183,20 @@ async function liveSnapshot(): Promise<Snapshot> {
     epoch: { id: epochs.current, openedAt: epochs.closed.at(-1)?.closedAt ?? records[0]?.ts ?? "", dueAt: epochs.closed.at(-1)?.dueAt ?? "" },
     balance,
     feeHbar: balance < Number(process.env.X407_CONSERVE_BELOW_HBAR || 20) ? CONSERVE_FEE : FEE_PER_LOAN,
-    hcsFees: await attempt("network fees", () => a.hedera.feesPaidHbar(), 0),
+    hcsFees: await feesRead,
     // No score history is stored yet, so only the current average is reported.
     avgScoreHistory: [average, average],
     now: new Date().toISOString(),
-    hcsTopic: await attempt("HCS topic", () => a.hcs.topicId(), ""),
+    hcsTopic: await topicRead,
     erc8004: { ...ERC8004, agentId },
     ...(circle && { circle }),
-    errors,
+    errors: failed.sort((x, y) => x.at - y.at).map((f) => f.what),
   };
 }
 
-export async function getSnapshot(): Promise<Snapshot> {
+// One read per request: the console layout and the page under it ask for the snapshot in the same render.
+export const getSnapshot = cache(async (): Promise<Snapshot> => {
   if (dataMode() === "mock") return mockSnapshot();
   await connection(); // read at request time, never at build time (N5)
   return liveSnapshot();
-}
+});

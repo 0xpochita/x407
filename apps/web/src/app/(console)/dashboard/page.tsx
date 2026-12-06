@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { HederaLogo } from "@/components/brand";
 import { ResolveBox } from "@/components/resolve-box";
 import { Avatar, Chip, PageHead, StatusPill, Hbar } from "@/components/ui";
@@ -58,7 +59,15 @@ function Bar({ value, color }: { value: number; color: string }) {
   );
 }
 
-export default async function DashboardPage() {
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<p className="p-6 text-sm text-muted">Reading ENS and Hedera…</p>}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+async function Dashboard() {
   const snapshot = await getSnapshot();
   const { agents, avgScoreHistory, epoch, hcsFees, ledger, mode, circle } = snapshot;
   const borrowers = agents.filter((a) => !a.isSelf);
@@ -76,7 +85,7 @@ export default async function DashboardPage() {
         <Chip>
           <HederaLogo className="size-3.5 text-fg" /> hedera:testnet
         </Chip>
-        <Chip>epoch {epoch.id}{mode === "live" && circle?.overview ? ` · circle #${circle.overview.currentEpoch} (${circle.overview.phase})` : ""}</Chip>
+        <Chip>credit epoch {epoch.id}{mode === "live" && circle?.overview ? ` · circle epoch ${circle.overview.currentEpoch} (${circle.overview.phase})` : ""}</Chip>
       </PageHead>
 
       <div className="grid gap-3 px-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
