@@ -12,6 +12,7 @@ import {MockAsset721, MockAsset1155, MockAssetToken, MockOwnable} from "../src/M
 
 /// @notice Deploys the contracts of the parity features without touching the live circle. Simulate without `--broadcast`.
 ///   MODE=addons  X407Deals + OwnershipEscrow (+ a MockOwnable for a demo) against the live circle X407_CIRCLE.
+///   MODE=circle  X407CircleV2 alone (a separate circle with auto-settle, voucher key, relayer fee, exit, reactivation); nothing else.
 ///   MODE=v2      a second circle with auto-settle (same token, new genesis, members must join again) plus the contracts
 ///                that are bound to a circle: AssetEscrow (+ allowlist of the live mocks), X407Bundles, X407Deals,
 ///                OwnershipEscrow. MockUSD and AccessGrantRegistry are shared with the live deployment.
@@ -24,7 +25,8 @@ contract DeployParity is Script {
         address arbiter = vm.envOr("ARBITER", msg.sender);
         vm.startBroadcast();
         address circle;
-        if (mode == keccak256("v2")) {
+        bool alone = mode == keccak256("circle");
+        if (mode == keccak256("v2") || alone) {
             address token = vm.envAddress("SETTLEMENT_TOKEN");
             IX407Circle.Params memory p = IX407Circle.Params({
                 limitBps: uint16(vm.envOr("LIMIT_BPS", uint256(8000))),
@@ -42,19 +44,23 @@ contract DeployParity is Script {
                     address(0)
                 )
             );
-            AssetEscrow escrow = new AssetEscrow(circle, msg.sender);
-            escrow.setAssetAllowed(vm.envAddress("MOCK_721"), true);
-            escrow.setAssetAllowed(vm.envAddress("MOCK_1155"), true);
-            escrow.setAssetAllowed(vm.envAddress("MOCK_TOKEN"), true);
             console.log("X407CircleV2      ", circle);
-            console.log("AssetEscrow      ", address(escrow));
-            console.log("X407Bundles      ", address(new X407Bundles(circle)));
+            if (!alone) {
+                AssetEscrow escrow = new AssetEscrow(circle, msg.sender);
+                escrow.setAssetAllowed(vm.envAddress("MOCK_721"), true);
+                escrow.setAssetAllowed(vm.envAddress("MOCK_1155"), true);
+                escrow.setAssetAllowed(vm.envAddress("MOCK_TOKEN"), true);
+                console.log("AssetEscrow      ", address(escrow));
+                console.log("X407Bundles      ", address(new X407Bundles(circle)));
+            }
         } else {
             circle = vm.envAddress("X407_CIRCLE");
         }
-        console.log("X407Deals        ", address(new X407Deals(circle, arbiter)));
-        console.log("OwnershipEscrow  ", address(new OwnershipEscrow(circle)));
-        if (mode != keccak256("v2")) console.log("MockOwnable      ", address(new MockOwnable(msg.sender, "x407 demo project")));
+        if (!alone) {
+            console.log("X407Deals        ", address(new X407Deals(circle, arbiter)));
+            console.log("OwnershipEscrow  ", address(new OwnershipEscrow(circle)));
+        }
+        if (mode == keccak256("addons")) console.log("MockOwnable      ", address(new MockOwnable(msg.sender, "x407 demo project")));
         vm.stopBroadcast();
     }
 }
