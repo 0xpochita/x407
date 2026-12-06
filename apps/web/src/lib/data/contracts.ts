@@ -55,9 +55,28 @@ export type HcsMessage = {
   legs?: HcsLeg[]; // "barter-*"
   scheduleId?: string; // "barter-*"
   proposal?: { limit: number; score: number; reason: string }; // "decision"
-  appraisal?: { price: number; low: number; high: number; confidence: number; verdict: string; assetClass: string }; // "appraisal" (mUSD)
+  appraisal?: {
+    price: number;
+    low: number;
+    high: number;
+    confidence: number;
+    verdict: string;
+    assetClass: string;
+    mode?: "rule" | "llm";
+    model?: string;
+    clamped?: boolean;
+    isolation?: "sandscale" | "not isolated";
+  }; // "appraisal" (mUSD)
   access?: { grantId: number; class: "C"; path: string; upstreamStatus: number; amount: string; settleTx?: string; secretSource: "vault" | "server-env" }; // "access" (class C broker call)
-  sandbox?: { inputHash: string; outputHash: string; sandboxId: string; runId: string }; // isolated run, hashed I/O
+  sandbox?: {
+    inputHash: string;
+    outputHash: string;
+    sandboxId: string;
+    runId: string;
+    rubricHash?: string;
+    llmRequestHash?: string;
+    llmResponseHash?: string;
+  }; // isolated run, hashed I/O
   ts: string; // ISO 8601
 };
 

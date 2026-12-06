@@ -41,6 +41,19 @@ export async function runIsolated(program: string, input: unknown, opts: Isolati
   }
 }
 
+export async function ensureAllowlistHost(host: string): Promise<{ allowed: boolean; reason?: string }> {
+  if (!process.env.SANDSCALE_API_KEY) return { allowed: false, reason: "SANDSCALE_API_KEY is not configured" };
+  try {
+    const sandscale = new Sandscale();
+    const policy = await sandscale.policy.get();
+    if (policy.egressAllowlist.includes(host)) return { allowed: true };
+    // Policy changes are made by an operator, never by the app at request time.
+    return { allowed: false, reason: `${host} is not on the Sandscale egress allowlist` };
+  } catch (e) {
+    return { allowed: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** Wraps a self-contained function `(input) => output` as a program that reads /workspace/input.json. */
 export function programFor(fn: (input: never) => unknown): string {
   return `globalThis.require = require;\nconst run = ${fn.toString()};\nconst input = JSON.parse(require("fs").readFileSync("/workspace/input.json", "utf8"));\nprocess.stdout.write(JSON.stringify(run(input)));\n`;
