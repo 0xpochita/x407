@@ -51,5 +51,28 @@
       "tx": "0x98d59964171234446437c215ffaecf032edbb78f076a5acbbc95b3ef7313ca82",
       "hashscan": "https://hashscan.io/testnet/contract/0x0359e8c7b8dbdb6f94fc013feefc44dfea113e22"
     }
+  },
+  "governanceDemo": {
+    "note": "Separate gated demo circle; main X407Circle (0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87) stays open (owner 0x0).",
+    "delaySeconds": 15,
+    "proposerExecutor": "0x4d1ac051662b3a70eeb254810267d33956d83c73",
+    "TimelockController": {
+      "address": "0xD9815FCE3e358557dEFe10765d28a4FEe935A5d7",
+      "tx": "0x6c15d4077d0f7d1dd6227f39d4ffb0321ccd21ba1f81486847451edbe82777ff",
+      "hashscan": "https://hashscan.io/testnet/contract/0xD9815FCE3e358557dEFe10765d28a4FEe935A5d7"
+    },
+    "X407Circle": {
+      "address": "0x7087c8502De79DBdb249d5F58F37f40F4fDc5365",
+      "tx": "0x0a26fdeee7eab0bd1bf569d9ffc860eb9d0e68517ca4ffc26e157b6fabfdd9f9",
+      "hashscan": "https://hashscan.io/testnet/contract/0x7087c8502De79DBdb249d5F58F37f40F4fDc5365"
+    },
+    "scheduleTx": {
+      "tx": "0x20c7ad32bfe96316ef2c228bdd9c89abd2ef65d818fa4ffd9825de96dfc140cf",
+      "hashscan": "https://hashscan.io/testnet/transaction/0x20c7ad32bfe96316ef2c228bdd9c89abd2ef65d818fa4ffd9825de96dfc140cf"
+    },
+    "executeTx": {
+      "tx": "0xdf1cced65eef1e95e9f188c8205bbb0f83e0b17e8c5d6e6b488365b5cfa4761b",
+      "hashscan": "https://hashscan.io/testnet/transaction/0xdf1cced65eef1e95e9f188c8205bbb0f83e0b17e8c5d6e6b488365b5cfa4761b"
+    }
   }
 }
