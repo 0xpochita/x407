@@ -154,6 +154,20 @@
       "settleFromStakeEpoch2": "0x342ae5dd3e110074141073c46735d97b54fa74b9aa41d0796e47fea023684846",
       "settleFromStakeEpoch3": "0xeec7dc303bd7cbcd50a64e16a75353cfd45539313c827da96e8c6d41caa5e915"
     },
-    "result": "The debtor opted in to auto-settle and never paid. After Final, settleFromStake paid the creditor 10 mUSD (epoch 2) and 2 mUSD (epoch 3) from the debtor's free stake (20 \u2192 10 \u2192 8 mUSD); the debtor stayed Active, loss 0, settled history 0. The old voucher key was refused after the rotation (BadSignature, checked with eth_call, no transaction)."
+    "result": "The debtor opted in to auto-settle and never paid. After Final, settleFromStake paid the creditor 10 mUSD (epoch 2) and 2 mUSD (epoch 3) from the debtor's free stake (20 \u2192 10 \u2192 8 mUSD); the debtor stayed Active, loss 0, settled history 0. The old voucher key was refused after the rotation (BadSignature, checked with eth_call, no transaction).",
+    "round2": {
+      "note": "Second demo on the same circle (epochs 10-13): default without auto-settle, reactivation, and an exit submitted by a relayer with a signed maximum fee. Script apps/web/scripts/circle-v2-demo-2.ts.",
+      "txs": {
+        "memberTurnsAutoSettleOff": "0x147aaf01d5706c593ff1d572024c9f9609c30801772845928105e8457c40c694",
+        "registerVoucherEpoch10_3musd": "0x98b9f6577d0222c7ab186fb0b525c4fc01bafedad22d0c84e11b427fd7809326",
+        "memberCashSettleEpoch10": "0x3c8eb7c476d9120cf5f17bf7a7fbec240756196a4c0731c4ba4f42f97b2bf998",
+        "registerVoucherEpoch11_5musd": "0xae85edb44e713439c6c6834add33130a7ae49237f5246fabef3f248241a9fb22",
+        "settleFromStakeEpoch11": "0x0de84214ef126e878ff67b72a567e375538cb18040e143411a62b0dfe9c3013f",
+        "reactivate": "0x851be8db2edb2168423e2944eee48b14ebe87888861a0af6bb70cf4236079cfc",
+        "requestExitFor": "0xe4d2afd4d59afbbc5a2e91d5621ec805277a40d96fcf09315db4721e93d97f44",
+        "completeExitFor": "0x9b94a90fe979d4e01f00dfe73a30598cfa4a474cec514698ec44601e01370e5e"
+      },
+      "result": "Cash payment of 3 mUSD raised the settled history to 3 (limit 6.7 with stake 8). The member did not pay a 5 mUSD voucher and was not opted in: settleFromStake took 5 from the stake (8 \u2192 3), status Suspended, limit 0, defaulted 5, loss 0. reactivate(1 mUSD) was refused (StakeTooLow, eth_call); reactivate(7 mUSD) gave stake 10, status Active, history 0 and limit 8.0 (stake \u00d7 80%, no growth from the old history). The member then signed an exit request and an exit completion with a maximum fee of 0.05 mUSD; the relayer (TEST) submitted both with a fee of 0.04 mUSD each (taken from the stake); after the exit epoch was Final the member received 9.92 mUSD (stake 9.96 minus the fee), status None. repayLoss was not shown: with limitBps 8000 the stake always covers a default here, so no loss arises (NothingToRepay, eth_call); it is covered by Foundry tests."
+    }
   }
 }
