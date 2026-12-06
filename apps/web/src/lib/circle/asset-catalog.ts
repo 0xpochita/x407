@@ -120,7 +120,7 @@ export const ASSET_CATALOG: CatalogEntry[] = [
     ["consulting", "Consulting time", "mentoring slot", "D", "supported"],
     ["own-community", "Access to one's own paid community", "premium group", "B", "roadmap"],
     ["own-newsletter", "Own newsletter or archive", "paid archive access", "B", "roadmap"],
-    ["beta-invite", "Beta invite code", "early product access", "C", "supported", "product terms"],
+    ["beta-invite", "Beta invite code", "early product access; a demo code was sold live (encrypted, key released after the voucher)", "C", "demonstrated", "product terms"],
     ["product-testing", "Product testing and reports", "app test and report", "D", "supported", "covert paid reviews are refused"],
     ["own-data", "Own data", "anonymized fitness history", "D", "supported", "own data only, anonymized"],
     ["home-device-capacity", "Home device capacity", "idle device for compute", "D", "supported"],
