@@ -1,16 +1,17 @@
 // Server-only: listings, accepts and handovers on HCS (type "offer", reason = the signed entry as JSON).
 import { checkCircleVoucher, verifyVoucher, type Voucher } from "@x407/sdk/barter";
-import { keccak256, toBytes, type Address, type Hex } from "viem";
+import { isAddress, keccak256, toBytes, type Address, type Hex } from "viem";
 import { dataMode, getAdapters } from "../data/adapters";
 import { circleAddress, publicClient, unwrapVoucherPayload } from "../data/barter-x402";
 import type { HcsRecord } from "../data/contracts";
 import { EngineError } from "../data/engine";
+import { circleAbi } from "./abi";
 import {
   acceptText, agreeText, counterId, counterText, deliveredText, handoverText, notReady, offChain, replayBoard, signedBy, takedownText, verdictText,
-  type Counter, type Deal, type Entry, type Verdict,
+  type CodeVault, type Counter, type Deal, type Entry, type Verdict,
 } from "./deals";
 import {
-  decryptPayload, keyCommitment, verifyFileCheatingProof,
+  decryptPayload, encryptPayload, keyCommitment, verifyFileCheatingProof,
   type CheatingProofInput, type MerkleStep, type SealedKeyEnvelope,
 } from "./digital-delivery";
 import { legsOf, listingId, matchListings, open, parseListing, signedBySeller, signingText, type Signed } from "./listings";
@@ -21,7 +22,6 @@ const now = () => Math.floor(Date.now() / 1000);
 const live = () => dataMode() === "live";
 const member = (address: Address) => (live() ? isMember(address) : Promise.resolve(true));
 const MOCK_CIRCLE = "0x0000000000000000000000000000000000000407" as Address;
-const MOCK_TOKEN = "0x0000000000000000000000000000000000000409" as Address;
 
 type StoredPayload = {
   ciphertext: Hex;
@@ -39,6 +39,59 @@ const deliveryVault = new Map<string, StoredPayload>();
 const usedCodeFingerprints = new Set<string>();
 const inFlightListingLocks = new Set<string>();
 const inFlightDisputes = new Set<string>();
+
+function serverVaultKey(): Hex | null {
+  const secret = process.env.X407_CODE_VAULT_KEY || process.env.X407_RELAYER_PRIVATE_KEY || process.env.HEDERA_PRIVATE_KEY || process.env.OPERATOR_TOKEN;
+  return secret ? keccak256(toBytes(`x407:code-vault:1:${secret}`)) : null;
+}
+
+async function persistCodeVaultToHcs(id: string, entry: Pick<StoredPayload, "ciphertext" | "iv" | "tag" | "key">) {
+  const vKey = serverVaultKey();
+  if (!live() || !vKey) return;
+  let wrappedKey: CodeVault["wrappedKey"];
+  if (entry.key) {
+    const w = encryptPayload(toBytes(entry.key), vKey);
+    wrappedKey = { ciphertext: w.ciphertext, iv: w.iv, tag: w.tag };
+  }
+  const msg: CodeVault = {
+    kind: "code-vault",
+    deal: id,
+    ciphertext: entry.ciphertext,
+    iv: entry.iv,
+    tag: entry.tag,
+    ...(wrappedKey && { wrappedKey }),
+  };
+  if (Buffer.byteLength(JSON.stringify(msg), "utf8") <= 820) {
+    await publish(msg);
+  }
+}
+
+function loadCodeVaultFromEntries(entries: Entry[], id: string, seller: string, expectedKeyComm?: string): StoredPayload | undefined {
+  const match = [...entries].reverse().find((e): e is CodeVault => e.kind === "code-vault" && e.deal === id);
+  if (!match) return undefined;
+  let key: Hex | undefined;
+  const vKey = serverVaultKey();
+  if (match.wrappedKey && vKey) {
+    try {
+      const rawKey = decryptPayload(
+        { ciphertext: match.wrappedKey.ciphertext as Hex, iv: match.wrappedKey.iv as Hex, tag: match.wrappedKey.tag as Hex },
+        vKey,
+      );
+      key = `0x${Buffer.from(rawKey).toString("hex")}` as Hex;
+    } catch {
+      key = undefined;
+    }
+  }
+  return {
+    ciphertext: match.ciphertext as Hex,
+    iv: match.iv as Hex,
+    tag: match.tag as Hex,
+    ciphertextHash: keccak256(match.ciphertext as Hex).toLowerCase() as Hex,
+    ...(key && { key }),
+    ...(expectedKeyComm && { keyCommitment: expectedKeyComm as Hex }),
+    seller,
+  };
+}
 
 async function withLock<T>(locks: Set<string>, keys: string[], message: string, fn: () => Promise<T>): Promise<T> {
   for (const k of keys) if (locks.has(k)) throw new EngineError(message, 409);
@@ -68,7 +121,7 @@ export async function board(prefetched?: HcsRecord[]) {
   const { deals, takenDown } = replayBoard(listings, entries);
   const taken = new Set(deals.map((d) => d.id));
   const counters = entries.filter((e): e is Counter & { at: number } => e.kind === "counter");
-  return { all: listings, open: open(listings, now()).filter((l) => !taken.has(l.id) && !takenDown.has(l.id)), deals, counters, takenDown };
+  return { all: listings, open: open(listings, now()).filter((l) => !taken.has(l.id) && !takenDown.has(l.id)), deals, counters, takenDown, entries };
 }
 
 /** Seconds a buyer has to confirm or dispute an off-chain delivery. */
@@ -191,13 +244,17 @@ export async function addListing(raw: Record<string, unknown>) {
           throw new EngineError("This code has already been sold or refuted", 409);
         }
       }
-      deliveryVault.set(id, {
+      const vaultEntry: StoredPayload = {
         ...enc,
         ...(keyHex && { key: keyHex }),
         ...(listing.keyCommitment && { keyCommitment: listing.keyCommitment }),
         ...(codeFingerprint && { codeFingerprint }),
         seller: listing.seller,
-      });
+      };
+      deliveryVault.set(id, vaultEntry);
+      const seq = await publish({ ...listing, id, signature });
+      await persistCodeVaultToHcs(id, vaultEntry);
+      return { id, sequenceNumber: seq };
     }
 
     return { id, sequenceNumber: await publish({ ...listing, id, signature }) };
@@ -374,16 +431,20 @@ export async function markDelivered(id: string, raw: Record<string, unknown>) {
     }
 
     const finalCiphertextHash = rawCiphertextHash ?? (payloadInput !== undefined ? stored?.ciphertextHash : undefined);
+    const seq = await publish({
+      kind: "delivered",
+      deal: id,
+      evidence,
+      ...(sealedKey && { sealedKey }),
+      ...(finalCiphertextHash && { ciphertextHash: finalCiphertextHash }),
+      signature,
+    });
+    if (stored && stored.ciphertext !== "0x") {
+      await persistCodeVaultToHcs(id, stored);
+    }
     return {
       deal: id,
-      sequenceNumber: await publish({
-        kind: "delivered",
-        deal: id,
-        evidence,
-        ...(sealedKey && { sealedKey }),
-        ...(finalCiphertextHash && { ciphertextHash: finalCiphertextHash }),
-        signature,
-      }),
+      sequenceNumber: seq,
       disputeUntil: now() + disputeWindow(),
     };
   });
@@ -391,6 +452,7 @@ export async function markDelivered(id: string, raw: Record<string, unknown>) {
 
 export type ReleaseDeps = {
   verifyVoucher?: (p: { deal: Deal; payment: unknown }) => Promise<{ ok: true; voucherHash: Hex } | { ok: false; reason: string }>;
+  token?: () => Promise<Address>;
 };
 
 function parseMockVoucher(payment: unknown, expectedBuyer: string, expectedSeller: string, minAmount: string) {
@@ -428,13 +490,19 @@ export async function releaseCodeKey(id: string, raw: Record<string, unknown>, d
 
   const payment = raw.paymentPayload ?? raw;
   let voucherHash: Hex;
+  // STATUS B-LIVE-CODE: DIPERBAIKI 2026-12-06 | unit LOLOS (marketplace.test.ts) | E2E BELUM
   if (deps.verifyVoucher) {
     const res = await deps.verifyVoucher({ deal: preDeal, payment });
     if (!res.ok) throw new EngineError(res.reason || "Invalid voucher", 402);
     voucherHash = res.voucherHash;
   } else if (live()) {
     const circle = circleAddress();
-    const token = (process.env.X407_TOKEN_ADDRESS || MOCK_TOKEN) as Address;
+    const envToken = process.env.X407_TOKEN_ADDRESS;
+    const token = deps.token
+      ? await deps.token()
+      : envToken && isAddress(envToken)
+        ? envToken
+        : await publicClient().readContract({ address: circle, abi: circleAbi, functionName: "token" });
     const res = await checkCircleVoucher(publicClient(), unwrapVoucherPayload(payment), {
       circle,
       seller: preDeal.seller as Address,
@@ -461,7 +529,7 @@ export async function releaseCodeKey(id: string, raw: Record<string, unknown>, d
     assertCodeExclusive(state, { id, ciphertextHash: deal.ciphertextHash, keyCommitment: deal.keyCommitment });
 
     // Check that the ciphertext exists and matches the listing commitment before releasing the key.
-    const stored = deliveryVault.get(id);
+    const stored = deliveryVault.get(id) ?? loadCodeVaultFromEntries(state.entries, id, deal.seller, deal.keyCommitment);
     if (!stored || stored.ciphertext === "0x" || keccak256(stored.ciphertext).toLowerCase() !== deal.ciphertextHash!.toLowerCase()) {
       throw new EngineError("Encrypted code ciphertext is missing or does not match listing commitment", 409);
     }

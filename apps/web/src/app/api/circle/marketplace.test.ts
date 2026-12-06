@@ -14,11 +14,13 @@ const prevData = process.env.X407_DATA;
 const prevCircle = process.env.X407_CIRCLE_ADDRESS;
 const prevBundles = process.env.X407_BUNDLES_ADDRESS;
 const prevWindow = process.env.X407_DISPUTE_WINDOW_S;
+const prevOp = process.env.OPERATOR_TOKEN;
 
 process.env.X407_DATA = "mock";
 delete process.env.X407_CIRCLE_ADDRESS;
 delete process.env.X407_BUNDLES_ADDRESS;
 process.env.X407_DISPUTE_WINDOW_S = "900";
+delete process.env.OPERATOR_TOKEN;
 
 const { GET: getListings, POST: postListing } = await import("./listings/route");
 const { DELETE: deleteListing } = await import("./listings/[id]/route");
@@ -390,7 +392,7 @@ try {
     const relRes = await json<{ deal: string; key: Hex; ciphertext: Hex; iv: Hex; tag: Hex }>(
       await postRelease(post(`http://localhost/api/circle/deals/${id}/release`, validPayment), ctx(id)),
     );
-    assert.equal(relRes.status, 200);
+    assert.equal(relRes.status, 200, JSON.stringify(relRes.data));
     assert.equal(relRes.data.key, key);
     assert.equal(Buffer.from(decryptPayload(relRes.data, relRes.data.key)).toString("utf8"), codeText);
 
@@ -589,6 +591,45 @@ try {
     }
   }
 
+  // 8) Stateless code-vault recovery from HCS when in-memory deliveryVault is cold (e.g., secondary serverless instance)
+  {
+    process.env.OPERATOR_TOKEN = "mock-vault-secret";
+    const { keccak256: k256, toBytes: tb } = await import("viem");
+    const key = `0x${randomBytes(32).toString("hex")}` as Hex;
+    const codeText = "COLD-INSTANCE-RECOVERED-CODE";
+    const enc = encryptPayload(Buffer.from(codeText, "utf8"), key);
+    const { id } = await makeListing({
+      offer: "Cold vault code", assetType: "beta-invite", assetClass: "C", value: "150000",
+      keyCommitment: keyCommitment(key), ciphertextHash: enc.ciphertextHash,
+    });
+    const accSig = await buyer.signMessage({ message: acceptText(id, buyer.address) });
+    assert.equal((await postAccept(post(`http://localhost/api/circle/listings/${id}/accept`, { buyer: buyer.address, signature: accSig }), ctx(id))).status, 200);
+
+    // Seed a server-wrapped code-vault entry directly onto HCS (without touching in-memory deliveryVault).
+    const vKey = k256(tb(`x407:code-vault:1:${process.env.OPERATOR_TOKEN}`));
+    const wrapped = encryptPayload(tb(key), vKey);
+    await getAdapters().hcs.publish({
+      v: 1,
+      type: "offer",
+      stream: "internal-ledger",
+      epoch: 1,
+      reason: JSON.stringify({
+        kind: "code-vault",
+        deal: id,
+        ciphertext: enc.ciphertext,
+        iv: enc.iv,
+        tag: enc.tag,
+        wrappedKey: { ciphertext: wrapped.ciphertext, iv: wrapped.iv, tag: wrapped.tag },
+      }),
+      ts: new Date().toISOString(),
+    });
+    const relRes = await json<{ key: Hex; ciphertext: Hex; iv: Hex; tag: Hex }>(
+      await postRelease(post(`http://localhost/api/circle/deals/${id}/release`, await signPayment(BigInt(150_000), BigInt(5))), ctx(id)),
+    );
+    assert.equal(relRes.status, 200, JSON.stringify(relRes.data));
+    assert.equal(Buffer.from(decryptPayload(relRes.data, relRes.data.key)).toString("utf8"), codeText);
+  }
+
   console.log("marketplace e2e ok");
 } finally {
   if (prevData === undefined) delete process.env.X407_DATA;
@@ -599,4 +640,6 @@ try {
   else process.env.X407_BUNDLES_ADDRESS = prevBundles;
   if (prevWindow === undefined) delete process.env.X407_DISPUTE_WINDOW_S;
   else process.env.X407_DISPUTE_WINDOW_S = prevWindow;
+  if (prevOp === undefined) delete process.env.OPERATOR_TOKEN;
+  else process.env.OPERATOR_TOKEN = prevOp;
 }
