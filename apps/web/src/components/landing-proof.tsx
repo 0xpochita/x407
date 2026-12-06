@@ -141,10 +141,10 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
     pushAddr(e.creditor);
   }
 
-  const cx = 300;
-  const cy = 198;
+  const cx = 260;
+  const cy = 176;
   const n = Math.max(orderedAddrs.length, 1);
-  const radius = n === 2 ? 136 : n <= 3 ? 112 : 126;
+  const radius = n === 2 ? 124 : n <= 3 ? 102 : n === 5 ? 122 : 114;
 
   const nodes: RingNode[] = orderedAddrs.map((addr, i) => {
     const angle = n === 2 ? (i === 0 ? Math.PI : 0) : (i / n) * Math.PI * 2 - Math.PI / 2;
@@ -186,7 +186,7 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
         ny = oy / oLen;
       }
 
-      const curve = n === 2 ? 148 : n >= 4 ? 18 : 26;
+      const curve = n === 2 ? 132 : n >= 4 ? 18 : 24;
       const ctrlX = mx + nx * curve;
       const ctrlY = my + ny * curve;
 
@@ -204,8 +204,14 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
 
       const qx = 0.25 * sx + 0.5 * ctrlX + 0.25 * ex;
       const qy = 0.25 * sy + 0.5 * ctrlY + 0.25 * ey;
-      const lx = qx + nx * (n === 2 ? 26 : 24);
-      const ly = qy + ny * (n === 2 ? 26 : 22);
+      // Offset the static edge pill far enough along the outward normal so the moving black pill and node boxes never overlap it.
+      const baseOffset = n === 5 && ny > 0.75 ? 64 : n === 2 ? 32 : 30;
+      const offset = Math.max(
+        baseOffset,
+        Math.min(68 / Math.max(Math.abs(nx), 0.01), (n === 5 && ny > 0.75 ? 64 : 32) / Math.max(Math.abs(ny), 0.01)),
+      );
+      const lx = qx + nx * offset;
+      const ly = qy + ny * offset;
 
       const clearedPct = e.cumulativeNum > 0 ? Math.max(0, Math.min(100, (e.clearedNum / e.cumulativeNum) * 100)) : 0;
       const fullyCleared = e.cashNum <= 0 && e.remainingNum <= 0 && e.clearedNum > 0;
@@ -217,8 +223,8 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
         d: `M${sx.toFixed(1)} ${sy.toFixed(1)} Q${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`,
         qx,
         qy,
-        lx: Math.max(58, Math.min(542, lx)),
-        ly: Math.max(24, Math.min(372, ly)),
+        lx: Math.max(54, Math.min(466, lx)),
+        ly: Math.max(22, Math.min(362, ly)),
         clearedPct,
         fullyCleared,
         pillText,
@@ -277,7 +283,7 @@ function RingGraph({ proof }: { proof: LandingProof }) {
     return () => cancelAnimationFrame(raf);
   }, [safeCycle, safeIdx, playing, edges.length, cycleCount]);
 
-  const packetW = current ? Math.max(44, current.pillText.length * 6 + 12) : 48;
+  const packetW = current ? Math.max(60, current.pillText.length * 9.5 + 18) : 60;
 
   return (
     <div className="flex min-w-0 flex-col border border-[#111]/20 bg-white/60">
@@ -332,7 +338,7 @@ function RingGraph({ proof }: { proof: LandingProof }) {
 
       {edges.length > 0 ? (
         <>
-          <svg viewBox="0 0 600 400" className="block h-auto w-full" role="img" aria-label={`Epoch ${r.epoch} cleared barter cycle ring`}>
+          <svg viewBox="0 0 520 388" className="block h-auto w-full" role="img" aria-label={`Epoch ${r.epoch} cleared barter cycle ring`}>
             <defs>
               <pattern id={`${uid}-grid`} width="16" height="16" patternUnits="userSpaceOnUse">
                 <circle cx="1" cy="1" r="0.8" fill="#111" opacity="0.12" />
@@ -345,16 +351,16 @@ function RingGraph({ proof }: { proof: LandingProof }) {
               </marker>
             </defs>
 
-            <rect width="600" height="400" fill={`url(#${uid}-grid)`} />
+            <rect width="520" height="388" fill={`url(#${uid}-grid)`} />
 
             {/* Subtle cycle summary watermark at ring center */}
-            <g transform="translate(300 198)">
-              <circle r="48" fill="#fff" fillOpacity="0.9" stroke="#111" strokeOpacity="0.22" strokeDasharray="3 3" />
-              <text y="-5" textAnchor="middle" className="fill-[#0a7d3e] text-[14px] font-semibold">
+            <g transform="translate(260 176)">
+              <circle r="60" fill="#fff" fillOpacity="0.9" stroke="#111" strokeOpacity="0.22" strokeDasharray="3 3" />
+              <text y="-6" textAnchor="middle" className="fill-[#0a7d3e] text-[16.5px] font-semibold sm:text-[13.5px]">
                 {cycleCount > 1 && activeCycle ? `C${safeCycle + 1} · ${activeCycle.size}-node` : r.ratioPct === null ? "0%" : `${r.ratioPct}%`}
               </text>
-              <text y="12" textAnchor="middle" className="fill-[#555] text-[10px]">
-                {cycleCount > 1 && activeCycle ? `${activeCycle.cleared} mUSD cleared` : `${r.cleared} mUSD cleared`}
+              <text y="14" textAnchor="middle" className="fill-[#555] text-[15.5px] sm:text-[10.5px]">
+                {cycleCount > 1 && activeCycle ? `${activeCycle.cleared} mUSD` : `${r.cleared} mUSD`}
               </text>
             </g>
 
@@ -401,7 +407,7 @@ function RingGraph({ proof }: { proof: LandingProof }) {
             {edges.map((e, i) => {
               const on = i === safeIdx;
               const label = e.cashNum > 0 ? `${e.cleared}+${e.cash}` : `${e.cleared}`;
-              const w = Math.max(46, label.length * 7.6 + 16);
+              const w = Math.max(58, label.length * 10.5 + 22);
               return (
                 <g
                   key={`lbl-${safeCycle}-${e.debtor}-${e.creditor}-${i}`}
@@ -410,15 +416,15 @@ function RingGraph({ proof }: { proof: LandingProof }) {
                   onClick={() => setCursor({ cycle: safeCycle, edge: i })}
                   onMouseEnter={() => setCursor({ cycle: safeCycle, edge: i })}
                 >
-                  <rect x={-w / 2} y="-12" width={w} height="22" rx="3" fill="#fff" stroke="#111" strokeOpacity={on ? 0.95 : 0.25} strokeWidth={on ? 1.4 : 1} />
+                  <rect x={-w / 2} y="-14" width={w} height="27" rx="3" fill="#fff" stroke="#111" strokeOpacity={on ? 0.95 : 0.25} strokeWidth={on ? 1.4 : 1} />
                   {e.cashNum > 0 ? (
-                    <text y="3" textAnchor="middle" className="text-[11px] font-semibold">
+                    <text y="5" textAnchor="middle" className="text-[16px] font-semibold sm:text-[11.5px]">
                       <tspan fill="#0a7d3e">{e.cleared}</tspan>
                       <tspan fill="#888">+</tspan>
                       <tspan fill="#111">{e.cash}</tspan>
                     </text>
                   ) : (
-                    <text y="3" textAnchor="middle" className="fill-[#0a7d3e] text-[11px] font-semibold">
+                    <text y="5" textAnchor="middle" className="fill-[#0a7d3e] text-[16px] font-semibold sm:text-[11.5px]">
                       {e.cleared}
                     </text>
                   )}
@@ -439,11 +445,11 @@ function RingGraph({ proof }: { proof: LandingProof }) {
                       <MemberAvatar address={node.address} label={node.label} suspended={node.status === "Suspended"} size={22} />
                     </div>
                   </foreignObject>
-                  <rect x="-32" y="27" width="64" height="27" rx="3" fill="#fff" fillOpacity="0.92" stroke="#111" strokeOpacity={on ? 0.45 : 0.15} strokeWidth="0.8" />
-                  <text y="39" textAnchor="middle" className="fill-[#111] text-[11px] font-semibold">
+                  <rect x="-44" y="26" width="88" height="36" rx="3" fill="#fff" fillOpacity="0.94" stroke="#111" strokeOpacity={on ? 0.45 : 0.15} strokeWidth="0.8" />
+                  <text y="42" textAnchor="middle" className="fill-[#111] text-[16.5px] font-semibold sm:text-[11.5px]">
                     {tag}
                   </text>
-                  <text y="50" textAnchor="middle" className="fill-[#777] text-[9.5px]">
+                  <text y="57" textAnchor="middle" className="fill-[#777] text-[15.5px] sm:text-[10px]">
                     {sub}
                   </text>
                 </g>
@@ -453,8 +459,8 @@ function RingGraph({ proof }: { proof: LandingProof }) {
             {/* Moving black token pill along active edge */}
             {current && (
               <g ref={packetRef} transform={`translate(${current.qx.toFixed(1)} ${current.qy.toFixed(1)})`}>
-                <rect x={-packetW / 2} y="-10" width={packetW} height="19" rx="3" fill="#111" />
-                <text y="3" textAnchor="middle" className="fill-[#ededed] text-[9.5px]">
+                <rect x={-packetW / 2} y="-12" width={packetW} height="24" rx="3" fill="#111" />
+                <text y="5" textAnchor="middle" className="fill-[#ededed] text-[15.5px] sm:text-[10.5px]">
                   {current.pillText}
                 </text>
               </g>
@@ -470,7 +476,7 @@ function RingGraph({ proof }: { proof: LandingProof }) {
             >
               {playing ? "❚❚ pause" : "▶ play"}
             </button>
-            <div className="min-w-0 flex-1 truncate" aria-live="polite">
+            <div className="min-w-0 flex-1 basis-48 leading-snug" aria-live="polite">
               <span className="text-[#999]">
                 &gt; {cycleCount > 1 ? `[C${safeCycle + 1} · ${safeIdx + 1}/${edges.length}] ` : `[${String(safeIdx + 1).padStart(2, "0")}/${String(edges.length).padStart(2, "0")}] `}
               </span>
@@ -481,7 +487,7 @@ function RingGraph({ proof }: { proof: LandingProof }) {
               <span className="text-[#0a7d3e]">{activeCycle ? activeCycle.amount : current.cleared} clr</span>
               {current.cashNum > 0 && <span className="text-[#333]"> + {current.cash} cash</span>}
             </div>
-            <div className="flex gap-1">
+            <div className="flex shrink-0 gap-1">
               {edges.map((_, i) => (
                 <button
                   type="button"
@@ -507,14 +513,17 @@ function MembersCard({ proof }: { proof: LandingProof }) {
   const [selected, setSelected] = useState(0);
   const chips = proof.members.chips;
   const activeChip = chips[selected % Math.max(chips.length, 1)];
+  const r = proof.report;
 
   return (
     <div className="flex min-w-0 flex-col border border-[#111]/20 bg-white/60">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111]/15 px-4 py-2.5">
         <div className={labelCls}>
-          MEMBERS · {proof.members.active} ACTIVE · {proof.members.suspended} SUSPENDED
+          MEMBERS · CIRCLE STATUS
         </div>
-        <div className="text-[11px] tabular-nums text-[#555]">{proof.members.total} total</div>
+        <div className="text-[11px] tabular-nums text-[#555]">
+          {proof.members.active} active · {proof.members.suspended} suspended · {proof.members.total} total
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-3 lg:grid-cols-2">
@@ -527,6 +536,7 @@ function MembersCard({ proof }: { proof: LandingProof }) {
               key={m.address}
               onClick={() => setSelected(i)}
               onMouseEnter={() => setSelected(i)}
+              title={susp ? "Circle status Suspended from an earlier epoch default test (limit 0)" : `Circle status: ${m.status}`}
               className={`flex min-w-0 items-center gap-2 border px-2.5 py-2 text-left transition ${
                 isSel
                   ? "border-solid border-[#111] bg-white"
@@ -538,7 +548,7 @@ function MembersCard({ proof }: { proof: LandingProof }) {
               <div className="relative shrink-0">
                 <MemberAvatar address={m.address} label={m.label} suspended={susp} size={22} />
                 <span
-                  aria-label={m.status}
+                  aria-label={`Circle status: ${m.status}`}
                   className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-1 ring-white ${statusDotCls(m.status)}`}
                 />
               </div>
@@ -555,14 +565,23 @@ function MembersCard({ proof }: { proof: LandingProof }) {
 
       {activeChip && (
         <div className="mt-auto border-t border-[#111]/15 px-4 py-2.5 text-xs">
-          <div className="truncate" aria-live="polite">
+          <div className="leading-snug break-words" aria-live="polite">
             <span className="text-[#999]">&gt; </span>
             <span className="font-semibold">{activeChip.label ?? activeChip.short}</span>
             <span className="text-[#555]">
               {" "}
-              · {activeChip.status} · stake {activeChip.stake} · limit {activeChip.limit} mUSD
+              · circle: {activeChip.status} · stake {activeChip.stake} · limit {activeChip.limit} mUSD
             </span>
           </div>
+          {proof.members.suspended > 0 && (
+            <p className="mt-1.5 text-[11px] leading-snug text-[#555]">
+              {r && Number(r.slashed) === 0
+                ? `Suspended accounts are older demo accounts from earlier epochs; nobody was slashed in epoch ${r.epoch}.`
+                : r
+                  ? `Suspended accounts hold limit 0 (${r.slashed} mUSD slashed in epoch ${r.epoch}).`
+                  : "Suspended accounts are older demo accounts from earlier epochs."}
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-[#555]">
             <span className="border border-[#111]/15 bg-[#ededed] px-1.5 py-0.5">
               limit {proof.limitPct}% stake + {proof.growthPct}% settled
@@ -602,11 +621,11 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
 
     const tick = (t: number) => {
       const p = Math.min(1, (t - start) / dur);
-      // Travel cleanly in open wire gaps before & after the branch box (0.2..0.8 of each leg)
+      // Travel cleanly in the center gap of each wire so the pill never touches adjacent node boxes
       const pt =
         p < 0.5
-          ? pIn.getPointAtLength((0.25 + (p * 2) * 0.5) * l1)
-          : pOut.getPointAtLength((0.25 + ((p - 0.5) * 2) * 0.5) * l2);
+          ? pIn.getPointAtLength((0.42 + (p * 2) * 0.16) * l1)
+          : pOut.getPointAtLength((0.42 + ((p - 0.5) * 2) * 0.16) * l2);
       g.setAttribute("transform", `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
       if (t - start < dur + hold) {
         raf = requestAnimationFrame(tick);
@@ -620,7 +639,7 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
 
   const isCredit = branch === "credit";
   const pillLabel = isCredit ? "IOU" : "HBAR";
-  const pillW = isCredit ? 42 : 56;
+  const pillW = isCredit ? 52 : 70;
 
   return (
     <div className={`min-w-0 border border-[#111]/20 bg-white/60 ${className}`}>
@@ -641,27 +660,31 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
           >
             exact HBAR
           </button>
-          <a href="/api/demo/dual" className="border border-[#111]/25 px-2 py-0.5 hover:bg-white">
-            /api/demo/dual
+          <a
+            href="/api/demo/dual"
+            title="Opens raw HTTP 402 Payment Required response (JSON)"
+            className="border border-[#111]/25 px-2 py-0.5 hover:bg-white"
+          >
+            /api/demo/dual (raw 402 JSON)
           </a>
         </div>
       </div>
 
-      <svg viewBox="0 0 640 215" className="block h-auto w-full" role="img" aria-label="Paywall flow from Agent through 402 via x407-credit or exact HBAR to 200 OK">
+      <svg viewBox="0 0 656 232" className="block h-auto w-full" role="img" aria-label="Paywall flow from Agent through 402 via x407-credit or exact HBAR to 200 OK">
         <defs>
           <pattern id={`${uid}-pgrid`} width="16" height="16" patternUnits="userSpaceOnUse">
             <circle cx="1" cy="1" r="0.8" fill="#111" opacity="0.12" />
           </pattern>
         </defs>
-        <rect width="640" height="215" fill={`url(#${uid}-pgrid)`} />
+        <rect width="656" height="232" fill={`url(#${uid}-pgrid)`} />
 
         {/* Agent -> 402 entry */}
-        <path d="M98 104 L178 104" fill="none" stroke="#111" strokeOpacity="0.8" strokeWidth="1.6" strokeDasharray="5 5" className="flow-dash" />
+        <path d="M80 108 L112 108" fill="none" stroke="#111" strokeOpacity="0.8" strokeWidth="1.6" strokeDasharray="5 5" className="flow-dash" />
 
         {/* Top branch: 402 -> x407-credit -> 200 OK */}
         <path
           ref={pathCreditIn}
-          d="M236 104 C272 104 282 54 320 54"
+          d="M200 108 C236 108 246 54 282 54"
           fill="none"
           stroke="#111"
           strokeOpacity={isCredit ? 0.9 : 0.2}
@@ -671,7 +694,7 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
         />
         <path
           ref={pathCreditOut}
-          d="M446 54 C486 54 496 104 528 104"
+          d="M478 54 C506 54 516 108 546 108"
           fill="none"
           stroke="#111"
           strokeOpacity={isCredit ? 0.9 : 0.2}
@@ -683,7 +706,7 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
         {/* Bottom branch: 402 -> exact HBAR -> 200 OK */}
         <path
           ref={pathHbarIn}
-          d="M236 104 C272 104 282 154 320 154"
+          d="M200 108 C236 108 246 164 282 164"
           fill="none"
           stroke="#111"
           strokeOpacity={!isCredit ? 0.9 : 0.2}
@@ -693,7 +716,7 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
         />
         <path
           ref={pathHbarOut}
-          d="M446 154 C486 154 496 104 528 104"
+          d="M478 164 C506 164 516 108 546 108"
           fill="none"
           stroke="#111"
           strokeOpacity={!isCredit ? 0.9 : 0.2}
@@ -703,79 +726,79 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
         />
 
         {/* Node 1: Agent mascot */}
-        <g transform="translate(64 104)">
-          <circle r="34" fill="none" stroke="#111" strokeOpacity="0.28" className="node-pulse" />
-          <circle r="28" fill="#fff" stroke="#111" strokeWidth="1.4" />
-          <foreignObject x="-22" y="-22" width="44" height="44">
-            <div className="grid size-11 place-items-center">
-              <Image src="/mascots/nimbus.webp" alt="" width={38} height={38} />
+        <g transform="translate(48 108)">
+          <circle r="33" fill="none" stroke="#111" strokeOpacity="0.28" className="node-pulse" />
+          <circle r="27" fill="#fff" stroke="#111" strokeWidth="1.4" />
+          <foreignObject x="-21" y="-21" width="42" height="42">
+            <div className="grid size-full place-items-center">
+              <Image src="/mascots/nimbus.webp" alt="" width={36} height={36} />
             </div>
           </foreignObject>
-          <text y="44" textAnchor="middle" className="fill-[#111] text-[12px] font-semibold">
+          <text y="46" textAnchor="middle" className="fill-[#111] text-[19px] font-semibold sm:text-[12.5px]">
             nimbus
           </text>
-          <text y="58" textAnchor="middle" className="fill-[#777] text-[10px]">
+          <text y="65" textAnchor="middle" className="fill-[#777] text-[18.5px] sm:text-[10.5px]">
             requester
           </text>
         </g>
 
         {/* Node 2: HTTP 402 gate */}
-        <g transform="translate(208 104)">
-          <rect x="-28" y="-23" width="56" height="46" rx="4" fill="#111" />
-          <text y="-2" textAnchor="middle" className="fill-[#ededed] text-[14px] font-semibold">
+        <g transform="translate(156 108)">
+          <rect x="-44" y="-26" width="88" height="52" rx="4" fill="#111" />
+          <text y="-2" textAnchor="middle" className="fill-[#ededed] text-[19px] font-semibold sm:text-[14px]">
             402
           </text>
-          <text y="13" textAnchor="middle" className="fill-[#bbb] text-[9.5px]">
+          <text y="17" textAnchor="middle" className="fill-[#bbb] text-[18.5px] sm:text-[10px]">
             paywall
           </text>
         </g>
 
         {/* Top Branch Node: x407-credit */}
-        <g transform="translate(383 54)" className="cursor-pointer" onClick={() => setBranch("credit")}>
-          <rect x="-64" y="-23" width="128" height="46" rx="4" fill="#fff" stroke="#111" strokeOpacity={isCredit ? 1 : 0.25} strokeWidth={isCredit ? 1.6 : 1} />
-          <text y="-2" textAnchor="middle" className={`text-[12.5px] font-semibold ${isCredit ? "fill-[#111]" : "fill-[#777]"}`}>
+        <g transform="translate(380 54)" className="cursor-pointer" onClick={() => setBranch("credit")}>
+          <rect x="-98" y="-27" width="196" height="54" rx="4" fill="#fff" stroke="#111" strokeOpacity={isCredit ? 1 : 0.25} strokeWidth={isCredit ? 1.6 : 1} />
+          <text y="-2" textAnchor="middle" className={`text-[19px] font-semibold sm:text-[13px] ${isCredit ? "fill-[#111]" : "fill-[#777]"}`}>
             x407-credit
           </text>
-          <text y="14" textAnchor="middle" className="fill-[#777] text-[10px]">
+          <text y="18" textAnchor="middle" className="fill-[#777] text-[18.5px] sm:text-[10.5px]">
             circle epoch net
           </text>
         </g>
 
         {/* Bottom Branch Node: exact HBAR */}
-        <g transform="translate(383 154)" className="cursor-pointer" onClick={() => setBranch("hbar")}>
-          <rect x="-64" y="-23" width="128" height="46" rx="4" fill="#fff" stroke="#111" strokeOpacity={!isCredit ? 1 : 0.25} strokeWidth={!isCredit ? 1.6 : 1} />
-          <foreignObject x="-54" y="-11" width="16" height="16">
+        <g transform="translate(380 164)" className="cursor-pointer" onClick={() => setBranch("hbar")}>
+          <rect x="-98" y="-27" width="196" height="54" rx="4" fill="#fff" stroke="#111" strokeOpacity={!isCredit ? 1 : 0.25} strokeWidth={!isCredit ? 1.6 : 1} />
+          <foreignObject x="-78" y="-14" width="16" height="16">
             <HederaLogo className={`size-4 ${!isCredit ? "text-[#111]" : "text-[#777]"}`} />
           </foreignObject>
-          <text x="6" y="-2" textAnchor="middle" className={`text-[12.5px] font-semibold ${!isCredit ? "fill-[#111]" : "fill-[#777]"}`}>
+          <text x="10" y="-2" textAnchor="middle" className={`text-[19px] font-semibold sm:text-[13px] ${!isCredit ? "fill-[#111]" : "fill-[#777]"}`}>
             exact HBAR
           </text>
-          <text y="14" textAnchor="middle" className="fill-[#777] text-[10px]">
+          <text y="18" textAnchor="middle" className="fill-[#777] text-[18.5px] sm:text-[10.5px]">
             via Blocky402
           </text>
         </g>
 
         {/* Node 4: 200 OK (single emerald emphasis) */}
-        <g transform="translate(566 104)">
-          <circle r="36" fill="none" stroke="#0a7d3e" strokeOpacity="0.3" className="node-pulse" />
-          <rect x="-36" y="-23" width="72" height="46" rx="4" fill="#fff" stroke="#0a7d3e" strokeWidth="1.6" />
-          <text y="-2" textAnchor="middle" className="fill-[#0a7d3e] text-[14px] font-semibold">
+        <g transform="translate(598 108)">
+          <circle r="50" fill="none" stroke="#0a7d3e" strokeOpacity="0.3" className="node-pulse" />
+          <rect x="-52" y="-26" width="104" height="52" rx="4" fill="#fff" stroke="#0a7d3e" strokeWidth="1.6" />
+          <text y="-2" textAnchor="middle" className="fill-[#0a7d3e] text-[19px] font-semibold sm:text-[14px]">
             200 OK
           </text>
-          <text y="13" textAnchor="middle" className="fill-[#555] text-[9.5px]">
+          <text y="17" textAnchor="middle" className="fill-[#555] text-[18.5px] sm:text-[10px]">
             response
           </text>
         </g>
 
         {/* Moving black token pill along active branch */}
-        <g ref={packetRef} transform="translate(278 78)">
-          <rect x={-pillW / 2} y="-11" width={pillW} height="22" rx="4" fill="#111" />
+        <g ref={packetRef} transform="translate(241 81)">
+          <rect x={-pillW / 2} y="-13" width={pillW} height="26" rx="4" fill="#111" />
           {!isCredit && (
             <foreignObject x={-pillW / 2 + 6} y="-7.5" width="14" height="14">
               <HederaLogo className="size-3.5 text-[#ededed]" />
             </foreignObject>
           )}
-          <text x={isCredit ? 0 : 7} y="3.5" textAnchor="middle" className="fill-[#ededed] text-[10.5px]">
+          <text x={isCredit ? 0 : 7} y="5" textAnchor="middle" className="fill-[#ededed] text-[18.5px] sm:text-[11px]">
             {pillLabel}
           </text>
         </g>
@@ -790,11 +813,11 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
         >
           {playing ? "❚❚ pause" : "▶ play"}
         </button>
-        <div className="min-w-0 flex-1 truncate" aria-live="polite">
+        <div className="min-w-0 flex-1 basis-48 leading-snug" aria-live="polite">
           <span className="text-[#999]">&gt; [{isCredit ? "01" : "02"}/02] </span>
           {isCredit ? "x407-credit · settles via barter circle" : "exact HBAR · settled through the Blocky402 facilitator"}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <code className="hidden min-w-0 max-w-full truncate text-[11px] text-[#555] md:inline">curl -i https://x407-live.vercel.app/api/demo/dual</code>
           <div className="flex gap-1">
             <button
