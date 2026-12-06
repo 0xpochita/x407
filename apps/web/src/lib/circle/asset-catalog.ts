@@ -24,7 +24,7 @@ const group = (g: string, rows: Row[]): CatalogEntry[] => rows.map(([id, name, e
 
 export const ASSET_CATALOG: CatalogEntry[] = [
   ...group("on-chain assets (escrow)", [
-    ["nft-erc721", "NFT (ERC-721 or HTS NFT)", "collectible, artwork", "A", "supported"],
+    ["nft-erc721", "NFT (ERC-721 or HTS NFT)", "collectible, artwork", "A", "demonstrated"],
     ["nft-ticket", "Event ticket as NFT", "conference ticket", "A", "supported"],
     ["game-item-onchain", "On-chain game item", "weapon, skin", "A", "supported"],
     ["coupon-nft", "Store coupon as NFT", "discount coupon", "A", "supported"],
