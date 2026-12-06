@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ERC1155} from "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
 
@@ -29,5 +30,20 @@ contract MockAssetToken is ERC20 {
 
     function mint(address to, uint256 amount) external {
         _mint(to, amount);
+    }
+}
+
+/// @notice Testnet project whose ownership can be sold through `OwnershipEscrow` (single-step OpenZeppelin `Ownable`).
+contract MockOwnable is Ownable {
+    string public name;
+    uint256 public counter;
+
+    constructor(address initialOwner, string memory name_) Ownable(initialOwner) {
+        name = name_;
+    }
+
+    /// @dev Something only the owner can do, so a test can tell who controls the project.
+    function bump() external onlyOwner {
+        ++counter;
     }
 }
