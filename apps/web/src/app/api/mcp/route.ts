@@ -14,14 +14,53 @@ import { agents, findAgent } from "@/lib/mock";
 const PROTOCOL_VERSION = "2024-11-05";
 
 const READ_TOOLS = [
-  { name: "circle_state", path: "/api/circle", parameter: undefined },
-  { name: "epoch_report", path: "/api/circle/epochs/", parameter: "epoch" },
-  { name: "list_listings", path: "/api/circle/listings", parameter: undefined },
-  { name: "list_matches", path: "/api/circle/matches", parameter: undefined },
-  { name: "get_appraisal", path: "/api/appraisals/", parameter: "id" },
-  { name: "list_escrow_deals", path: "/api/circle/escrow", parameter: undefined },
+  {
+    name: "circle_state",
+    path: "/api/circle",
+    parameter: undefined,
+    description: "Read Hedera circle state from the X407Circle contract: addresses, credit parameters, reserve fund, member count, current epoch, and phase.",
+  },
+  {
+    name: "epoch_report",
+    path: "/api/circle/epochs/",
+    parameter: "epoch",
+    description: "Read an epoch clearing and settlement report (HTTP 207 semantics) from Hedera EVM and mirror logs: totals, cycles, edges, losses, and per-member balances.",
+  },
+  {
+    name: "list_listings",
+    path: "/api/circle/listings",
+    parameter: undefined,
+    description: "List open, discoverable barter circle listings from HCS topic records, including asset class, value, discount, and accepted payment.",
+  },
+  {
+    name: "list_matches",
+    path: "/api/circle/matches",
+    parameter: undefined,
+    description: "Compute candidate multilateral barter cycles from open HCS circle listings, returning cycle sizes, listing IDs, and settlement legs.",
+  },
+  {
+    name: "get_appraisal",
+    path: "/api/appraisals/",
+    parameter: "id",
+    description: "Fetch a Sandscale asset appraisal record and verification metadata from HCS by sequence id.",
+  },
+  {
+    name: "list_escrow_deals",
+    path: "/api/circle/escrow",
+    parameter: undefined,
+    description: "List recent AssetEscrow deals from Hedera EVM views, including seller, buyer, asset kind, token ID, amount, price, epoch, status, and paid state.",
+  },
 ] as const;
-const READ_DESCRIPTORS = READ_TOOLS.map(({name, parameter}) => ({ name, description: `Read x407 ${name.replaceAll("_", " ")}.`, inputSchema: { type: "object", properties: parameter ? { [parameter]: { type: "integer", minimum: 1 } } : {}, ...(parameter ? { required: [parameter] } : {}), additionalProperties: false } }));
+const READ_DESCRIPTORS = READ_TOOLS.map(({ name, parameter, description }) => ({
+  name,
+  description,
+  inputSchema: {
+    type: "object",
+    properties: parameter ? { [parameter]: { type: "integer", minimum: 1 } } : {},
+    ...(parameter ? { required: [parameter] } : {}),
+    additionalProperties: false,
+  },
+}));
 
 const TOOLS = [
   {

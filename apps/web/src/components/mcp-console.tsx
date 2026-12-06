@@ -17,7 +17,7 @@ export type McpToolDescriptor = {
   inputSchema?: McpToolSchema;
 };
 
-type PresetId = "circle_state" | "epoch_report" | "list_listings" | "check_credit";
+type PresetId = "circle_state" | "epoch_report" | "find_offers" | "check_credit";
 
 type PresetDef = {
   id: PresetId;
@@ -32,16 +32,16 @@ type PresetDef = {
 
 const PRESETS: PresetDef[] = [
   { id: "circle_state", label: "circle_state", short: "Circle epoch, stake & reserve", target: "hedera", pill: "circle_state()" },
-  { id: "epoch_report", label: "epoch_report", short: "Cleared cycles & cash remainder", target: "hedera", argLabel: "epoch", defaultValue: "187", inputType: "number", pill: "epoch 187" },
-  { id: "list_listings", label: "list_listings", short: "Open circle marketplace offers", target: "hedera", pill: "listings()" },
+  { id: "epoch_report", label: "epoch_report", short: "Cleared cycles & cash remainder", target: "hedera", argLabel: "epoch", defaultValue: "207", inputType: "number", pill: "epoch 207" },
+  { id: "find_offers", label: "find_offers", short: "Active ENSv2 marketplace offers", target: "ens", pill: "find_offers()" },
   { id: "check_credit", label: "check_credit", short: "ENS limit, score & status", target: "ens", argLabel: "name", defaultValue: "nimbus", inputType: "text", pill: "nimbus.credit" },
 ];
 
 const WRITE_TOOLS = new Set(["request_credit"]);
 
 const FLOW_EDGES = [
-  { id: "req", d: "M130 110 L400 110" },
-  { id: "net", d: "M400 110 L670 110" },
+  { id: "req", d: "M166 110 L364 110" },
+  { id: "net", d: "M436 110 L634 110" },
 ] as const;
 
 const ease = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
@@ -65,23 +65,30 @@ function formatCell(val: unknown): string {
   return JSON.stringify(val);
 }
 
+function formatMusd(val: unknown): string {
+  if (val === null || val === undefined || val === "") return "—";
+  const n = Number(val);
+  if (!Number.isFinite(n)) return formatCell(val);
+  return `${Number((n / 1e6).toFixed(6))} mUSD`;
+}
+
 function extractSummaryRows(tool: PresetId, data: unknown): { key: string; value: string }[] {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return [{ key: "result", value: formatCell(data) }];
+    return [{ key: "Result", value: formatCell(data) }];
   }
   const obj = data as Record<string, unknown>;
-  if (typeof obj.error === "string") return [{ key: "error", value: obj.error }];
+  if (typeof obj.error === "string") return [{ key: "Error", value: obj.error }];
 
   if (tool === "circle_state") {
     const now = (obj.now ?? {}) as Record<string, unknown>;
     const params = (obj.params ?? {}) as Record<string, unknown>;
     return [
-      { key: "circle", value: formatCell(obj.circle) },
-      { key: "epoch · phase", value: `${formatCell(obj.currentEpoch ?? now.epoch)} · ${formatCell(obj.phase ?? now.phase)}` },
-      { key: "members", value: formatCell(obj.members) },
-      { key: "reserveFund", value: formatCell(obj.reserveFund) },
-      { key: "limitBps / feeBps", value: `${formatCell(params.limitBps)} / ${formatCell(params.feeBps)}` },
-      { key: "token", value: formatCell(obj.token) },
+      { key: "Circle", value: formatCell(obj.circle) },
+      { key: "Epoch · phase", value: `${formatCell(obj.currentEpoch ?? now.epoch)} · ${formatCell(obj.phase ?? now.phase)}` },
+      { key: "Members", value: formatCell(obj.members) },
+      { key: "Reserve fund", value: formatMusd(obj.reserveFund) },
+      { key: "Limit / fee (bps)", value: `${formatCell(params.limitBps)} / ${formatCell(params.feeBps)}` },
+      { key: "Token", value: formatCell(obj.token) },
     ];
   }
 
@@ -90,24 +97,29 @@ function extractSummaryRows(tool: PresetId, data: unknown): { key: string; value
     const cycles = Array.isArray(obj.cycles) ? obj.cycles : [];
     const edges = Array.isArray(obj.edges) ? obj.edges : [];
     return [
-      { key: "epoch · phase", value: `${formatCell(obj.epoch)} · ${formatCell(obj.phase)}` },
-      { key: "gross", value: formatCell(totals.gross) },
-      { key: "cleared", value: formatCell(totals.cleared) },
-      { key: "paid", value: formatCell(totals.paid) },
-      { key: "remaining / slashed", value: `${formatCell(totals.remaining)} / ${formatCell(totals.slashed)}` },
-      { key: "cycles / edges", value: `${cycles.length} / ${edges.length}` },
+      { key: "Epoch · phase", value: `${formatCell(obj.epoch)} · ${formatCell(obj.phase)}` },
+      { key: "Gross", value: formatMusd(totals.gross) },
+      { key: "Cleared", value: formatMusd(totals.cleared) },
+      { key: "Paid", value: formatMusd(totals.paid) },
+      { key: "Remaining / slashed", value: `${formatMusd(totals.remaining)} / ${formatMusd(totals.slashed)}` },
+      { key: "Cycles / edges", value: `${cycles.length} / ${edges.length}` },
     ];
   }
 
-  if (tool === "list_listings") {
-    const listings = Array.isArray(obj.listings) ? obj.listings : [];
-    const rows: { key: string; value: string }[] = [{ key: "count", value: String(listings.length) }];
-    for (const item of listings.slice(0, 5)) {
+  if (tool === "find_offers") {
+    const offers = Array.isArray(obj.offers) ? obj.offers : [];
+    const rows: { key: string; value: string }[] = [
+      { key: "Offers", value: String(offers.length) },
+      ...(obj.source !== undefined ? [{ key: "Source", value: formatCell(obj.source) }] : []),
+    ];
+    for (const item of offers.slice(0, 4)) {
       if (item && typeof item === "object") {
-        const l = item as Record<string, unknown>;
+        const o = item as Record<string, unknown>;
+        const offer = (o.offer ?? {}) as Record<string, unknown>;
+        const price = offer.priceHbar !== undefined ? ` · ${offer.priceHbar} HBAR` : "";
         rows.push({
-          key: formatCell(l.assetType ?? l.id ?? "listing").slice(0, 18),
-          value: `${formatCell(l.offer ?? l.title)} · ${formatCell(l.value ?? l.price)} (${formatCell(l.acceptPayment ?? l.status)})`,
+          key: formatCell(o.name).replace(/\.credit\.x407\.eth$/, ""),
+          value: `${formatCell(offer.title)}${price} (${formatCell(offer.kind)})`,
         });
       }
     }
@@ -116,13 +128,13 @@ function extractSummaryRows(tool: PresetId, data: unknown): { key: string; value
 
   if (tool === "check_credit") {
     return [
-      { key: "name", value: formatCell(obj.name) },
-      { key: "status", value: formatCell(obj.status) },
-      { key: "eligible", value: formatCell(obj.eligible) },
-      { key: "limit (HBAR)", value: formatCell(obj.limit) },
-      { key: "score", value: formatCell(obj.score) },
-      { key: "hederaAccount", value: formatCell(obj.hederaAccount) },
-      { key: "source", value: formatCell(obj.source) },
+      { key: "Name", value: formatCell(obj.name) },
+      { key: "Status", value: formatCell(obj.status) },
+      { key: "Eligible", value: formatCell(obj.eligible) },
+      { key: "Limit (HBAR)", value: formatCell(obj.limit) },
+      { key: "Score", value: formatCell(obj.score) },
+      { key: "Hedera account", value: formatCell(obj.hederaAccount) },
+      { key: "Source", value: formatCell(obj.source) },
     ];
   }
 
@@ -170,7 +182,7 @@ export function McpConsole({ tools, mode }: { tools: McpToolDescriptor[]; mode: 
   const origin = useSyncExternalStore(EMPTY_SUBSCRIBE, getClientOrigin, getServerOrigin);
   const [selected, setSelected] = useState<PresetId>("circle_state");
   const [argValues, setArgValues] = useState<Record<string, string>>({
-    epoch_report: "187",
+    epoch_report: "207",
     check_credit: "nimbus",
   });
   const [loading, setLoading] = useState(false);
@@ -218,7 +230,9 @@ export function McpConsole({ tools, mode }: { tools: McpToolDescriptor[]; mode: 
     let raf = 0;
     const frame = (t: number) => {
       const p = Math.min(1, (t - start) / dur);
-      const pt = path.getPointAtLength(ease(p) * total);
+      // Keep the pill centered along the clear gap between node borders (0.36..0.64) so it never covers a mascot.
+      const frac = still ? 0.5 : 0.36 + ease(p) * 0.28;
+      const pt = path.getPointAtLength(frac * total);
       g.setAttribute("transform", `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
       if (t - start < dur + hold) raf = requestAnimationFrame(frame);
       else if (playing) setLeg((n) => (n === 0 ? 1 : 0));
@@ -335,13 +349,22 @@ export function McpConsole({ tools, mode }: { tools: McpToolDescriptor[]; mode: 
     return extractSummaryRows(lastTool, resultData);
   }, [lastTool, resultData]);
 
-  const pillLabel = leg === 0 ? activePreset.pill : activePreset.target === "ens" ? "credit.x407.eth" : "mirror · RPC";
+  const pillLabel =
+    leg === 0
+      ? activePreset.id === "epoch_report"
+        ? `epoch ${argValues.epoch_report || "207"}`
+        : activePreset.pill
+      : activePreset.target === "ens"
+        ? "credit.x407.eth"
+        : "mirror · RPC";
   const stepCaption =
     leg === 0
       ? `agent calls ${activePreset.label} over POST /api/mcp`
-      : activePreset.target === "ens"
-        ? "reads ENSv2 credit record on Sepolia"
-        : "reads live circle state from Hedera testnet";
+      : activePreset.id === "find_offers"
+        ? "reads ENSv2 marketplace offers on Sepolia"
+        : activePreset.target === "ens"
+          ? "reads ENSv2 credit record on Sepolia"
+          : "reads live circle state from Hedera testnet";
 
   return (
     <div className="space-y-14">
@@ -454,7 +477,7 @@ export function McpConsole({ tools, mode }: { tools: McpToolDescriptor[]; mode: 
               </text>
             </g>
 
-            <g ref={packet} transform="translate(130 110)">
+            <g ref={packet} transform={`translate(${leg === 0 ? 265 : 535} 110)`}>
               <rect x={-pillLabel.length * 3.6 - 12} y="-13" width={pillLabel.length * 7.2 + 24} height="26" rx="4" fill="#111" />
               <text x="0" y="4" textAnchor="middle" className="fill-[#ededed] text-[11px]">
                 {pillLabel}
@@ -462,21 +485,21 @@ export function McpConsole({ tools, mode }: { tools: McpToolDescriptor[]; mode: 
             </g>
           </svg>
 
-          <div className="flex flex-wrap items-center gap-3 border-t border-[#111]/15 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 border-t border-[#111]/15 px-4 py-3 text-xs">
             <button
               type="button"
               onClick={() => setPlaying(!playing)}
-              className="border border-[#111]/30 px-2.5 py-1 hover:bg-white"
+              className="order-1 shrink-0 border border-[#111]/30 px-2.5 py-1 hover:bg-white"
               aria-label={playing ? "Pause flow" : "Play flow"}
             >
               {playing ? "❚❚ pause" : "▶ play"}
             </button>
-            <div className="min-w-0 flex-1 truncate" aria-live="polite">
+            <div className="order-3 min-w-0 basis-full leading-relaxed sm:order-2 sm:flex-1 sm:basis-auto" aria-live="polite">
               <span className="text-[#999]">&gt; [0{activeIdx + 1}/0{PRESETS.length}] </span>
               {loading ? `running ${activePreset.label}…` : stepCaption}
               <span className="caret ml-1 inline-block h-3 w-1.5 translate-y-0.5 bg-[#111]" />
             </div>
-            <div className="flex gap-1">
+            <div className="order-2 ml-auto flex gap-1 sm:order-3 sm:ml-0">
               {PRESETS.map((p, i) => (
                 <button
                   key={p.id}
