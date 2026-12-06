@@ -14,6 +14,7 @@ assert.equal(reads.length, 0);
 
 // already Payment or Final: no wait at all
 sleeps.length = 0;
+assert.equal(await waitForPhase({ read: async () => PHASE.Payment, atLeast: PHASE.Payment, sleep }), PHASE.Payment);
 assert.equal(await waitForPhase({ read: async () => PHASE.Final, atLeast: PHASE.Payment, sleep }), PHASE.Final);
 assert.equal(sleeps.length, 0);
 
