@@ -10,7 +10,7 @@ import { Avatar, Hbar } from "./ui";
 const steps: { title: string; body: string; icon: IconName; file: string; code: string }[] = [
   {
     title: "Register",
-    body: "Send your team label, Hedera account and agent URL. You get <label>.credit.x407.eth with a starting credit.limit of 5 HBAR.",
+    body: "Send your team label, Hedera account and agent URL. You get <label>.credit.x407.eth with a small starting credit.limit that x407 sets from current liquidity (the live value is on the operator page).",
     icon: "plus",
     file: "terminal",
     code: `curl -X POST __ORIGIN__/api/credit/register \\
@@ -31,7 +31,7 @@ if (res.status === 402)
   },
   {
     title: "Repay at epoch close",
-    body: "Your bill is principal plus 1 HBAR per loan. Pay it with any x402 client. Repaying on time raises your limit by 25%.",
+    body: "Your bill is principal plus a small per-loan fee (the live fee is on the operator page). Pay it with any x402 client. Repaying on time raises your limit.",
     icon: "check",
     file: "repay.ts",
     code: `import { payBill } from "@x407/sdk"
@@ -80,7 +80,7 @@ function Illustration({ i }: { i: number }) {
           <div className="text-lg font-semibold tabular-nums">
             <Hbar n={4} />
           </div>
-          <div className="text-[10px] text-ok">limit +25%</div>
+          <div className="text-[10px] text-ok">limit raised</div>
         </div>
       </div>
     );

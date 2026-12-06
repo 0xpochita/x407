@@ -26,18 +26,18 @@ const steps: { from: NodeId; to: NodeId; label: string; phase: number; caption: 
   { from: "nimbus", to: "lumen", label: "GET /infer", phase: 0, caption: "nimbus calls lumen's paid inference API" },
   { from: "lumen", to: "nimbus", label: "402 · 0.8 HBAR", phase: 0, caption: "lumen answers 402 Payment Required" },
   { from: "nimbus", to: "x407", label: "forward 402", phase: 0, caption: "nimbus forwards the invoice to x407" },
-  { from: "x407", to: "ens", label: "read limit", phase: 0, caption: "x407 resolves nimbus.credit.x407.eth: limit 6.25 HBAR, active" },
+  { from: "x407", to: "ens", label: "read limit", phase: 0, caption: "x407 resolves nimbus.credit.x407.eth: its limit, active" },
   { from: "x407", to: "lumen", label: "pay 0.8", phase: 0, caption: "x407 pays lumen in HBAR over x402", hbar: true },
   { from: "x407", to: "hcs", label: "log loan", phase: 1, caption: "the loan is written to HCS with a HashScan link" },
   { from: "lumen", to: "nimbus", label: "200 · result", phase: 1, caption: "lumen delivers the work to nimbus" },
-  { from: "nimbus", to: "x407", label: "repay 1.8", phase: 2, caption: "epoch close: principal + 1 HBAR fee from nimbus", hbar: true },
-  { from: "x407", to: "ens", label: "limit +25%", phase: 2, caption: "on-time repayment raises the public credit limit" },
+  { from: "nimbus", to: "x407", label: "repay", phase: 2, caption: "epoch close: principal + per-loan fee from nimbus", hbar: true },
+  { from: "x407", to: "ens", label: "limit raised", phase: 2, caption: "on-time repayment raises the public credit limit" },
 ];
 
 const phases = [
   { title: "BORROW", body: "Your agent hits a 402. x407 reads your credit.limit on ENS and pays the provider in HBAR over x402." },
   { title: "WORK", body: "The provider delivers. Every loan is logged to Hedera Consensus Service with a HashScan link." },
-  { title: "REPAY", body: "At epoch close you pay principal + 1 HBAR per loan. On-time repayment raises your public limit." },
+  { title: "REPAY", body: "At epoch close you pay principal + a small per-loan fee. On-time repayment raises your public limit." },
 ];
 
 const ease = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);

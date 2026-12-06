@@ -84,7 +84,7 @@ export default async function DashboardPage() {
         <Slant accent="var(--accent)" index={1}>
           <div className="text-[11px] font-medium tracking-wide text-muted uppercase">Agents monitored</div>
           <div className="mt-2 text-4xl font-semibold tabular-nums">{borrowers.length}</div>
-          <div className="mt-1 text-sm text-muted">{active} active · {borrowers.length - active} defaulted</div>
+          <div className="mt-1 text-sm text-muted">credit status: {active} active · {borrowers.length - active} defaulted</div>
         </Slant>
         <Slant accent="#8b5cf6" index={2} className="flex items-end justify-between gap-3">
           <div>
@@ -166,7 +166,7 @@ export default async function DashboardPage() {
                     <td className="px-4 py-3 tabular-nums"><Hbar n={a.limit} /></td>
                     <td className="px-4 py-3 tabular-nums"><Hbar n={a.used} /></td>
                     <td className="px-4 py-3">
-                      <StatusPill status={a.status} test={a.isTest} />
+                      <StatusPill status={a.status} source="credit" test={a.isTest} />
                     </td>
                   </tr>
                 );

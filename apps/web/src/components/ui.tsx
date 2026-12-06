@@ -41,10 +41,17 @@ export function StatusDot({ status }: { status: Status }) {
   return <span className={`size-2 shrink-0 rounded-full ${status === "active" ? "bg-ok" : "bg-bad"}`} aria-label={status} />;
 }
 
-export function StatusPill({ status, test }: { status: Status; test?: boolean }) {
+/**
+ * Two different statuses exist: the credit layer (ENS `credit.status`, active/defaulted)
+ * and the circle membership on chain (Active/Suspended/Pending). `source` names which one
+ * the pill shows so the two are never mixed up.
+ */
+export function StatusPill({ status, test, source, hint, label }: { status: Status; test?: boolean; source?: "credit" | "circle"; hint?: string; label?: string }) {
   return (
     <span className="inline-flex items-center gap-1">
-      <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${status === "active" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{status}</span>
+      <span title={hint} className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${status === "active" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>
+        {source ? `${source}: ${label ?? status}` : (label ?? status)}
+      </span>
       {test && <span className="rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-medium text-muted">TEST</span>}
     </span>
   );

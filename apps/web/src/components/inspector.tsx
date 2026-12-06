@@ -61,7 +61,7 @@ export function Inspector({ agent }: { agent: Agent }) {
             <span className="font-mono">{agent.hederaAccount}</span>
           </div>
         </div>
-        {!agent.isSelf && <StatusPill status={agent.status} test={agent.isTest} />}
+        {!agent.isSelf && <StatusPill status={agent.status} source="credit" test={agent.isTest} />}
       </div>
 
       <div className="flex gap-1 border-b border-line px-4" role="tablist">

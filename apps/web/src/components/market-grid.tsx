@@ -82,6 +82,12 @@ const liveTabs = [
   { id: "deal", label: "Deals" },
 ] as const;
 
+const assetTypeNote = (c: CircleSnapshot) => {
+  const s = c.assetTypes.summary;
+  const demo = s.byStatus.demonstrated ?? 0;
+  return `${s.total} asset types catalogued, ${demo} demonstrated on testnet`;
+};
+
 const kindLabel = { service: "API", "hts-ft": "HTS", "hts-nft": "NFT" } as const;
 
 const price = (it: Item) => {
@@ -307,7 +313,7 @@ export function MarketGrid() {
       )}
 
       <p className="mt-3 text-xs text-muted">
-        {live && circle ? `Read live from x407.offer/want ENS records and /api/circle/listings (${circle.assetTypes.summary.total} asset types in classes A–E). Tick two HTS offers from different teams to log a barter proposal.` : "Read live from x407.offer and x407.want ENS records. Tick two HTS offers from different teams to log a barter proposal."}
+        {live && circle ? `Read live from x407.offer/want ENS records and /api/circle/listings (${assetTypeNote(circle)}). Tick two HTS offers from different teams to log a barter proposal.` : "Read live from x407.offer and x407.want ENS records. Tick two HTS offers from different teams to log a barter proposal."}
       </p>
 
       {refreshing && shown.length === 0 ? (
@@ -548,10 +554,10 @@ function Card({ it, picked, starred, onPick, onStar, onOpen }: { it: Item; picke
 
       <button onClick={onOpen} className="group mt-3 block w-full text-left" aria-label={`Open details for ${l.title}`}>
       <div
-        className={`relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl transition group-hover:brightness-110 ${it.side === "want" ? "border-2 border-dashed border-line" : ""}`}
+        className={`relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl max-sm:pt-7 transition group-hover:brightness-110 ${it.side === "want" ? "border-2 border-dashed border-line" : ""}`}
         style={it.side === "want" ? undefined : preview(it)}
       >
-        <span className="absolute top-2 left-2 rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">
+        <span className="absolute top-2 left-2 max-w-[calc(100%-1rem)] truncate rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">
           {it.deal ? `DEAL · CLASS ${it.deal.assetClass}` : it.circle ? `CLASS ${it.circle.assetClass}` : it.side === "want" ? "WANT" : kindLabel[l.kind]}
           {l.token && ` · ${l.token}`}
         </span>
@@ -683,7 +689,17 @@ function ListingDialog({
                   limit {(c ?? d) && member ? `${formatUsdUnits(member.creditLimit)} mUSD` : <Hbar n={a.limit} />} · {c ? `payment ${c.acceptPayment}` : d ? `class ${d.assetClass}` : `score ${a.score}`} · {a.hederaAccount}
                 </div>
               </div>
-              <StatusPill status={a.status} test={a.isTest} />
+              {member ? (
+                <StatusPill
+                  status={member.status === "Active" ? "active" : "defaulted"}
+                  source="circle"
+                  label={member.status.toLowerCase()}
+                  hint={`On-chain circle membership: ${member.status}. The credit layer (ENS credit.status) is a separate status${a.team === "Circle member" ? "" : `: ${a.status}`}.`}
+                  test={a.isTest}
+                />
+              ) : (
+                <StatusPill status={a.status} source="credit" test={a.isTest} />
+              )}
             </div>
 
             {l.endpoint && (

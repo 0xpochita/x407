@@ -251,7 +251,7 @@ export function OperatorPanel() {
                       </button>
                     </div>
                   ) : st ? (
-                    <span className={`${tag} ${st === "paid" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{st === "paid" ? "Repaid · limit +25%" : "Defaulted · subname pruned"}</span>
+                    <span className={`${tag} ${st === "paid" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{st === "paid" ? "Repaid · limit raised" : "Defaulted · subname pruned"}</span>
                   ) : (
                     <div className="flex items-center gap-1.5">
                       <span className={`${tag} bg-warn-soft text-warn`}>402 · <Hbar n={b.total} /></span>
