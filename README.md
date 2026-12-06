@@ -276,7 +276,7 @@ The checks reject a provider that is the borrower, belongs to the borrower's tea
 
 ## Local setup
 
-Requirements: Node.js, pnpm and Bun; Foundry for the contracts. From the repository root:
+Requirements: Node.js 22+, pnpm 10+, and Bun 1.x; Foundry (`anvil` and `forge`, typically in `~/.foundry/bin`) for the contracts and local simulations. From the repository root:
 
 ```sh
 pnpm install
@@ -284,7 +284,15 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm dev
 ```
 
-Open `http://localhost:3000`. The template defaults to mock mode; use testnet credentials only for a live build. Keep `.env.local` private and never commit keys. Check with `pnpm lint`, `pnpm build`, `pnpm check:claims`, `pnpm check:links`, `pnpm check:numbers`, `pnpm --filter @x407/web test`, and `pnpm demo:local` (local anvil simulation). Contracts: `cd packages/contracts && ./install-libs.sh && forge test`. Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
+Open `http://localhost:3000` (port `3000`). The template defaults to mock mode (`X407_DATA=mock`); use testnet credentials only for a live build. Keep `.env.local` private and never commit keys.
+
+- Checks and package tests: `pnpm build`, `pnpm lint`, `pnpm check:claims`, `pnpm check:links`, `pnpm check:numbers`, `pnpm --filter @x407/web test`, and `pnpm --filter @x407/sdk test` (plus `@x407/solver`, `@x407/mcp`, `@x407/agents`).
+- Local simulations (start local `anvil` on port `8545`, override via `X407_DEMO_PORT`): `pnpm demo:local`, `pnpm demo:swarm`, and `pnpm demo:load`.
+- Contracts: `cd packages/contracts && ./install-libs.sh && forge test` (make sure `~/.foundry/bin` precedes any unrelated `forge` binary on `PATH`).
+- Stdio MCP server (after `pnpm build`): `node packages/mcp/dist/cli.js` (speaks JSON-RPC over stdin/stdout; exits on EOF).
+- Appraisal verifier: `node scripts/verify-appraisal.mjs <appraisal-id>` (reconstructs `appraisal-proof` chunks from HCS on Hedera Mirror Node).
+
+Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
 
 ### Environment variables
 
@@ -311,6 +319,17 @@ These variables are in `apps/web/.env.example`.
 | `X407_SELF_ACCOUNTS` | Comma-separated x407-owned Hedera account IDs. |
 | `X407_INTERNAL_ACCOUNTS` | Comma-separated builder-owned borrower IDs, classified as internal. |
 | `X407_ERC8004_AGENT_ID` | Registered agent ID, if verified. |
+| `X407_CIRCLE_ADDRESS` | Deployed `X407Circle` address on Hedera testnet (`/api/circle/*` returns 503 without it). |
+| `X407_BUNDLES_ADDRESS` | Deployed `X407Bundles` address on Hedera testnet. |
+| `X407_ESCROW_ADDRESS` | Deployed `AssetEscrow` address on Hedera testnet. |
+| `X407_RELAYER_PRIVATE_KEY` | Optional separate relayer key for bundle/cron txs (else `HEDERA_PRIVATE_KEY`); secret. |
+| `X407_DISPUTE_WINDOW_S` | Buyer confirm/dispute window for off-chain delivery in seconds (default `900`). |
+| `X407_CODE_VAULT_KEY` | Secret key encrypting one-time code vault payloads stored on HCS; secret. |
+| `SANDSCALE_API_KEY` | Sandscale API key for isolated sandbox runs (live appraiser and class C broker); secret. |
+| `CRON_SECRET` | Bearer secret authorizing `/api/cron/epoch`; secret. |
+| `X407_CRON_ENABLED` | Set to `true` in workflow/cron to enable scheduled epoch keeper runs. |
+| `X407_CRON_BUDGET_HBAR` | Per-run HBAR gas cap for the epoch keeper (default `0.5`). |
+| `X407_CRON_LOOKBACK` | Number of recent epochs scanned by the epoch keeper (default `12`). |
 
 `LLM_MODEL` is an optional override for the credit officer. Do not expose keys in client code, screenshots, prompts or logs.
 
