@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { toLedger } from "../data";
 import { formatUsdUnits, isOnChainTx, resolveCircleAgent, shortAddress } from "../data/types";
 import { agents as mockAgents } from "../mock";
 import { activeEpochs, defaultersOf, memberLines, pairsOf, totalsOf, unlogged, type CircleEvent, type Edge } from "./views";
@@ -48,4 +49,18 @@ assert.equal(
   ])?.label,
   "nimbus",
 );
+
+// real HCS fixtures (seq 32 epoch, seq 35 access, seq 36 appraisal) must appear in toLedger
+const ledgerRows = toLedger([
+  { v: 1, type: "epoch", stream: "internal-ledger", epoch: 69, reason: "CycleCleared", txId: "0x667dc7ec43d4b2579e7db9f3e12f16a5a726519292e931793a7ee4d5a6db2a50", ts: "2026-12-05T23:13:40.218Z", sequenceNumber: 32, consensusTimestamp: "1796512420.218000000" },
+  { v: 1, type: "access", stream: "internal-ledger", epoch: 3, access: { grantId: 1, class: "C", path: "/premium/vol", upstreamStatus: 200, amount: "1000000", settleTx: "0x8fe43656ccd5be4954c3067a893e71a90404aac895fb3f32b8103566bb8dfa1e", secretSource: "server-env" }, ts: "2026-12-06T01:06:57.533Z", sequenceNumber: 35, consensusTimestamp: "1796519217.533000000" },
+  { v: 1, type: "appraisal", stream: "internal-ledger", epoch: 3, appraisal: { price: 40, low: 38, high: 42, confidence: 0.54, verdict: "fair", assetClass: "A" }, reason: "Weighted median of 3 comparable(s) is 40 mUSD (band 38–42); asking 40 is fair.", ts: "2026-12-06T04:11:48.170Z", sequenceNumber: 36, consensusTimestamp: "1796530308.170000000" },
+]);
+assert.equal(ledgerRows.length, 3);
+assert.equal(ledgerRows[0]?.type, "epoch");
+assert.equal(ledgerRows[1]?.type, "access");
+assert.equal(ledgerRows[1]?.txId, "0x8fe43656ccd5be4954c3067a893e71a90404aac895fb3f32b8103566bb8dfa1e");
+assert.match(ledgerRows[1]?.reason ?? "", /Grant #1.*1 mUSD/);
+assert.equal(ledgerRows[2]?.type, "appraisal");
+assert.equal(ledgerRows[2]?.amount, 0);
 console.log("circle ok");

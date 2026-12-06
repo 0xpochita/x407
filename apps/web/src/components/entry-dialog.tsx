@@ -17,6 +17,8 @@ export const kind: Record<EntryType, { icon: IconName; tone: string; title: stri
   score: { icon: "chevron", tone: "text-accent", title: "Score update" },
   register: { icon: "plus", tone: "text-muted", title: "Registration" },
   epoch: { icon: "swap", tone: "text-accent", title: "Circle epoch" },
+  appraisal: { icon: "search", tone: "text-accent", title: "Price appraisal" },
+  access: { icon: "bolt", tone: "text-accent", title: "Broker access" },
 };
 
 const TINYBAR = 100_000_000;
@@ -82,8 +84,9 @@ export function EntryDialog({ entry, onClose }: { entry: LedgerEntry | null; onC
   };
 
   const k = entry ? kind[entry.type] : null;
-  const fromLabel = entry?.type === "input" || entry?.type === "epoch" ? undefined : entry?.borrower;
-  const fromRole = entry?.type === "loan" ? "Borrower" : entry?.type === "repay" ? "Paid by" : entry?.type === "input" ? "Paid by" : entry?.type === "epoch" ? "Circle" : "Agent";
+  const systemEntry = entry?.type === "epoch" || entry?.type === "appraisal" || entry?.type === "access";
+  const fromLabel = entry?.type === "input" || systemEntry ? undefined : entry?.borrower;
+  const fromRole = entry?.type === "loan" ? "Borrower" : entry?.type === "repay" ? "Paid by" : entry?.type === "input" ? "Paid by" : entry?.type === "epoch" ? "Circle" : entry?.type === "appraisal" ? "Appraiser" : entry?.type === "access" ? "Broker" : "Agent";
   const toLabel = entry?.provider;
   const toRole = entry?.type === "input" ? "Seller" : "Provider paid";
 

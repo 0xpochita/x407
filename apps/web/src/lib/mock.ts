@@ -27,7 +27,7 @@ export type Agent = {
   want?: Listing;
 };
 
-export type EntryType = "register" | "loan" | "repay" | "default" | "score" | "decision" | "input" | "epoch";
+export type EntryType = "register" | "loan" | "repay" | "default" | "score" | "decision" | "input" | "epoch" | "appraisal" | "access";
 export type Stream = "external-revenue" | "internal-ledger";
 
 export type LedgerEntry = {
