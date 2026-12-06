@@ -51,7 +51,7 @@ export type LandingProof = {
     paidNum: number;
     ratioPct: number | null;
     edges: LandingEdge[];
-    cycles: { tx: string; size: number; amount: string; solver: string; members: string[] }[];
+    cycles: { tx: string; size: number; amount: string; cleared: string; solver: string; members: string[] }[];
   };
 };
 
@@ -143,6 +143,7 @@ export function landingProof(circle?: CircleSnapshot, agents: Agent[] = []): Lan
         tx: c.txHash,
         size: c.members.length,
         amount: formatUsdUnits(c.amount, o.decimals),
+        cleared: formatUsdUnits(BigInt(c.amount) * BigInt(c.members.length), o.decimals),
         solver: shortAddress(c.solver),
         members: c.members,
       })),

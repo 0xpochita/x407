@@ -78,7 +78,7 @@ type RingEdgeGeom = LandingEdge & {
   pillText: string;
 };
 
-function buildRing(proof: LandingProof): { nodes: RingNode[]; edges: RingEdgeGeom[] } {
+function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edges: RingEdgeGeom[] } {
   const r = proof.report;
   if (!r) return { nodes: [], edges: [] };
 
@@ -87,33 +87,43 @@ function buildRing(proof: LandingProof): { nodes: RingNode[]; edges: RingEdgeGeo
     memberByAddr.set(m.address.toLowerCase(), m);
   }
 
+  const edgeByPair = new Map<string, LandingEdge>();
+  for (const e of r.edges) {
+    edgeByPair.set(`${e.debtor.toLowerCase()}->${e.creditor.toLowerCase()}`, e);
+  }
+
+  const activeCycle = r.cycles.length > 0 ? r.cycles[cycleIdx % r.cycles.length] : undefined;
   let edges: LandingEdge[] = r.edges;
-  if (edges.length === 0 && r.cycles.length > 0) {
-    const c = r.cycles[0];
-    const amt = Number(c.amount) || 0;
-    const synth: LandingEdge[] = [];
-    for (let i = 0; i < c.members.length; i++) {
-      const from = c.members[i];
-      const to = c.members[(i + 1) % c.members.length];
+  if (activeCycle && activeCycle.members.length >= 2) {
+    const amt = Number(activeCycle.amount) || 0;
+    const cycleEdges: LandingEdge[] = [];
+    for (let i = 0; i < activeCycle.members.length; i++) {
+      const from = activeCycle.members[i];
+      const to = activeCycle.members[(i + 1) % activeCycle.members.length];
       if (from.toLowerCase() === to.toLowerCase()) continue;
-      const mFrom = memberByAddr.get(from.toLowerCase());
-      const mTo = memberByAddr.get(to.toLowerCase());
-      synth.push({
-        debtor: from,
-        debtorShort: shortNode(from, mFrom?.label),
-        creditor: to,
-        creditorShort: shortNode(to, mTo?.label),
-        cumulative: c.amount,
-        cleared: c.amount,
-        cash: "0",
-        remaining: "0",
-        cumulativeNum: amt,
-        clearedNum: amt,
-        cashNum: 0,
-        remainingNum: 0,
-      });
+      const matched = edgeByPair.get(`${from.toLowerCase()}->${to.toLowerCase()}`);
+      if (matched) {
+        cycleEdges.push(matched);
+      } else {
+        const mFrom = memberByAddr.get(from.toLowerCase());
+        const mTo = memberByAddr.get(to.toLowerCase());
+        cycleEdges.push({
+          debtor: from,
+          debtorShort: shortNode(from, mFrom?.label),
+          creditor: to,
+          creditorShort: shortNode(to, mTo?.label),
+          cumulative: activeCycle.amount,
+          cleared: activeCycle.amount,
+          cash: "0",
+          remaining: "0",
+          cumulativeNum: amt,
+          clearedNum: amt,
+          cashNum: 0,
+          remainingNum: 0,
+        });
+      }
     }
-    edges = synth;
+    edges = cycleEdges;
   }
 
   const orderedAddrs: string[] = [];
@@ -125,7 +135,7 @@ function buildRing(proof: LandingProof): { nodes: RingNode[]; edges: RingEdgeGeo
       orderedAddrs.push(addr);
     }
   };
-  for (const m of r.cycles[0]?.members ?? []) pushAddr(m);
+  for (const m of activeCycle?.members ?? []) pushAddr(m);
   for (const e of edges) {
     pushAddr(e.debtor);
     pushAddr(e.creditor);
@@ -133,11 +143,11 @@ function buildRing(proof: LandingProof): { nodes: RingNode[]; edges: RingEdgeGeo
 
   const cx = 300;
   const cy = 198;
-  const radius = orderedAddrs.length <= 3 ? 112 : 126;
   const n = Math.max(orderedAddrs.length, 1);
+  const radius = n === 2 ? 136 : n <= 3 ? 112 : 126;
 
   const nodes: RingNode[] = orderedAddrs.map((addr, i) => {
-    const angle = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const angle = n === 2 ? (i === 0 ? Math.PI : 0) : (i / n) * Math.PI * 2 - Math.PI / 2;
     const meta = memberByAddr.get(addr.toLowerCase());
     return {
       address: addr,
@@ -162,11 +172,21 @@ function buildRing(proof: LandingProof): { nodes: RingNode[]; edges: RingEdgeGeo
       const my = (a.y + b.y) / 2;
       const ox = mx - cx;
       const oy = my - cy;
-      const oLen = Math.hypot(ox, oy) || 1;
-      const nx = ox / oLen;
-      const ny = oy / oLen;
+      const oLen = Math.hypot(ox, oy);
+      let nx: number;
+      let ny: number;
+      if (oLen < 4) {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dLen = Math.hypot(dx, dy) || 1;
+        nx = dy / dLen;
+        ny = -dx / dLen;
+      } else {
+        nx = ox / oLen;
+        ny = oy / oLen;
+      }
 
-      const curve = n >= 4 ? 18 : 26;
+      const curve = n === 2 ? 148 : n >= 4 ? 18 : 26;
       const ctrlX = mx + nx * curve;
       const ctrlY = my + ny * curve;
 
@@ -184,12 +204,12 @@ function buildRing(proof: LandingProof): { nodes: RingNode[]; edges: RingEdgeGeo
 
       const qx = 0.25 * sx + 0.5 * ctrlX + 0.25 * ex;
       const qy = 0.25 * sy + 0.5 * ctrlY + 0.25 * ey;
-      const lx = qx + nx * 24;
-      const ly = qy + ny * 22;
+      const lx = qx + nx * (n === 2 ? 26 : 24);
+      const ly = qy + ny * (n === 2 ? 26 : 22);
 
       const clearedPct = e.cumulativeNum > 0 ? Math.max(0, Math.min(100, (e.clearedNum / e.cumulativeNum) * 100)) : 0;
       const fullyCleared = e.cashNum <= 0 && e.remainingNum <= 0 && e.clearedNum > 0;
-      const pillText = `${e.cleared} clr`;
+      const pillText = `${activeCycle ? activeCycle.amount : e.cleared} clr`;
 
       return {
         ...e,
@@ -211,13 +231,17 @@ function buildRing(proof: LandingProof): { nodes: RingNode[]; edges: RingEdgeGeo
 
 function RingGraph({ proof }: { proof: LandingProof }) {
   const uid = useId().replace(/:/g, "");
-  const { nodes, edges } = buildRing(proof);
-  const [activeEdge, setActiveEdge] = useState(0);
+  const r = proof.report!;
+  const cycleCount = r.cycles.length;
+  const [cursor, setCursor] = useState({ cycle: 0, edge: 0 });
   const [playing, setPlaying] = useState(true);
   const pathRefs = useRef<(SVGPathElement | null)[]>([]);
   const packetRef = useRef<SVGGElement>(null);
 
-  const safeIdx = edges.length ? activeEdge % edges.length : 0;
+  const safeCycle = cycleCount ? cursor.cycle % cycleCount : 0;
+  const activeCycle = r.cycles[safeCycle];
+  const { nodes, edges } = buildRing(proof, safeCycle);
+  const safeIdx = edges.length ? cursor.edge % edges.length : 0;
   const current = edges[safeIdx];
 
   useEffect(() => {
@@ -241,22 +265,27 @@ function RingGraph({ proof }: { proof: LandingProof }) {
       if (t - start < dur + hold) {
         raf = requestAnimationFrame(tick);
       } else if (playing) {
-        setActiveEdge((n) => (n + 1) % edges.length);
+        setCursor((c) => {
+          const curCycle = cycleCount ? c.cycle % cycleCount : 0;
+          const nextEdge = c.edge + 1;
+          if (nextEdge < edges.length) return { cycle: curCycle, edge: nextEdge };
+          return { cycle: cycleCount ? (curCycle + 1) % cycleCount : 0, edge: 0 };
+        });
       }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [safeIdx, playing, edges.length]);
+  }, [safeCycle, safeIdx, playing, edges.length, cycleCount]);
 
-  const r = proof.report!;
-  const cycleCount = r.cycles.length;
   const packetW = current ? Math.max(44, current.pillText.length * 6 + 12) : 48;
 
   return (
     <div className="flex min-w-0 flex-col border border-[#111]/20 bg-white/60">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111]/15 px-4 py-2.5">
         <div className={labelCls}>
-          CLEARED RING · {nodes.length} NODES · {cycleCount} CYCLE{cycleCount === 1 ? "" : "S"}
+          {cycleCount > 1
+            ? `CLEARED RING · ${cycleCount} CYCLES · ${r.edges.length} OBLIGATIONS`
+            : `CLEARED RING · ${nodes.length} NODES · ${cycleCount} CYCLE${cycleCount === 1 ? "" : "S"}`}
         </div>
         <div className="flex items-center gap-3 text-[11px]">
           <span className="inline-flex items-center gap-1.5 text-[#0a7d3e]">
@@ -267,6 +296,39 @@ function RingGraph({ proof }: { proof: LandingProof }) {
           </span>
         </div>
       </div>
+
+      {cycleCount > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111]/15 bg-[#ededed]/40 px-4 py-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {r.cycles.map((c, i) => {
+              const on = i === safeCycle;
+              return (
+                <button
+                  type="button"
+                  key={c.tx}
+                  onClick={() => setCursor({ cycle: i, edge: 0 })}
+                  className={`border px-2 py-0.5 tabular-nums transition ${
+                    on ? "border-[#111] bg-[#111] text-[#ededed]" : "border-[#111]/25 bg-white/80 hover:border-[#111]"
+                  }`}
+                >
+                  C{i + 1} · {c.size}-node · {c.amount}
+                </button>
+              );
+            })}
+          </div>
+          {activeCycle && (
+            <a
+              href={hashscan(activeCycle.tx)}
+              target="_blank"
+              rel="noreferrer"
+              className={`text-[#0a7d3e] ${extLinkCls}`}
+            >
+              tx {shortTx(activeCycle.tx)}
+              <Icon name="external" className="size-3" />
+            </a>
+          )}
+        </div>
+      )}
 
       {edges.length > 0 ? (
         <>
@@ -288,11 +350,11 @@ function RingGraph({ proof }: { proof: LandingProof }) {
             {/* Subtle cycle summary watermark at ring center */}
             <g transform="translate(300 198)">
               <circle r="48" fill="#fff" fillOpacity="0.9" stroke="#111" strokeOpacity="0.22" strokeDasharray="3 3" />
-              <text y="-5" textAnchor="middle" className="fill-[#0a7d3e] text-[15px] font-semibold">
-                {r.ratioPct === null ? "0%" : `${r.ratioPct}%`}
+              <text y="-5" textAnchor="middle" className="fill-[#0a7d3e] text-[14px] font-semibold">
+                {cycleCount > 1 && activeCycle ? `C${safeCycle + 1} · ${activeCycle.size}-node` : r.ratioPct === null ? "0%" : `${r.ratioPct}%`}
               </text>
               <text y="12" textAnchor="middle" className="fill-[#555] text-[10px]">
-                {r.cleared} mUSD cleared
+                {cycleCount > 1 && activeCycle ? `${activeCycle.cleared} mUSD cleared` : `${r.cleared} mUSD cleared`}
               </text>
             </g>
 
@@ -300,7 +362,12 @@ function RingGraph({ proof }: { proof: LandingProof }) {
               const on = i === safeIdx;
               const sw = on ? 3.8 : 2.8;
               return (
-                <g key={`${e.debtor}-${e.creditor}-${i}`} className="cursor-pointer" onClick={() => setActiveEdge(i)} onMouseEnter={() => setActiveEdge(i)}>
+                <g
+                  key={`${safeCycle}-${e.debtor}-${e.creditor}-${i}`}
+                  className="cursor-pointer"
+                  onClick={() => setCursor({ cycle: safeCycle, edge: i })}
+                  onMouseEnter={() => setCursor({ cycle: safeCycle, edge: i })}
+                >
                   <path
                     ref={(el) => {
                       pathRefs.current[i] = el;
@@ -337,11 +404,11 @@ function RingGraph({ proof }: { proof: LandingProof }) {
               const w = Math.max(46, label.length * 7.6 + 16);
               return (
                 <g
-                  key={`lbl-${e.debtor}-${e.creditor}-${i}`}
+                  key={`lbl-${safeCycle}-${e.debtor}-${e.creditor}-${i}`}
                   transform={`translate(${e.lx.toFixed(1)} ${e.ly.toFixed(1)})`}
                   className="cursor-pointer"
-                  onClick={() => setActiveEdge(i)}
-                  onMouseEnter={() => setActiveEdge(i)}
+                  onClick={() => setCursor({ cycle: safeCycle, edge: i })}
+                  onMouseEnter={() => setCursor({ cycle: safeCycle, edge: i })}
                 >
                   <rect x={-w / 2} y="-12" width={w} height="22" rx="3" fill="#fff" stroke="#111" strokeOpacity={on ? 0.95 : 0.25} strokeWidth={on ? 1.4 : 1} />
                   {e.cashNum > 0 ? (
@@ -404,12 +471,14 @@ function RingGraph({ proof }: { proof: LandingProof }) {
               {playing ? "❚❚ pause" : "▶ play"}
             </button>
             <div className="min-w-0 flex-1 truncate" aria-live="polite">
-              <span className="text-[#999]">&gt; [{String(safeIdx + 1).padStart(2, "0")}/{String(edges.length).padStart(2, "0")}] </span>
+              <span className="text-[#999]">
+                &gt; {cycleCount > 1 ? `[C${safeCycle + 1} · ${safeIdx + 1}/${edges.length}] ` : `[${String(safeIdx + 1).padStart(2, "0")}/${String(edges.length).padStart(2, "0")}] `}
+              </span>
               <span>
                 {current.debtorShort} → {current.creditorShort}
               </span>
               <span className="text-[#777]"> · </span>
-              <span className="text-[#0a7d3e]">{current.cleared} clr</span>
+              <span className="text-[#0a7d3e]">{activeCycle ? activeCycle.amount : current.cleared} clr</span>
               {current.cashNum > 0 && <span className="text-[#333]"> + {current.cash} cash</span>}
             </div>
             <div className="flex gap-1">
@@ -417,7 +486,7 @@ function RingGraph({ proof }: { proof: LandingProof }) {
                 <button
                   type="button"
                   key={i}
-                  onClick={() => setActiveEdge(i)}
+                  onClick={() => setCursor({ cycle: safeCycle, edge: i })}
                   aria-label={`Inspect edge ${i + 1}`}
                   className={`h-1.5 transition-all ${i === safeIdx ? "w-5 bg-[#111]" : "w-1.5 bg-[#111]/25 hover:bg-[#111]/55"}`}
                 />
@@ -793,7 +862,7 @@ export function LandingProofPanel({ proof, mode }: { proof: LandingProof | null;
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              {cycle && (
+              {r.cycles.length === 1 && cycle && (
                 <a
                   href={hashscan(cycle.tx)}
                   target="_blank"
@@ -804,6 +873,18 @@ export function LandingProofPanel({ proof, mode }: { proof: LandingProof | null;
                   on-chain · {shortTx(cycle.tx)}
                   <Icon name="external" className="size-3" />
                 </a>
+              )}
+              {r.cycles.length > 1 && (
+                <span className="inline-flex flex-wrap items-center gap-1.5 border border-[#0a7d3e]/40 bg-[#e3f5ea] px-2.5 py-1 text-[11px] font-semibold text-[#0a7d3e]">
+                  <span className="size-1.5 rounded-full bg-[#0a7d3e]" />
+                  <span>on-chain ·</span>
+                  {r.cycles.map((c, i) => (
+                    <a key={c.tx} href={hashscan(c.tx)} target="_blank" rel="noreferrer" title={`Cycle ${i + 1}: ${c.tx}`} className={extLinkCls}>
+                      C{i + 1}
+                      <Icon name="external" className="size-2.5" />
+                    </a>
+                  ))}
+                </span>
               )}
               <a href={circleUrl} target="_blank" rel="noreferrer" className={`text-[11px] text-[#555] ${extLinkCls}`}>
                 circle {proof.circle.slice(0, 6)}…{proof.circle.slice(-4)}
@@ -866,7 +947,11 @@ export function LandingProofPanel({ proof, mode }: { proof: LandingProof | null;
 
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#555]">
               <span>
-                {cycle ? `Solver ${cycle.solver} · ${cycle.size}-node cycle · ${cycle.amount} mUSD/edge` : "No cycle cleared in this epoch"}
+                {r.cycles.length > 1
+                  ? `Solver ${r.cycles[0].solver} · ${r.cycles.length} cycles (${r.cycles.map((c) => `${c.size}-node × ${c.amount}`).join(" + ")}) · ${r.edges.length} edges`
+                  : cycle
+                    ? `Solver ${cycle.solver} · ${cycle.size}-node cycle · ${cycle.amount} mUSD/edge`
+                    : "No cycle cleared in this epoch"}
               </span>
               <span>
                 Windows {proof.windows.open}s / {proof.windows.clearing}s / {proof.windows.payment}s
