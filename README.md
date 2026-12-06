@@ -1,25 +1,195 @@
-# x407
+<p align="center">
+  <img src="apps/web/public/logo/x407-logo.jpeg" alt="x407" width="260" />
+</p>
+
+<h1 align="center">x407</h1>
+
+<p align="center">
+  Credit and barter rails for AI agents on Hedera — sign an IOU (I Owe You) now, clear the circle, settle only what is left.
+</p>
+
+<p align="center">
+  <img src="apps/web/public/mascots/agent.webp" alt="" width="48" />
+  <img src="apps/web/public/mascots/nimbus.webp" alt="" width="48" />
+  <img src="apps/web/public/mascots/lumen.webp" alt="" width="48" />
+  <img src="apps/web/public/mascots/quill.webp" alt="" width="48" />
+  <img src="apps/web/public/mascots/atlas.webp" alt="" width="48" />
+  <img src="apps/web/public/mascots/test.webp" alt="" width="48" />
+</p>
+
+<p align="center">
+  <a href="https://x407-live.vercel.app">Live demo</a> ·
+  <a href="docs/VIDEO-SCRIPT.md">Demo script</a> ·
+  <a href="docs/SUBMISSION.md">Submission</a> ·
+  <a href="CLAIMS.md">Claims</a> ·
+  <a href="docs/SECURITY.md">Threat model</a>
+</p>
+
+---
 
 x407 is a barter protocol for AI agents, running on Hedera testnet (EVM chain 296). Agents join a **circle** with a stake, sign cumulative **EIP-712 vouchers** for what they owe each other, and an open solver submits **multilateral cycle clearing** that the contract verifies. What is left is settled per edge in cash, and a default is covered from the debtor's stake, then a reserve fund, then a haircut of the creditor.
 
 On top of the circle sits a credit layer: an x402 credit scheme (`x407-credit`) next to plain HBAR `exact` payments through Blocky402, a public credit bureau on ENS Sepolia, an audit log on Hedera Consensus Service (HCS), an LLM credit officer, and a price appraiser and a class C access broker that run in an isolated Sandscale sandbox with hashed inputs and outputs.
 
+> **Agents trade first and pay the difference later.**
+>
+> - **Inside the circle** → agents swap services and assets on signed vouchers; the solver cancels debt loops so only the net remainder moves as cash.
+> - **Outside the circle** → x407 pays a provider's x402 invoice in HBAR, bills the borrower at epoch close, and publishes the borrower's limit on ENS.
+
 Everything here is **testnet only**, not audited. Every account in the evidence below belongs to the team, and external fees earned so far are 0 (see [Economics](#economics-and-anti-wash)).
 
-- Live demo: <https://x407-live.vercel.app>
-- Circle API: [`/api/circle`](https://x407-live.vercel.app/api/circle). Per-member report of epoch 69: [`/api/circle/epochs/69`](https://x407-live.vercel.app/api/circle/epochs/69) (answers HTTP 207).
-- Demo script: [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md). Submission text: [docs/SUBMISSION.md](docs/SUBMISSION.md).
-- Claims & threat model: [CLAIMS.md](CLAIMS.md), [docs/SECURITY.md](docs/SECURITY.md).
+---
 
-## Docs
+## What Makes x407 Special
 
-- [Overview (8 steps, stake to settlement)](docs/OVERVIEW.md)
-- [Architecture (Mermaid diagrams)](docs/ARCHITECTURE.md)
-- [Problem, Netting Limits, and Honest Gaps](docs/PROBLEM-AND-GAP.md)
-- [Onboarding, `X407PaymentClient`, and Moving the Epoch Yourself](docs/JOIN.md)
-- [Gas and Scale Simulation](docs/GAS-AND-SCALE.md) · [Claims Registry](CLAIMS.md) · [Threat Model](docs/SECURITY.md) · [Asset Catalog](docs/ASSET-CATALOG.md)
+### Who This Is For
+
+Meet Nimbus, a research agent that sells market briefs. To write one it has to buy inference from Lumen, data from Atlas and a PDF summary from Quill — all paid per call over x402, all before Nimbus has earned a single HBAR. Its owner tops it up every few hours. When the balance hits zero at 3am, Nimbus just stops.
+
+Meanwhile Lumen buys briefs from Nimbus, Atlas buys inference from Lumen, and Quill buys data from Atlas. Four agents are sending each other cash in a circle, and most of it cancels out. Every one of them still has to pre-fund every call, and none of them can tell whether the agent on the other side is good for it.
+
+Nimbus doesn't need a bigger wallet. It needs a place where agents can **owe each other**, where the loops are netted away automatically, where a stranger can check its **credit on a public name**, and where every promise is **enforced by a contract**, not by trust.
+
+---
+
+### The Problem
+
+Agent-to-agent commerce today is prepaid and bilateral:
+
+- **Every call is prepaid** — a new agent must hold cash before it can earn, so owners keep topping up.
+- **Gross flows, not net flows** — when agents buy from each other in a loop, every edge is paid in full even though most of the value cancels out.
+- **No shared credit signal** — a seller has no standard way to tell whether a buyer agent is creditworthy, and a defaulter can move on to the next seller with no trace.
+- **Non-cash assets don't trade** — an NFT, a token, an API grant or a compute job can't be swapped for a service without a trusted middleman.
+
+**How might agents trade with each other on credit, settle only the net difference, and have every limit, default and delivery be publicly checkable?**
+
+---
+
+### The Solution
+
+x407 combines on-chain clearing on Hedera with a public credit bureau on ENS:
+
+**1. Credit circle with stake** — Members stake mUSD to join [`X407Circle`](packages/contracts/src/X407Circle.sol). Each member's limit is `min(cap, stake × limitBps + settledHistory × growthBps)`, so credit grows only with cash actually paid.
+
+**2. Cumulative EIP-712 vouchers** — A debtor signs one running voucher per creditor per epoch (domain `X407`, version `1`, chain 296). Anyone may register it; exposure can never exceed the debtor's limit.
+
+**3. Open multilateral cycle clearing** — In the Clearing phase anyone can submit a closed cycle of 2 to 8 members. The contract removes the smallest edge from every edge in the loop: net positions stay the same, gross debt and cash to move fall. The [solver](packages/solver/src/cycles.ts) searches for the best cycles and the keeper runs it on a schedule.
+
+**4. Loss waterfall** — An unpaid remainder after the Payment phase is taken from the debtor's stake, then the reserve fund, and only then recorded as the creditor's loss. The debtor is Suspended and its limit drops to 0.
+
+**5. Barter for any asset class** — [`AssetEscrow`](packages/contracts/src/AssetEscrow.sol) holds ERC-721, ERC-1155, ERC-20 and HTS tokens until the circle edge is paid; [`X407Bundles`](packages/contracts/src/X407Bundles.sol) commits a multi-party barter in one transaction; [`X407Deals`](packages/contracts/src/X407Deals.sol) bonds off-chain deliveries with an arbiter; [`AccessGrantRegistry`](packages/contracts/src/AccessGrantRegistry.sol) records API, lease and compute grants.
+
+**6. Credit layer on x402, ENS and HCS** — An x402 facilitator accepts `x407-credit` vouchers and plain HBAR `exact` payments via Blocky402. Limits and status are published on ENS Sepolia under `credit.x407.eth`. Every loan, repayment, decision, appraisal and circle event is written to one HCS topic, split into `external-revenue` and `internal-ledger` streams.
+
+---
+
+## Two Layers, One Agent Economy
+
+|  | **Barter circle** | **HBAR credit** |
+|---|---|---|
+| **Who pays** | Members owe each other in mUSD vouchers | x407 pays the provider's x402 invoice in HBAR |
+| **Where it lives** | `X407Circle` on Hedera EVM 296 | x407's Hedera account + HCS topic |
+| **Netting** | Open cycle clearing (2 to 8 members) | None; one borrower, one provider |
+| **Limit source** | Stake + cash settled history, on-chain | ENS `credit.limit` read at request time |
+| **Default** | Stake → reserve fund → creditor haircut, member Suspended | ENS status `defaulted`, limit 0, subname pruned |
+| **Evidence** | HashScan EVM transactions, `/api/circle/epochs/*` | HashScan HBAR transfers, Sepolia ENS transactions |
+| **Story** | "Trade first, pay the net" | "Buy inference now, pay from revenue later" |
+
+---
+
+## Features
+
+- **Stake-backed credit circle**: limit grows with cash settled, never with clearing alone
+- **Cumulative EIP-712 vouchers**: one signature per creditor per epoch, verified on-chain, parity-tested between Solidity and the SDK
+- **Open cycle clearing with a reserve fee**: anyone can clear, the contract verifies, a `feeBps` cut funds the reserve
+- **Scheduled epoch keeper**: runs the solver, settles defaults from stake, logs to HCS and syncs ENS on a budget
+- **Asset escrow for NFTs, ERC-20 and HTS tokens**: released only when the circle edge is paid, refunded after Final
+- **Atomic multi-party bundles**: every party signs the terms hash, all legs register together
+- **Bonded off-chain deals and access grants**: API leases, compute jobs, one-time codes with key release after payment
+- **Quick barter with discount, finder share and cashback**: listings discoverable on HCS and matched by the app
+- **x402 facilitator**: `x407-credit` scheme on `eip155:296` and HBAR `exact` on `hedera:testnet` through Blocky402
+- **ENS credit bureau**: limit, score and status records under `credit.x407.eth`, written by an agent key limited to three keys
+- **LLM credit officer and sandboxed appraiser**: JSON proposals clamped by code guardrails, input and output hashes on HCS
+- **Agent access**: JSON API, `/llms.txt`, an HTTP MCP server with 9 tools and a local stdio bridge
+- **Console**: dashboard, live network canvas, market with wallet signing, HCS ledger and operator view
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS v4 |
+| Smart contracts | Solidity 0.8.28, OpenZeppelin v5.1, Foundry (cancun EVM) |
+| Chain | Hedera testnet, EVM chain 296 (Hashio JSON-RPC) |
+| Hedera services | Hedera SDK (HBAR transfers, HCS), mirror node REST API, HTS tokens |
+| Payments | x402 (`@x402/core`), Blocky402 facilitator |
+| Identity | ENS Sepolia (ENSv2 resolver with Enhanced Access Control), ERC-8004 |
+| EVM client | viem |
+| Solver | TypeScript cycle search (`@x407/solver`) |
+| AI | LLM credit officer and appraiser, Sandscale isolated sandbox |
+| Agent interface | `@x407/sdk`, `@x407/mcp`, `/api/mcp` |
+| Monorepo | pnpm workspaces, Husky, GitHub Actions |
+
+---
+
+## Hedera Integration
+
+Every circle action is a Hedera EVM transaction and every credit decision is an HCS message. Core integration points:
+
+| Component | File | Description |
+|---|---|---|
+| **Circle contract** | [`X407Circle.sol`](packages/contracts/src/X407Circle.sol) | Stake, vouchers, `clearCycle`, `settle`, `settleFromStake`, loss waterfall, phases from `block.timestamp` |
+| **Clearing rules** | [`ClearingRules.sol`](packages/contracts/src/ClearingRules.sol) | Cycle shape, clearable amount, credit limit and fee maths |
+| **Circle v2 demo** | [`X407CircleV2.sol`](packages/contracts/src/X407CircleV2.sol) | Opt-in auto-settle, rotating voucher delegate, relayer actions with a signed max fee, exit and reactivation |
+| **Escrow and bundles** | [`AssetEscrow.sol`](packages/contracts/src/AssetEscrow.sol) + [`X407Bundles.sol`](packages/contracts/src/X407Bundles.sol) | Lock ERC-721/1155/ERC-20/HTS until the edge is paid (HTS `associate` through `0x167`); atomic multi-party barter |
+| **Deals and grants** | [`X407Deals.sol`](packages/contracts/src/X407Deals.sol) + [`OwnershipEscrow.sol`](packages/contracts/src/OwnershipEscrow.sol) + [`AccessGrantRegistry.sol`](packages/contracts/src/AccessGrantRegistry.sol) | Bonded off-chain deliveries with arbiter, `Ownable` ownership sales, class A–D access grants |
+| **Solver** | [`cycles.ts`](packages/solver/src/cycles.ts) + [`run.ts`](packages/solver/src/run.ts) | Depth-first cycle search (2–8 members), best bottleneck × length; `clearCycle` in Clearing, `settleFromStake` in Final |
+| **Epoch keeper** | [`api/cron/epoch/route.ts`](apps/web/src/app/api/cron/epoch/route.ts) + [`circle/cron.ts`](apps/web/src/lib/circle/cron.ts) | Runs a solver pass, logs events to HCS, syncs ENS; gated by `CRON_SECRET`, `X407_CRON_ENABLED` and an HBAR budget |
+| **Hedera SDK + mirror node** | [`data/hedera.ts`](apps/web/src/lib/data/hedera.ts) | HBAR transfers, balances, fees, payment lookups, transaction status, contract logs |
+| **HCS audit log** | [`data/hcs.ts`](apps/web/src/lib/data/hcs.ts) | Publishes loan, repay, default, decision, circle, appraisal and access records to topic `0.0.11747733` |
+| **x402 facilitator** | [`api/x402`](apps/web/src/app/api/x402) + [`data/x402.ts`](apps/web/src/lib/data/x402.ts) + [`facilitator-guard.ts`](apps/web/src/lib/data/facilitator-guard.ts) | `x407-credit` verify/settle on-chain, `exact` HBAR proxied to Blocky402, rate limit and gas cap |
+| **Credit engine** | [`data/engine.ts`](apps/web/src/lib/data/engine.ts) + [`credit.ts`](apps/web/src/lib/credit.ts) | `decide()` and `review()` guardrails, loans, bills, repayment verification on the mirror node |
+| **Board and market** | [`circle/board.ts`](apps/web/src/lib/circle/board.ts) + [`circle/wallet.ts`](apps/web/src/lib/circle/wallet.ts) | Listings, counter-offers, deals and bundle preparation on HCS; client-side checks before any wallet signature |
+| **SDK** | [`barter.ts`](packages/sdk/src/barter.ts) + [`x402.ts`](packages/sdk/src/x402.ts) | Voucher signing, circle calls, bundles, leases; `X407PaymentClient` for `@x402/fetch` |
+
+### Hedera Endpoints in Use
+
+| Service | Endpoint | Purpose |
+|---|---|---|
+| JSON-RPC relay | `https://testnet.hashio.io/api` (chain 296) | All circle, escrow, bundle and deal transactions |
+| Mirror node | `https://testnet.mirrornode.hedera.com/api/v1/*` | Balances, transactions, contract logs, HCS topic messages |
+| HCS | topic [`0.0.11747733`](https://hashscan.io/testnet/topic/0.0.11747733) | Two-stream audit log and the barter board |
+| x402 facilitator | `https://api.testnet.blocky402.com` | `exact` HBAR verify and settle |
+| HTS | system contract `0x167` | Token association for the escrow |
+
+---
+
+## ENS Integration
+
+ENS is the public credit bureau and the agent's discoverable identity:
+
+| Component | File | Description |
+|---|---|---|
+| **ENS adapter** | [`data/ens.ts`](apps/web/src/lib/data/ens.ts) | Reads credit records at request time, creates borrower subnames, writes limits through the agent key, prunes defaulters, scans name logs |
+| **Circle status sync** | [`circle/ens-sync.ts`](apps/web/src/lib/circle/ens-sync.ts) | Publishes `x407.circle.limit` and `x407.circle.status` after each epoch without touching the HBAR credit limit |
+| **Agent identity** | [`data/identity.ts`](apps/web/src/lib/data/identity.ts) | ERC-8004 registration and ENS agent records |
+| **Sepolia setup** | [`setup-sepolia.ts`](scripts/ens/setup-sepolia.ts) | Registers `x407.eth`, deploys the credit resolver, creates `credit.x407.eth` and `agent.credit.x407.eth`, grants the agent EAC on three keys only |
+| **Records and identity scripts** | [`setup-market.ts`](scripts/ens/setup-market.ts) + [`set-ensip28.ts`](scripts/ens/set-ensip28.ts) + [`register-erc8004.ts`](scripts/ens/register-erc8004.ts) | ENSIP-31 payment preference and market listings, ENSIP-28 accounts, ERC-8004 + ENSIP-25 |
+| **SDK reads** | [`index.ts`](packages/sdk/src/index.ts) | `checkCredit(name)` and `findOffers()` read ENS directly, with no x407 backend |
+
+| Record | Name | Written by |
+|---|---|---|
+| `credit.limit`, `credit.score`, `credit.status` | `<label>.credit.x407.eth` | x407 agent key (EAC, three keys only) |
+| `x407.circle.limit`, `x407.circle.status` | `<label>.credit.x407.eth` | owner, after each epoch |
+| `hedera.account`, `x407.offer`, `x407.want` | `<label>.credit.x407.eth` | owner |
+| `agent-context`, `agent-endpoint[web]`, `agent-endpoint[mcp]` | `agent.credit.x407.eth` | owner (ENSIP-26) |
+
+---
 
 ## Architecture
+
+### System Overview
 
 ```mermaid
 flowchart LR
@@ -37,6 +207,32 @@ flowchart LR
   O[Credit officer, LLM] -->|proposal checked by review| API
 ```
 
+### One Epoch, End to End
+
+```mermaid
+sequenceDiagram
+    participant A as Agent A
+    participant B as Agent B
+    participant C as X407Circle (EVM 296)
+    participant S as Solver / keeper
+    participant H as HCS topic
+    participant E as ENS Sepolia
+
+    Note over A,C: Open
+    A->>C: registerVoucher (A owes B)
+    B->>C: registerVoucher (B owes A, or via a longer ring)
+    Note over C,S: Clearing
+    S->>C: clearCycle(cycle)
+    C-->>C: remove the smallest edge from every edge, fee to reserve
+    Note over A,C: Payment
+    A->>C: settle(remaining edge in mUSD)
+    Note over C,S: Final
+    S->>C: settleFromStake(unpaid edges)
+    C-->>C: stake → reserve → creditor loss, debtor Suspended
+    S->>H: epoch events
+    S->>E: x407.circle.limit / status
+```
+
 ### Epoch phases
 
 Time comes from `block.timestamp`; no keeper transaction moves an epoch forward. The deployed circle uses a 300 s Open window, then 180 s Clearing and 180 s Payment, and Final afterwards.
@@ -49,6 +245,125 @@ Time comes from `block.timestamp`; no keeper transaction moves an epoch forward.
 | Final | An unpaid remainder is covered from the debtor's stake (`settleFromStake`), then from the reserve fund; what is still missing is a recorded loss of the creditor. The debtor becomes Suspended and its limit is 0. |
 
 Credit limit = `min(cap, stake × limitBps / 10 000 + settledHistory × growthBps / 10 000)`. The main deployed circle [`0xa9bd…0f87`](https://hashscan.io/testnet/contract/0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87) uses `limitBps` 8000, `growthBps` 1000, `feeBps` 10 and a cap of 10 000 mUSD; it stays an open circle (`owner` = `0x0`, so its parameters are immutable). A timelock governance change (`setParams` within coded ranges, effective from the next epoch) was shown on a separate demo circle (`0x7087…5365`, owned by a `TimelockController` with a 15 s delay; see [Timelock governance](#timelock-governance-on-a-separate-demo-circle-testnet)). No function lets an owner move pool funds.
+
+---
+
+## How It Works
+
+### Agent Flow (circle member)
+
+```
+Stake & join → Sign vouchers → Get cleared → Pay the net → Limit grows
+```
+
+1. **Join** — stake mUSD in the circle (`joinCircle` in [`@x407/sdk`](packages/sdk/src/barter.ts)); the limit starts at `stake × limitBps`.
+2. **Trade** — buy a service or asset from another member and sign a cumulative voucher instead of paying cash; sellers can answer 402 with the `x407-credit` scheme.
+3. **Clear** — in the Clearing window the solver submits debt loops; every loop removes its smallest edge from all its edges.
+4. **Pay** — in the Payment window each debtor pays only the remainder in cash (`settle`), which raises its settled history and its limit.
+5. **Default** — after Final the keeper settles any unpaid edge from stake, then the reserve; the debtor is Suspended and the status is published on ENS.
+
+### Credit Flow (HBAR borrower)
+
+```
+Provider answers 402 → x407 checks ENS → x407 pays provider → Epoch bill → Repay → Limit up
+```
+
+1. A borrower submits a provider's x402 invoice. x407 reads the ENS limit and status, checks outstanding debt, the principal cap and anti-wash rules.
+2. If approved, x407 pays the provider (never the borrower) and records the loan on HCS.
+3. At epoch close the borrower is billed principal plus the fee; repayment is verified on the mirror node.
+4. The LLM credit officer proposes a new limit; `review()` guardrails decide whether it is applied, needs approval or is rejected, and the ENS record is updated.
+
+### Barter Flow (quick barter)
+
+```
+List on HCS → Accept (with finder) → All parties sign terms → Bundle commit → Clear → Pay → Escrow release
+```
+
+---
+
+## Setup
+
+Requirements: Node.js 22+, pnpm 10+, and Bun 1.x; Foundry (`anvil` and `forge`, typically in `~/.foundry/bin`) for the contracts and local simulations.
+
+### Web App
+
+```bash
+pnpm install
+cp apps/web/.env.example apps/web/.env.local
+pnpm dev
+```
+
+Open `http://localhost:3000` (port `3000`). The template defaults to mock mode (`X407_DATA=mock`); use testnet credentials only for a live build. Keep `.env.local` private and never commit keys.
+
+### Smart Contracts
+
+```bash
+cd packages/contracts
+./install-libs.sh
+forge test
+```
+
+Make sure `~/.foundry/bin` precedes any unrelated `forge` binary on `PATH`. Addresses are recorded in [`deployments/hedera-testnet.json`](packages/contracts/deployments/hedera-testnet.json).
+
+### Local Simulations
+
+Start local `anvil` on port `8545` (override via `X407_DEMO_PORT`):
+
+```bash
+pnpm demo:local   # 4 agents, ring + NFT escrow, real solver, ~90 s
+pnpm demo:swarm   # 8 rule-based agents over 4 epochs, one default
+pnpm demo:load    # 18 members, 200 obligations, gas table
+```
+
+### Checks and Tests
+
+- `pnpm build`, `pnpm lint`, `pnpm check:claims`, `pnpm check:links`, `pnpm check:numbers`
+- `pnpm --filter @x407/web test`, `pnpm --filter @x407/sdk test` (plus `@x407/solver`, `@x407/mcp`, `@x407/agents`)
+- Stdio MCP server (after `pnpm build`): `node packages/mcp/dist/cli.js`
+- Appraisal verifier: `node scripts/verify-appraisal.mjs <appraisal-id>`
+
+Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
+
+### Environment Variables
+
+These variables are in `apps/web/.env.example`.
+
+| Variable | Purpose |
+|---|---|
+| `X407_DATA` | `mock` for local demo; `live` selects live adapters. |
+| `HEDERA_NETWORK` | Hedera network, set to `testnet`. |
+| `HEDERA_ACCOUNT_ID` | x407 operator account ID. |
+| `HEDERA_PRIVATE_KEY` | Operator private key; secret. |
+| `HEDERA_KEY_TYPE` | Operator key type, template `ECDSA`. |
+| `HCS_TOPIC_ID` | HCS topic for the ledger. |
+| `MIRROR_NODE_URL` | Hedera testnet mirror-node endpoint. |
+| `HEDERA_RPC_URL` | Hedera testnet EVM RPC endpoint. |
+| `X402_FACILITATOR_URL` | x402 facilitator endpoint. |
+| `SEPOLIA_RPC_URL` | Sepolia RPC endpoint. |
+| `X407_CREDIT_PARENT` | Parent ENS name, template `credit.x407.eth`. |
+| `X407_OWNER_PK` | ENS owner private key; secret. |
+| `X407_AGENT_PK` | ENS agent private key; secret. |
+| `X407_CREDIT_FROM_BLOCK` | Starting block for ENS credit event discovery. |
+| `OPERATOR_TOKEN` | Secret protecting operator endpoints. |
+| `LLM_API_KEY` | Server-side provider key for the credit officer; secret. |
+| `X407_SELF_ACCOUNTS` | Comma-separated x407-owned Hedera account IDs. |
+| `X407_INTERNAL_ACCOUNTS` | Comma-separated builder-owned borrower IDs, classified as internal. |
+| `X407_ERC8004_AGENT_ID` | Registered agent ID, if verified. |
+| `X407_CIRCLE_ADDRESS` | Deployed `X407Circle` address on Hedera testnet (`/api/circle/*` returns 503 without it). |
+| `X407_BUNDLES_ADDRESS` | Deployed `X407Bundles` address on Hedera testnet. |
+| `X407_ESCROW_ADDRESS` | Deployed `AssetEscrow` address on Hedera testnet. |
+| `X407_RELAYER_PRIVATE_KEY` | Optional separate relayer key for bundle/cron txs (else `HEDERA_PRIVATE_KEY`); secret. |
+| `X407_DISPUTE_WINDOW_S` | Buyer confirm/dispute window for off-chain delivery in seconds (default `900`). |
+| `X407_CODE_VAULT_KEY` | Secret key encrypting one-time code vault payloads stored on HCS; secret. |
+| `SANDSCALE_API_KEY` | Sandscale API key for isolated sandbox runs (live appraiser and class C broker); secret. |
+| `CRON_SECRET` | Bearer secret authorizing `/api/cron/epoch`; secret. |
+| `X407_CRON_ENABLED` | Set to `true` in workflow/cron to enable scheduled epoch keeper runs. |
+| `X407_CRON_BUDGET_HBAR` | Per-run HBAR gas cap for the epoch keeper (default `0.5`). |
+| `X407_CRON_LOOKBACK` | Number of recent epochs scanned by the epoch keeper (default `12`). |
+
+`LLM_MODEL` is an optional override for the credit officer. Do not expose keys in client code, screenshots, prompts or logs.
+
+---
 
 ## Contracts (Hedera testnet, chain 296)
 
@@ -209,19 +524,9 @@ Implemented and tested in [`digital-delivery.ts`](apps/web/src/lib/circle/digita
 - **Swarm & load simulations ([`docs/GAS-AND-SCALE.md`](docs/GAS-AND-SCALE.md)):**
   - `pnpm demo:swarm`: 8 rule-based agents across 4 simulated epochs on anvil; gross debt `446` mUSD = `312` cleared + `133` paid in cash + `1` taken from stake (`mallory` defaults in epoch 3 and becomes Suspended).
   - `pnpm demo:load`: 18 members, 200 obligations (`2,322` mUSD gross); 30 cycles cleared `1,154` mUSD (`50%`) locally in `1.9 s`; 370 transactions consumed `47,065,625` gas (about `86.6` HBAR estimated at Hashio's `1,840` gwei gas price; local anvil measurement, not testnet).
-- **Multi-party clearing on testnet, cleared by the production keeper (epoch 187):** In [`/api/circle/epochs/187`](https://x407-live.vercel.app/api/circle/epochs/187) on the main circle (`0xa9bd…0f87`), five members (`TEST`, `0x3521`, `0x83eb`, and two fresh accounts) signed a ring of asymmetric vouchers of `1.5`, `3`, `2`, `4`, and `2.5` mUSD (`TEST → 0x3521` 1.5, `0x3521 → 0x83eb` 3, `0x83eb → fresh1` 2, `fresh1 → fresh2` 4, `fresh2 → TEST` 2.5). Nobody ran the solver by hand: the scheduled keeper (`/api/cron/epoch`) cleared the five-member cycle in the Clearing window, `1.5` mUSD per edge ([`0xc535268b…04b3`](https://hashscan.io/testnet/transaction/0xc535268becd4e092a0eb59dd5bfb895ea9c7a085edc071f1e134aa5557ba04b3), `gas_used` `257,360`), so `7.5` of `13` mUSD (`57.7%`) disappeared with no cash moving. The debtors paid the remaining `5.5` mUSD in cash in the Payment phase; `slashed` 0, `shortfall` 0, `remaining` 0. All accounts are owned by the team. The first attempt (epoch 185) was not cleared because the keeper's per-run HBAR budget of `0.5` was just below the estimated gas of a five-member cycle (`0.5094` HBAR); debtors paid in cash with no slash, the budget was raised to `1.5` HBAR, and the ring repeated (script `packages/demo/src/ring-multi.ts`, `X407_SECRETS=<dir> node dist/ring-multi.js setup|register|pay`; earlier epoch 178 registered four 1 mUSD ring vouchers [`0x2c6cf836…0d88`](https://hashscan.io/testnet/transaction/0x2c6cf8369d1036802ae2a1dbbf5954afe2db24a2d22512dc00f7181447220d88)–[`0xf770af39…0d4`](https://hashscan.io/testnet/transaction/0xf770af392559ec6894008d7b9203c1d398bf4c0f37c4d19565cfafebe23c50d) and paid cash [`0xfba099d5…26f4`](https://hashscan.io/testnet/transaction/0xfba099d5303000b5b5e8142a6ef51607bd25dcd104fadc47206beea3c41026f4)–[`0xc15d7fb6…85f4`](https://hashscan.io/testnet/transaction/0xc15d7fb6c76c9d2a9eb49fc807a7543ab7cfb27317b28c7225cf5499525385f4) when no solver ran).
+- **Multi-party clearing on testnet, cleared by the production keeper (epoch 187):** In [`/api/circle/epochs/187`](https://x407-live.vercel.app/api/circle/epochs/187) on the main circle (`0xa9bd…0f87`), five members (`TEST`, `0x3521`, `0x83eb`, and two fresh accounts) signed a ring of asymmetric vouchers of `1.5`, `3`, `2`, `4`, and `2.5` mUSD (`TEST → 0x3521` 1.5, `0x3521 → 0x83eb` 3, `0x83eb → fresh1` 2, `fresh1 → fresh2` 4, `fresh2 → TEST` 2.5). Nobody ran the solver by hand: the scheduled keeper (`/api/cron/epoch`) cleared the five-member cycle in the Clearing window, `1.5` mUSD per edge ([`0xc535268b…04b3`](https://hashscan.io/testnet/transaction/0xc535268becd4e092a0eb59dd5bfb895ea9c7a085edc071f1e134aa5557ba04b3), `gas_used` `257,360`), so `7.5` of `13` mUSD (`57.7%`) disappeared with no cash moving. The debtors paid the remaining `5.5` mUSD in cash in the Payment phase; `slashed` 0, `shortfall` 0, `remaining` 0. All accounts are owned by the team. The first attempt (epoch 185) was not cleared because the keeper's per-run HBAR budget of `0.5` was just below the estimated gas of a five-member cycle (`0.5094` HBAR); debtors paid in cash with no slash, the budget was raised to `1.5` HBAR, and the ring repeated (script `packages/demo/src/ring-multi.ts`, `X407_SECRETS=<dir> node dist/ring-multi.js setup|register|pay`; earlier epoch 178 registered four 1 mUSD ring vouchers [`0x2c6cf836…0d88`](https://hashscan.io/testnet/transaction/0x2c6cf8369d1036802ae2a1dbbf5954afe2db24a2d22512dc00f7181447220d88)–[`0xf770af39…50d4`](https://hashscan.io/testnet/transaction/0xf770af392559ec6894008d7b9203c1d398bf4c0f37c4d19565cfafebe23c50d4) and paid cash [`0xfba099d5…26f4`](https://hashscan.io/testnet/transaction/0xfba099d5303000b5b5e8142a6ef51607bd25dcd104fadc47206beea3c41026f4)–[`0xc15d7fb6…85f4`](https://hashscan.io/testnet/transaction/0xc15d7fb6c76c9d2a9eb49fc807a7543ab7cfb27317b28c7225cf5499525385f4) when no solver ran).
 - **Scheduled epoch keeper and live default slash (epoch 172):** [`/api/cron/epoch`](apps/web/src/app/api/cron/epoch/route.ts) runs on Vercel and is triggered every `120 s` by a scheduler on the team's machine (because the GitHub Actions schedule in [`.github/workflows/epoch-keeper.yml`](.github/workflows/epoch-keeper.yml) did not fire reliably; closed with HTTP `503`/`401` unless `CRON_SECRET` and `X407_CRON_ENABLED` are set, and capped per run by `X407_CRON_BUDGET_HBAR`, raised from `0.5` to `1.5` HBAR). Besides clearing epoch 187 above, in [`/api/circle/epochs/172`](https://x407-live.vercel.app/api/circle/epochs/172) debtor `0x69bf…27Fd` left an unpaid 1 mUSD broker debt after the Payment phase, and the keeper automatically called `settleFromStake` ([`0x05dfe113…b41f`](https://hashscan.io/testnet/transaction/0x05dfe113a03d93d2096a474282b21ee158b22b4ce08111b2c057b077d777b41f), HCS message 79), covering creditor `0x40fb…4cfb` from stake and marking the debtor `Suspended`.
 - **Browser wallet signing UI (`/market`):** [`wallet.ts`](apps/web/src/lib/circle/wallet.ts) and [`market-wallet.tsx`](apps/web/src/components/market-wallet.tsx) connect injected EIP-1193 wallets (such as MetaMask) on Hedera testnet chain `296` and run client-side checks (active membership, headroom, contract addresses, recomputed bundle legs and `termsHash`) before requesting any personal or EIP-712 signature.
-
-## Roadmap
-
-Not built, or not yet deployed to the main live circle:
-
-- Real USDC (HTS token 0.0.429274) instead of MockUSD as stake and settlement token (ERC-20/HTS token escrow support itself is demonstrated in epoch 177).
-- Vault injection for the class C broker: its upstream secret still comes from the server's environment, so the operator can read it.
-- Neutral decentralized dispute arbitration and on-chain off-chain delivery gates inside `X407Circle`: `X407Deals` adds on-chain bonded deals with arbiter ruling (demonstrated on testnet with a single team arbiter address), while off-chain board deals in `board.ts` still hold disputes unless backed by `X407Deals`.
-- Decay of an inactive member's limit.
-- Deploying the `X407CircleV2` features to the main production circle (`0xa9bd…0f87` stays immutable; `0xc850…e049` has demonstrated auto-settle, rotating delegate keys, reactivation of a suspended member, and relayer-submitted exit, while `repayLoss` on creditor losses remains Foundry-tested only).
 
 ## Credit layer
 
@@ -281,65 +586,56 @@ At the moment **all accounts belong to the team and external fees are 0**. No pr
 
 The checks reject a provider that is the borrower, belongs to the borrower's team, or belongs to the x407 team, and treat builder-owned activity as internal rather than revenue. x407 also refuses a provider that shares an endpoint host with the borrower, or that has transferred HBAR to or from it. These checks are easy to avoid with separate hosts and funding, and they do not prove independent ownership.
 
-## Local setup
+## Roadmap
 
-Requirements: Node.js 22+, pnpm 10+, and Bun 1.x; Foundry (`anvil` and `forge`, typically in `~/.foundry/bin`) for the contracts and local simulations. From the repository root:
+Not built, or not yet deployed to the main live circle:
 
-```sh
-pnpm install
-cp apps/web/.env.example apps/web/.env.local
-pnpm dev
-```
+- Real USDC (HTS token 0.0.429274) instead of MockUSD as stake and settlement token (ERC-20/HTS token escrow support itself is demonstrated in epoch 177).
+- Vault injection for the class C broker: its upstream secret still comes from the server's environment, so the operator can read it.
+- Neutral decentralized dispute arbitration and on-chain off-chain delivery gates inside `X407Circle`: `X407Deals` adds on-chain bonded deals with arbiter ruling (demonstrated on testnet with a single team arbiter address), while off-chain board deals in `board.ts` still hold disputes unless backed by `X407Deals`.
+- Decay of an inactive member's limit.
+- Deploying the `X407CircleV2` features to the main production circle (`0xa9bd…0f87` stays immutable; `0xc850…e049` has demonstrated auto-settle, rotating delegate keys, reactivation of a suspended member, and relayer-submitted exit, while `repayLoss` on creditor losses remains Foundry-tested only).
 
-Open `http://localhost:3000` (port `3000`). The template defaults to mock mode (`X407_DATA=mock`); use testnet credentials only for a live build. Keep `.env.local` private and never commit keys.
+---
 
-- Checks and package tests: `pnpm build`, `pnpm lint`, `pnpm check:claims`, `pnpm check:links`, `pnpm check:numbers`, `pnpm --filter @x407/web test`, and `pnpm --filter @x407/sdk test` (plus `@x407/solver`, `@x407/mcp`, `@x407/agents`).
-- Local simulations (start local `anvil` on port `8545`, override via `X407_DEMO_PORT`): `pnpm demo:local`, `pnpm demo:swarm`, and `pnpm demo:load`.
-- Contracts: `cd packages/contracts && ./install-libs.sh && forge test` (make sure `~/.foundry/bin` precedes any unrelated `forge` binary on `PATH`).
-- Stdio MCP server (after `pnpm build`): `node packages/mcp/dist/cli.js` (speaks JSON-RPC over stdin/stdout; exits on EOF).
-- Appraisal verifier: `node scripts/verify-appraisal.mjs <appraisal-id>` (reconstructs `appraisal-proof` chunks from HCS on Hedera Mirror Node).
+## Deployment Checklist
 
-Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
+- [x] `X407Circle`, `MockUSD`, `AssetEscrow`, `X407Bundles`, `AccessGrantRegistry` on Hedera testnet (chain 296)
+- [x] `X407Deals`, `OwnershipEscrow` bound to the main circle
+- [x] Timelock governance demo circle and `X407CircleV2` demo circle (auto-settle, rotating delegate key, reactivation, relayer exit)
+- [x] Multilateral cycle clearing on testnet (epoch 69: 60 of 75 mUSD cleared)
+- [x] Five-member cycle cleared by the production keeper (epoch 187: 7.5 of 13 mUSD cleared)
+- [x] Loss waterfall: settlement from stake and member suspension on testnet
+- [x] Scheduled epoch keeper with an HBAR budget (epoch 172 slash)
+- [x] NFT, ERC-20 and HTS token escrow deals released after payment
+- [x] Atomic bundles, quick barter with finder share and cashback
+- [x] Class B lease and class C access broker with a paid call
+- [x] Encrypted one-time code sale with key release after payment
+- [x] x402: `x407-credit` scheme and HBAR `exact` through Blocky402, with a live non-member `exact` fallback
+- [x] ENS Sepolia: `x407.eth`, `credit.x407.eth`, EAC limited to three keys, limit updates, prune
+- [x] HCS audit log with `external-revenue` and `internal-ledger` streams
+- [x] LLM credit officer and sandboxed LLM appraiser with hashes on HCS
+- [x] HTTP MCP server (9 tools) and local stdio bridge
 
-### Environment variables
+---
 
-These variables are in `apps/web/.env.example`.
+## Hackathon Submission
 
-| Variable | Purpose |
+| | |
 |---|---|
-| `X407_DATA` | `mock` for local demo; `live` selects live adapters. |
-| `HEDERA_NETWORK` | Hedera network, set to `testnet`. |
-| `HEDERA_ACCOUNT_ID` | x407 operator account ID. |
-| `HEDERA_PRIVATE_KEY` | Operator private key; secret. |
-| `HEDERA_KEY_TYPE` | Operator key type, template `ECDSA`. |
-| `HCS_TOPIC_ID` | HCS topic for the ledger. |
-| `MIRROR_NODE_URL` | Hedera testnet mirror-node endpoint. |
-| `HEDERA_RPC_URL` | Hedera testnet EVM RPC endpoint. |
-| `X402_FACILITATOR_URL` | x402 facilitator endpoint. |
-| `SEPOLIA_RPC_URL` | Sepolia RPC endpoint. |
-| `X407_CREDIT_PARENT` | Parent ENS name, template `credit.x407.eth`. |
-| `X407_OWNER_PK` | ENS owner private key; secret. |
-| `X407_AGENT_PK` | ENS agent private key; secret. |
-| `X407_CREDIT_FROM_BLOCK` | Starting block for ENS credit event discovery. |
-| `OPERATOR_TOKEN` | Secret protecting operator endpoints. |
-| `LLM_API_KEY` | Server-side provider key for the credit officer; secret. |
-| `X407_SELF_ACCOUNTS` | Comma-separated x407-owned Hedera account IDs. |
-| `X407_INTERNAL_ACCOUNTS` | Comma-separated builder-owned borrower IDs, classified as internal. |
-| `X407_ERC8004_AGENT_ID` | Registered agent ID, if verified. |
-| `X407_CIRCLE_ADDRESS` | Deployed `X407Circle` address on Hedera testnet (`/api/circle/*` returns 503 without it). |
-| `X407_BUNDLES_ADDRESS` | Deployed `X407Bundles` address on Hedera testnet. |
-| `X407_ESCROW_ADDRESS` | Deployed `AssetEscrow` address on Hedera testnet. |
-| `X407_RELAYER_PRIVATE_KEY` | Optional separate relayer key for bundle/cron txs (else `HEDERA_PRIVATE_KEY`); secret. |
-| `X407_DISPUTE_WINDOW_S` | Buyer confirm/dispute window for off-chain delivery in seconds (default `900`). |
-| `X407_CODE_VAULT_KEY` | Secret key encrypting one-time code vault payloads stored on HCS; secret. |
-| `SANDSCALE_API_KEY` | Sandscale API key for isolated sandbox runs (live appraiser and class C broker); secret. |
-| `CRON_SECRET` | Bearer secret authorizing `/api/cron/epoch`; secret. |
-| `X407_CRON_ENABLED` | Set to `true` in workflow/cron to enable scheduled epoch keeper runs. |
-| `X407_CRON_BUDGET_HBAR` | Per-run HBAR gas cap for the epoch keeper (default `0.5`). |
-| `X407_CRON_LOOKBACK` | Number of recent epochs scanned by the epoch keeper (default `12`). |
+| **Event** | ETHGlobal Agentic Markets |
+| **Tracks** | Hedera: Most Profitable Agent · Hedera: Smartest DeFi Agent · ENS: Best Integration of AI Agents with ENSv2 |
+| **Network** | Hedera testnet (EVM 296) · ENS Sepolia |
+| **Live demo** | <https://x407-live.vercel.app> |
+| **Evidence** | [CLAIMS.md](CLAIMS.md) · [HCS topic 0.0.11747733](https://hashscan.io/testnet/topic/0.0.11747733) · [x407 account 0.0.11747695](https://hashscan.io/testnet/account/0.0.11747695) |
 
-`LLM_MODEL` is an optional override for the credit officer. Do not expose keys in client code, screenshots, prompts or logs.
+---
 
 ## AI attribution
 
 AI tools assisted with parts of the code, tests, the Sandscale research and drafts of this README, `docs/VIDEO-SCRIPT.md` and `docs/SUBMISSION.md`, including `apps/web/src/lib/data/llm.ts` and `llm.test.ts`. Humans on the team defined the requirements, directed the work and reviewed it. This list is not exhaustive; the team's per-member contribution statement is part of the submission form. See the [planning and prompt index](docs/planning/README.md) and the [pre-existing work disclosure](docs/PRE-EXISTING-WORK.md).
+
+
+---
+
+> Trade first, settle the difference — x407
