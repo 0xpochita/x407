@@ -1,1 +1,22 @@
-{"name":"@x407/mcp","version":"0.1.0","private":true,"type":"module","bin":{"x407-mcp":"dist/cli.js"},"scripts":{"build":"tsc -p tsconfig.json","lint":"tsc --noEmit -p tsconfig.json","test":"bun test test"},"devDependencies":{"@types/node":"^20.0.0","typescript":"^5.0.0"},"dependencies":{"@x407/sdk":"workspace:*","viem":"^2.58.10"}}
+{
+  "name": "@x407/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "x407-mcp": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "pnpm --filter @x407/sdk build && tsc -p tsconfig.json",
+    "lint": "pnpm --filter @x407/sdk build && tsc --noEmit -p tsconfig.json",
+    "test": "bun test test"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "@x407/sdk": "workspace:*",
+    "viem": "^2.58.10"
+  }
+}
