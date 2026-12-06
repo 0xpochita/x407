@@ -1,11 +1,12 @@
 import { Suspense } from "react";
+import { ConsoleSkeleton } from "@/components/console-skeleton";
 import { DataProvider } from "@/components/data";
 import { Sidebar } from "@/components/sidebar";
 import { getSnapshot } from "@/lib/data";
 
 export default function ConsoleLayout({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={<p className="p-6 text-sm text-muted">Reading ENS and Hedera…</p>}>
+    <Suspense fallback={<ConsoleSkeleton />}>
       <Shell>{children}</Shell>
     </Suspense>
   );

@@ -9,6 +9,7 @@ import { LandingProofPanel, PaywallFlow } from "@/components/landing-proof";
 import { LandingMascots } from "@/components/landing-hero";
 import { LandingLayers } from "@/components/landing-layers";
 import { PixelText } from "@/components/pixel-text";
+import { LandingProofSkeleton } from "@/components/skeleton";
 import { getSnapshot } from "@/lib/data";
 import { dataMode } from "@/lib/data/adapters";
 import { landingProof } from "@/lib/circle/landing";
@@ -123,7 +124,7 @@ export default function Landing() {
         <h2 className="text-xs tracking-[0.3em] text-[#555]">LIVE PROOF · HEDERA TESTNET</h2>
         <p className="mt-2 max-w-xl text-sm text-[#555]">Read on-chain when loaded · latest cleared epoch.</p>
         <div className="mt-6">
-          <Suspense fallback={<div className="border border-dashed border-[#111]/40 p-6 text-sm text-[#555]">Reading the circle…</div>}>
+          <Suspense fallback={<LandingProofSkeleton />}>
             <Proof />
           </Suspense>
         </div>

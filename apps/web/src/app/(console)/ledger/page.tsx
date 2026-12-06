@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { LedgerTable } from "@/components/ledger-table";
 import { Chip, PageHead, Hbar } from "@/components/ui";
 import { margin } from "@/lib/credit";
@@ -17,15 +16,8 @@ function Barcode({ ledger, color, match }: { ledger: LedgerEntry[]; color: strin
   );
 }
 
-export default function LedgerPage() {
-  return (
-    <Suspense fallback={<p className="p-6 text-sm text-muted">Reading ENS and Hedera…</p>}>
-      <Ledger />
-    </Suspense>
-  );
-}
-
-async function Ledger() {
+// The skeleton for this route is loading.tsx.
+export default async function LedgerPage() {
   const { ledger, hcsFees, balance, hcsTopic, feeHbar } = await getSnapshot();
   const lent = ledger.filter((e) => e.type === "loan" && e.stream === "external-revenue").reduce((s, e) => s + e.amount, 0);
   // STATUS qa-fees: DIPERBAIKI 2026-12-05 | unit BELUM (dicek lokal terhadap data testnet) | E2E BELUM
