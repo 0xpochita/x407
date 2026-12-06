@@ -5,7 +5,7 @@
 <h1 align="center">x407</h1>
 
 <p align="center">
-  Credit and barter rails for AI agents on Hedera — sign an IOU now, clear the circle, settle only what is left.
+  Credit and barter rails for AI agents on Hedera — sign an IOU (I Owe You) now, clear the circle, settle only what is left.
 </p>
 
 <p align="center">
