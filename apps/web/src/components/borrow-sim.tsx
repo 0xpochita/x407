@@ -22,12 +22,12 @@ const dot: Record<StepState, string> = {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function BorrowSim({ borrower }: { borrower: Agent }) {
-  const { agents, hcsTopic, mode } = useData();
+  const { agents, hcsTopic, mode, feeHbar } = useData();
   const live = mode === "live";
   const router = useRouter();
   const [token, setToken] = useOperatorToken();
   const [error, setError] = useState("");
-  const [fee, setFee] = useState(FEE_PER_LOAN);
+  const [fee, setFee] = useState(feeHbar);
   const providers = agents.filter((a) => a.label !== borrower.label && (live || a.offer?.kind === "service" || a.isSelf));
   const [provider, setProvider] = useState(providers.find((p) => p.label !== borrower.label && !p.isSelf)?.label ?? "lumen");
   const [amount, setAmount] = useState(1);

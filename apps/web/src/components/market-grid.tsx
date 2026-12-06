@@ -3,18 +3,53 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { barter } from "@/lib/credit";
+import { formatUsdUnits, resolveCircleAgent, shortAddress, type CircleListing, type Snapshot } from "@/lib/data/types";
 import { BARTER_FEE, type Agent, type Listing } from "@/lib/mock";
 import { api, TokenField, useData, useOperatorToken } from "./data";
 import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
 import { Avatar, hbar, StatusPill, TxLink, Hbar } from "./ui";
 
-type Item = { id: string; side: "offer" | "want"; agent: Agent; listing: Listing };
+type Item = { id: string; side: "offer" | "want"; agent: Agent; listing: Listing; circle?: CircleListing };
 
-const itemsOf = (agents: Agent[]): Item[] => agents.flatMap((a) => [
-  ...(a.offer ? [{ id: `${a.label}:offer`, side: "offer" as const, agent: a, listing: a.offer }] : []),
-  ...(a.want ? [{ id: `${a.label}:want`, side: "want" as const, agent: a, listing: a.want }] : []),
-]);
+const fallbackAgent = (address: string, snapshot: Snapshot): Agent => {
+  const m = snapshot.circle?.members.find((x) => x.address.toLowerCase() === address.toLowerCase());
+  const limit = m ? Number(formatUsdUnits(m.creditLimit)) : 0;
+  return {
+    label: shortAddress(address),
+    name: shortAddress(address),
+    team: "Circle member",
+    hederaAccount: m?.hederaAccount ?? address,
+    limit,
+    used: m ? Number(formatUsdUnits(m.exposure)) : 0,
+    score: 0,
+    status: m?.status === "Suspended" ? "defaulted" : "active",
+    endpoint: "",
+    context: "On-chain circle member",
+    hue: ["#d4d4d4", "#525252"],
+  };
+};
+
+const itemsOf = (snapshot: Snapshot): Item[] => {
+  const ensItems: Item[] = snapshot.agents.flatMap((a) => [
+    ...(a.offer ? [{ id: `${a.label}:offer`, side: "offer" as const, agent: a, listing: a.offer }] : []),
+    ...(a.want ? [{ id: `${a.label}:want`, side: "want" as const, agent: a, listing: a.want }] : []),
+  ]);
+  if (snapshot.mode !== "live" || !snapshot.circle?.listings.length) return ensItems;
+  const circleItems: Item[] = snapshot.circle.listings.map((cl) => ({
+    id: `circle:${cl.id}`,
+    side: "offer",
+    agent: resolveCircleAgent(cl.seller, snapshot.agents, snapshot.circle?.members) ?? fallbackAgent(cl.seller, snapshot),
+    listing: {
+      kind: cl.assetClass === "A" ? "hts-ft" : "service",
+      title: cl.offer,
+      token: cl.assetType,
+      priceHbar: Number(formatUsdUnits(cl.value)),
+    },
+    circle: cl,
+  }));
+  return [...circleItems, ...ensItems];
+};
 
 const tabs = [
   { id: "all", label: "All" },
@@ -24,26 +59,36 @@ const tabs = [
 
 const kindLabel = { service: "API", "hts-ft": "HTS", "hts-nft": "NFT" } as const;
 
-const price = (l: Listing) =>
-  l.priceHbar === undefined ? (l.amount ? `× ${l.amount}` : "—") : l.kind === "service" ? `${hbar(l.priceHbar)} / call` : `${hbar(l.priceHbar)} each${l.amount ? ` · × ${l.amount}` : ""}`;
+const price = (it: Item) => {
+  if (it.circle) return `${formatUsdUnits(it.circle.value)} mUSD${it.circle.discountBps ? ` · -${it.circle.discountBps / 100}%` : ""}`;
+  const l = it.listing;
+  return l.priceHbar === undefined ? (l.amount ? `× ${l.amount}` : "—") : l.kind === "service" ? `${hbar(l.priceHbar)} / call` : `${hbar(l.priceHbar)} each${l.amount ? ` · × ${l.amount}` : ""}`;
+};
 
 const preview = (it: Item) => ({ background: `radial-gradient(120% 120% at 50% 30%, color-mix(in srgb, ${it.agent.hue[1]} ${it.listing.kind === "hts-nft" ? 70 : 28}%, transparent), transparent 75%)` });
 
-const counterparts = (items: Item[], it: Item) =>
-  items.filter((o) => {
-    if (o.side === it.side || o.agent.label === it.agent.label || o.listing.kind !== it.listing.kind) return false;
+const counterparts = (items: Item[], it: Item, snapshot: Snapshot) => {
+  if (it.circle) {
+    const rings = snapshot.circle?.matches.filter((m) => m.listings.includes(it.circle!.id)) ?? [];
+    const ids = new Set(rings.flatMap((m) => m.listings).filter((id) => id !== it.circle!.id));
+    return items.filter((o) => o.circle && ids.has(o.circle.id));
+  }
+  return items.filter((o) => {
+    if (o.circle || o.side === it.side || o.agent.label === it.agent.label || o.listing.kind !== it.listing.kind) return false;
     const [offer, want] = it.side === "offer" ? [it.listing, o.listing] : [o.listing, it.listing];
     return offer.kind === "service" ? offer.title === want.title : offer.token === want.token && (offer.amount ?? 0) >= (want.amount ?? 0);
   });
+};
 
-const barterable = (it: Item) => it.side === "offer" && it.listing.kind !== "service" && it.agent.status === "active" && !it.agent.isTest;
+const barterable = (it: Item) => !it.circle && it.side === "offer" && it.listing.kind !== "service" && it.agent.status === "active" && !it.agent.isTest;
 
 type Stage = "draft" | "scheduled" | "signedA" | "executed";
 
 export function MarketGrid() {
-  const { agents, mode } = useData();
+  const snapshot = useData();
+  const { mode, circle } = snapshot;
   const live = mode === "live";
-  const items = itemsOf(agents);
+  const items = itemsOf(snapshot);
   const [token, setToken] = useOperatorToken();
   const [result, setResult] = useState("");
   const [view, setView] = useState<"grid" | "list">("grid");
@@ -107,7 +152,9 @@ export function MarketGrid() {
         </div>
       </div>
 
-      <p className="mt-3 text-xs text-muted">Read live from x407.offer and x407.want ENS records. Tick two HTS offers from different teams to propose an atomic barter.</p>
+      <p className="mt-3 text-xs text-muted">
+        {live && circle ? `Read live from x407.offer/want ENS records and /api/circle/listings (${circle.assetTypes.summary.total} asset types in classes A–E). Tick two HTS offers from different teams to propose an atomic barter.` : "Read live from x407.offer and x407.want ENS records. Tick two HTS offers from different teams to propose an atomic barter."}
+      </p>
 
       {view === "grid" ? (
         <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
@@ -139,9 +186,9 @@ export function MarketGrid() {
                     </button>
                   </td>
                   <td className="px-4 py-3 text-muted">
-                    {it.side} · {it.listing.kind}
+                    {it.circle ? `class ${it.circle.assetClass} · ${it.circle.assetType}` : `${it.side} · ${it.listing.kind}`}
                   </td>
-                  <td className="px-4 py-3 tabular-nums">{price(it.listing)}</td>
+                  <td className="px-4 py-3 tabular-nums">{price(it)}</td>
                   <td className="px-4 py-3">
                     <Link href={`/agent/${it.agent.label}`} className="flex items-center gap-2 hover:underline">
                       <Avatar agent={it.agent} size={22} /> {it.agent.name}
@@ -296,7 +343,7 @@ function Card({ it, picked, starred, onPick, onStar, onOpen }: { it: Item; picke
         style={it.side === "want" ? undefined : preview(it)}
       >
         <span className="absolute top-2 left-2 rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">
-          {it.side === "want" ? "WANT" : kindLabel[l.kind]}
+          {it.circle ? `CLASS ${it.circle.assetClass}` : it.side === "want" ? "WANT" : kindLabel[l.kind]}
           {l.token && ` · ${l.token}`}
         </span>
         <span className="transition-transform duration-300 group-hover:scale-110">
@@ -307,12 +354,12 @@ function Card({ it, picked, starred, onPick, onStar, onOpen }: { it: Item; picke
 
       <div className="mt-3 text-center">
         <div className="truncate text-sm font-medium">{l.title}</div>
-        <div className="mt-0.5 text-xs text-muted tabular-nums">{l.priceHbar !== undefined ? (
+        <div className="mt-0.5 text-xs text-muted tabular-nums">{!it.circle && l.priceHbar !== undefined ? (
             <span className="inline-flex items-center gap-1">
-              <HederaLogo className="size-3" /> {price(l)}
+              <HederaLogo className="size-3" /> {price(it)}
             </span>
           ) : (
-            price(l)
+            price(it)
           )}</div>
         <div className="mt-1.5 truncate text-[11px] text-muted">{it.agent.name}</div>
       </div>
@@ -334,9 +381,11 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
 
   const l = it?.listing;
   const a = it?.agent;
-  const record = it ? `x407.${it.side} = ${JSON.stringify(it.listing)}` : "";
-  const { agents } = useData();
-  const others = it ? counterparts(itemsOf(agents), it) : [];
+  const c = it?.circle;
+  const snapshot = useData();
+  const record = c ? JSON.stringify(c, null, 2) : it ? `x407.${it.side} = ${JSON.stringify(it.listing)}` : "";
+  const others = it ? counterparts(itemsOf(snapshot), it, snapshot) : [];
+  const classDesc = c ? snapshot.circle?.assetTypes.classes[c.assetClass] : undefined;
 
   const copy = async () => {
     try {
@@ -359,7 +408,7 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
         <div className="grid max-h-[90dvh] overflow-y-auto md:grid-cols-[260px_minmax(0,1fr)]">
           <div className={`relative grid min-h-64 place-items-center ${it.side === "want" ? "border-b border-dashed border-line md:border-r md:border-b-0" : ""}`} style={it.side === "want" ? undefined : preview(it)}>
             <span className="absolute top-4 left-4 rounded-md bg-black/40 px-2 py-1 text-[11px] font-medium text-white backdrop-blur">
-              {it.side === "want" ? "WANT" : kindLabel[l.kind]}
+              {c ? `CLASS ${c.assetClass}` : it.side === "want" ? "WANT" : kindLabel[l.kind]}
               {l.token && ` · ${l.token}`}
             </span>
             <Avatar agent={a} size={140} />
@@ -379,9 +428,9 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
             <div className="mt-4 grid grid-cols-3 gap-2">
               {(
                 [
-                  ["Price", l.priceHbar !== undefined ? <Hbar n={l.priceHbar} /> : "—"],
-                  ["Quantity", l.amount !== undefined ? `× ${l.amount}` : l.kind === "service" ? "per call" : "—"],
-                  ["Settles via", l.kind === "service" ? "x402" : "Scheduled tx"],
+                  ["Price", c ? `${formatUsdUnits(c.value)} mUSD` : l.priceHbar !== undefined ? <Hbar n={l.priceHbar} /> : "—"],
+                  [c ? "Wants" : "Quantity", c ? c.want : l.amount !== undefined ? `× ${l.amount}` : l.kind === "service" ? "per call" : "—"],
+                  ["Settles via", c ? classDesc ?? c.acceptPayment : l.kind === "service" ? "x402" : "Scheduled tx"],
                 ] as [string, React.ReactNode][]
               ).map(([k, v]) => (
                 <div key={k} className="rounded-xl bg-surface-2 p-3">
@@ -396,7 +445,7 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{a.name}</div>
                 <div className="text-xs text-muted">
-                  limit <Hbar n={a.limit} /> · score {a.score} · {a.hederaAccount}
+                  limit {c ? `${a.limit} mUSD` : <Hbar n={a.limit} />} · {c ? `payment ${c.acceptPayment}` : `score ${a.score}`} · {a.hederaAccount}
                 </div>
               </div>
               <StatusPill status={a.status} test={a.isTest} />
@@ -410,7 +459,7 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
 
             <div className="mt-4">
               <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium tracking-wide text-muted uppercase">
-                ENS record
+                {c ? "Circle listing (HCS)" : "ENS record"}
                 <button onClick={copy} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 normal-case hover:bg-surface">
                   <Icon name={copied ? "check" : "copy"} className="size-3" /> {copied ? "Copied" : "Copy"}
                 </button>

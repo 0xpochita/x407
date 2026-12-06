@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { review, type Review } from "@/lib/credit";
-import { billedEpoch, findIn, type Snapshot } from "@/lib/data/types";
+import { billedEpoch, findIn, formatUsdUnits, resolveCircleAgent, shortAddress, type Snapshot } from "@/lib/data/types";
 import { FEE_PER_LOAN, MAX_PRINCIPAL, type Decision } from "@/lib/mock";
 import { useRouter } from "next/navigation";
 import { api, TokenField, useData, useOperatorToken } from "./data";
@@ -119,9 +119,10 @@ function ProposalCard({ d, status, onDecide }: { d: Decision; status: Column["id
 
 export function OperatorPanel() {
   const snapshot = useData();
-  const { decisions, epoch, mode } = snapshot;
+  const { decisions, epoch, mode, circle } = snapshot;
   const live = mode === "live";
   const bills = billsOf(snapshot);
+  const circleReport = live ? circle?.report : null;
   const router = useRouter();
   const [token, setToken] = useOperatorToken();
   const [notice, setNotice] = useState("");
@@ -166,7 +167,7 @@ export function OperatorPanel() {
         <Kpi icon="ledger" label={`Epoch ${billedEpoch(snapshot)} bills`} value={<Hbar n={owed} />} pill={closed ? "billed" : "open"} tone={closed ? "warn" : "muted"} />
         <Kpi icon="operator" label="Proposals pending" value={String(pending)} pill={pending ? "action needed" : "clear"} tone={pending ? "warn" : "ok"} />
         <Kpi icon="bolt" label="x407 balance" value={<Hbar n={balance} />} pill={low ? "conserve" : "healthy"} tone={low ? "warn" : "ok"} />
-        <Kpi icon="check" label="Fee per loan" value={<Hbar n={low ? 1.5 : 1} />} pill="adaptive" tone="muted" />
+        <Kpi icon="check" label="Fee per loan" value={<Hbar n={live ? snapshot.feeHbar : low ? 1.5 : 1} />} pill="adaptive" tone="muted" />
       </div>
 
       <section className="rounded-2xl border border-line bg-panel p-4">
@@ -216,7 +217,10 @@ export function OperatorPanel() {
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <div>
               <h2 className="text-base font-semibold">Epoch {billedEpoch(snapshot)} billing</h2>
-              <p className="text-xs text-muted">{epoch.dueAt ? `Due ${new Date(epoch.dueAt).toUTCString().replace("GMT", "UTC")}` : "Not closed yet"}</p>
+              <p className="text-xs text-muted">
+                {epoch.dueAt ? `Due ${new Date(epoch.dueAt).toUTCString().replace("GMT", "UTC")}` : "Not closed yet"}
+                {circleReport ? ` · circle #${circleReport.epoch} (${circleReport.phase}): cleared ${formatUsdUnits(circleReport.totals.cleared)}/${formatUsdUnits(circleReport.totals.gross)} mUSD, slashed ${formatUsdUnits(circleReport.totals.slashed)} mUSD` : ""}
+              </p>
             </div>
             <button onClick={closeEpoch} disabled={busy || (!live && closed)} className="rounded-full bg-fg px-4 py-1.5 text-xs font-semibold text-bg transition hover:brightness-110 disabled:opacity-40">
               {!live && closed ? "Epoch closed" : "Close epoch"}
@@ -259,6 +263,22 @@ export function OperatorPanel() {
                       </button>
                     </div>
                   )}
+                </li>
+              );
+            })}
+            {bills.length === 0 && circleReport && circleReport.members.map((m) => {
+              const agent = resolveCircleAgent(m.address, snapshot.agents, circle?.members) ?? findIn(snapshot.agents, "agent")!;
+              const toneClass = m.status === 200 ? "bg-ok-soft text-ok" : m.status === 409 ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn";
+              return (
+                <li key={m.address} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <Avatar agent={agent} size={36} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">{agent.isSelf && agent.hederaAccount !== circle?.members.find((x) => x.address.toLowerCase() === m.address.toLowerCase())?.hederaAccount ? shortAddress(m.address) : agent.name}</div>
+                    <div className="text-xs text-muted">
+                      circle #{circleReport.epoch} · owes {formatUsdUnits(m.owes)} mUSD · owed {formatUsdUnits(m.owed)} mUSD · net {formatUsdUnits(m.netPosition)} mUSD
+                    </div>
+                  </div>
+                  <span className={`${tag} ${toneClass}`}>{m.status}</span>
                 </li>
               );
             })}

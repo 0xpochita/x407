@@ -15,7 +15,7 @@ const layers: { id: Layer; label: string }[] = [
 ];
 
 export function Console() {
-  const { agents, epoch, hcsTopic } = useData();
+  const { agents, epoch, hcsTopic, mode, circle } = useData();
   const path = usePathname();
   const [layer, setLayer] = useState<Layer>("credit");
   const label = path.startsWith("/agent/") ? decodeURIComponent(path.split("/")[2]) : "agent";
@@ -32,7 +32,7 @@ export function Console() {
         <Chip>
           <EnsLogo className="size-3.5" /> ens:sepolia
         </Chip>
-        <Chip>epoch {epoch.id}</Chip>
+        <Chip>epoch {epoch.id}{mode === "live" && circle?.overview ? ` · circle #${circle.overview.currentEpoch} (${circle.overview.phase})` : ""}</Chip>
         <Chip>hcs {hcsTopic || "—"}</Chip>
         <div className="ml-1 flex rounded-lg border border-line bg-surface p-0.5" role="tablist" aria-label="Canvas layer">
           {layers.map((l) => (

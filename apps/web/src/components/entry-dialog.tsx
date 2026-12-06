@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { findIn } from "@/lib/data/types";
+import { findIn, isOnChainTx } from "@/lib/data/types";
 import { hashscan, type Agent, type EntryType, type LedgerEntry } from "@/lib/mock";
 import { useData } from "./data";
 import { Icon, type IconName } from "./icons";
@@ -16,6 +16,7 @@ export const kind: Record<EntryType, { icon: IconName; tone: string; title: stri
   decision: { icon: "x", tone: "text-bad", title: "Decision" },
   score: { icon: "chevron", tone: "text-accent", title: "Score update" },
   register: { icon: "plus", tone: "text-muted", title: "Registration" },
+  epoch: { icon: "swap", tone: "text-accent", title: "Circle epoch" },
 };
 
 const TINYBAR = 100_000_000;
@@ -81,8 +82,8 @@ export function EntryDialog({ entry, onClose }: { entry: LedgerEntry | null; onC
   };
 
   const k = entry ? kind[entry.type] : null;
-  const fromLabel = entry?.type === "input" ? undefined : entry?.borrower;
-  const fromRole = entry?.type === "loan" ? "Borrower" : entry?.type === "repay" ? "Paid by" : entry?.type === "input" ? "Paid by" : "Agent";
+  const fromLabel = entry?.type === "input" || entry?.type === "epoch" ? undefined : entry?.borrower;
+  const fromRole = entry?.type === "loan" ? "Borrower" : entry?.type === "repay" ? "Paid by" : entry?.type === "input" ? "Paid by" : entry?.type === "epoch" ? "Circle" : "Agent";
   const toLabel = entry?.provider;
   const toRole = entry?.type === "input" ? "Seller" : "Provider paid";
 
@@ -153,7 +154,7 @@ export function EntryDialog({ entry, onClose }: { entry: LedgerEntry | null; onC
             <div className="text-[11px] text-muted">Transaction ID</div>
             <div className="mt-1 font-mono text-xs break-all">{entry.txId || "No separate transaction"}</div>
             <div className="mt-3 flex flex-wrap gap-2">
-              {entry.txId.includes("@") && <a href={hashscan(entry.txId)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-fg px-3.5 text-xs font-medium text-bg hover:brightness-110">
+              {isOnChainTx(entry.txId) && <a href={hashscan(entry.txId)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-fg px-3.5 text-xs font-medium text-bg hover:brightness-110">
                 View on HashScan <Icon name="external" className="size-3.5" />
               </a>}
               <a href={`https://hashscan.io/testnet/topic/${hcsTopic}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3.5 text-xs font-medium hover:bg-surface">

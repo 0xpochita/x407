@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { findIn } from "@/lib/data/types";
+import { findIn, isOnChainTx } from "@/lib/data/types";
 import type { LedgerEntry, Stream } from "@/lib/mock";
 import { useData } from "./data";
 import { EntryDialog, kind } from "./entry-dialog";
@@ -37,7 +37,7 @@ export function LedgerTable() {
 
   const csv = () => {
     const head = "type,stream,epoch,borrower,provider,amount_hbar,fee_hbar,tx,hashscan";
-    const body = rows.map((e) => [e.type, e.stream, e.epoch, e.borrower ?? "", e.provider ?? "", e.amount, e.fee ?? 0, e.txId, e.txId.includes("@") ? `https://hashscan.io/testnet/transaction/${e.txId}` : ""].join(","));
+    const body = rows.map((e) => [e.type, e.stream, e.epoch, e.borrower ?? "", e.provider ?? "", e.amount, e.fee ?? 0, e.txId, isOnChainTx(e.txId) ? `https://hashscan.io/testnet/transaction/${e.txId}` : ""].join(","));
     const url = URL.createObjectURL(new Blob([[head, ...body].join("\n")], { type: "text/csv" }));
     Object.assign(document.createElement("a"), { href: url, download: "x407-ledger.csv" }).click();
     URL.revokeObjectURL(url);

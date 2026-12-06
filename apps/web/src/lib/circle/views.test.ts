@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { formatUsdUnits, isOnChainTx, resolveCircleAgent, shortAddress } from "../data/types";
+import { agents as mockAgents } from "../mock";
 import { activeEpochs, defaultersOf, memberLines, pairsOf, totalsOf, unlogged, type CircleEvent, type Edge } from "./views";
 
 const n = BigInt;
@@ -32,4 +34,18 @@ assert.deepEqual(codes("Final"), [409, 409, 200]);
 const cleared = ev("CycleCleared", { epoch: n(2) }, "0xc");
 assert.equal(unlogged([...events, cleared, cleared], new Set()).length, 1);
 assert.equal(unlogged([cleared], new Set(["CycleCleared:0xc"])).length, 0);
+
+// circle UI mapping helpers
+assert.equal(formatUsdUnits("60000000"), "60");
+assert.equal(formatUsdUnits("79984000"), "79.98");
+assert.equal(shortAddress("0x61799a8d2b25aefb393dc149e71fe5bc794deedb"), "0x6179…eedb");
+assert.equal(isOnChainTx("0.0.7162784@1796487119.337496934"), true);
+assert.equal(isOnChainTx("0x667dc7ec43d4b2579e7db9f3e12f16a5a726519292e931793a7ee4d5a6db2a50"), true);
+assert.equal(isOnChainTx("stub-simulated"), false);
+assert.equal(
+  resolveCircleAgent("0x4d1aC051662B3a70EEB254810267d33956d83C73", mockAgents, [
+    { address: "0x4d1aC051662B3a70EEB254810267d33956d83C73", hederaAccount: "0.0.5188012", status: "Active", settledHistory: "0", stake: "1000000", creditLimit: "800000", exposure: "0", headroom: "800000" },
+  ])?.label,
+  "nimbus",
+);
 console.log("circle ok");
