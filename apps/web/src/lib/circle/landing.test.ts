@@ -39,7 +39,35 @@ assert.deepEqual([p.report?.gross, p.report?.cleared, p.report?.paid, p.report?.
 assert.equal(p.report?.edges.length, 1);
 assert.deepEqual([p.report?.edges[0].cumulative, p.report?.edges[0].cleared, p.report?.edges[0].cash], ["3", "1.5", "1.5"]);
 assert.equal(p.report?.cycles[0].tx, "0xc535268becd4e092a0eb59dd5bfb895ea9c7a085edc071f1e134aa5557ba04b3");
-assert.deepEqual([p.report?.cycles[0].size, p.report?.cycles[0].amount, p.report?.cycles[0].solver], [5, "1.5", "0x6179…EeDb"]);
+assert.deepEqual([p.report?.cycles[0].size, p.report?.cycles[0].amount, p.report?.cycles[0].cleared, p.report?.cycles[0].solver], [5, "1.5", "7.5", "0x6179…EeDb"]);
+
+// Multi-cycle epoch shape (epoch 207: 4-node x 5, 5-node x 2.5, 2-node x 2)
+const pMulti = landingProof(
+  snap({
+    report: {
+      epoch: 207,
+      phase: "Final",
+      totals: { gross: "71500000", cleared: "36500000", paid: "35000000", slashed: "0", fromReserve: "0", shortfall: "0", remaining: "0", clearedRatio: 0.5104 },
+      members: [],
+      edges: [],
+      losses: [],
+      cycles: [
+        { solver: "0x61799a8D2B25AEfb393dc149E71fE5bC794dEeDb", members: [A, B, A, B], amount: "5000000", txHash: "0x1f8d" },
+        { solver: "0x61799a8D2B25AEfb393dc149E71fE5bC794dEeDb", members: [A, B, A, B, A], amount: "2500000", txHash: "0xe427" },
+        { solver: "0x61799a8D2B25AEfb393dc149E71fE5bC794dEeDb", members: [A, B], amount: "2000000", txHash: "0x3fbc" },
+      ],
+    },
+  }),
+)!;
+assert.equal(pMulti.report?.cycles.length, 3);
+assert.deepEqual(
+  pMulti.report?.cycles.map((c) => [c.size, c.amount, c.cleared]),
+  [
+    [4, "5", "20"],
+    [5, "2.5", "12.5"],
+    [2, "2", "4"],
+  ],
+);
 assert.deepEqual([p.limitPct, p.growthPct, p.reserve], [80, 10, "0.05"]);
 assert.deepEqual([p.members.total, p.members.active, p.members.suspended], [4, 2, 1]);
 assert.equal(p.members.rows.length, 3, "a name that never joined is not listed");
