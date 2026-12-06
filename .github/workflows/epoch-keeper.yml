@@ -2,11 +2,23 @@ name: Epoch keeper
 
 # Calls /api/cron/epoch every 5 minutes. Off until the repository variable X407_CRON_ENABLED is "true" and the secrets
 # X407_APP_URL and CRON_SECRET exist (the same CRON_SECRET must be set on the deployment). Vercel's Hobby plan only allows daily
-# cron jobs, so this workflow is the scheduler. Scheduled runs can be delayed by a few minutes.
+# cron jobs, so this workflow is the scheduler. GitHub does not guarantee schedule events: they can be delayed by minutes or
+# skipped under load, and the busiest minutes are the top of the hour. "Run workflow" (workflow_dispatch) is the manual test.
+# The minute offset is chosen for the main circle (epochLength 300 s, genesis 1796491700, so epochs start at second 200 of
+# every 5 minutes): a tick at minute 4, 9, 14 ... lands 40 s into the Clearing window, which is open for 180 s, so a delay of up
+# to about 140 s still falls inside it. Anything slower misses the solver step of that epoch (the keeper step has no deadline).
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "4-59/5 * * * *"
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never two keepers at once; a queued tick is dropped in favour of the newest one.
+concurrency:
+  group: epoch-keeper
+  cancel-in-progress: false
 
 jobs:
   run:
