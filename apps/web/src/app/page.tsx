@@ -5,7 +5,7 @@ import { DataProvider } from "@/components/data";
 import { EnsLogo, HederaLogo } from "@/components/brand";
 import { HowItWorks } from "@/components/how-it-works";
 import { LandingHow } from "@/components/landing-how";
-import { LandingProofPanel } from "@/components/landing-proof";
+import { LandingProofPanel, PaywallFlow } from "@/components/landing-proof";
 import { LandingMascots } from "@/components/landing-hero";
 import { LandingLayers } from "@/components/landing-layers";
 import { PixelText } from "@/components/pixel-text";
@@ -43,7 +43,7 @@ async function How() {
 
 async function Proof() {
   const snap = await snapshot();
-  return <LandingProofPanel proof={landingProof(snap?.circle)} mode={snap?.mode} />;
+  return <LandingProofPanel proof={landingProof(snap?.circle, snap?.agents)} mode={snap?.mode} />;
 }
 
 const solid = "bg-[#111] px-5 py-2.5 text-sm text-[#ededed] hover:bg-black";
@@ -120,22 +120,14 @@ export default function Landing() {
       </section>
 
       <section id="proof" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
-        <h2 className="text-xs tracking-[0.3em] text-[#555]">LIVE PROOF · THE CIRCLE ON HEDERA TESTNET</h2>
-        <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[#333]">Read from the chain when this page loads, not typed in. The epoch shown is the latest one in which the solver cleared cycles.</p>
+        <h2 className="text-xs tracking-[0.3em] text-[#555]">LIVE PROOF · HEDERA TESTNET</h2>
+        <p className="mt-2 max-w-xl text-sm text-[#555]">Read on-chain when loaded · latest cleared epoch.</p>
         <div className="mt-6">
           <Suspense fallback={<div className="border border-dashed border-[#111]/40 p-6 text-sm text-[#555]">Reading the circle…</div>}>
             <Proof />
           </Suspense>
         </div>
-        <div className="mt-4 border border-[#111]/20 bg-white/50 p-5">
-          <div className="text-[11px] tracking-[0.2em] text-[#555]">ONE PAYWALL, TWO WAYS TO PAY</div>
-          <p className="mt-3 text-sm leading-relaxed text-[#333]">
-            <a href="/api/demo/dual" className="underline underline-offset-2 hover:bg-white">
-              /api/demo/dual
-            </a>{" "}
-            answers HTTP 402 with two payment options: the <code>x407-credit</code> scheme (settled in the circle) or an <code>exact</code> HBAR payment through the Blocky402 facilitator. Try <code>curl -i https://x407-live.vercel.app/api/demo/dual</code>.
-          </p>
-        </div>
+        <PaywallFlow className="mt-4" />
       </section>
 
       <section id="credit" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
