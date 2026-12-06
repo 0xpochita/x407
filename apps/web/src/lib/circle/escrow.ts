@@ -10,6 +10,8 @@ const abi = parseAbi([
 ]);
 const STATUS = ["None", "Locked", "Completed", "Refunded"] as const;
 
+const KINDS = ["ERC721", "ERC1155", "ERC20"] as const;
+
 export async function escrowDeals() {
   const address = process.env.X407_ESCROW_ADDRESS?.trim() as Address | undefined;
   if (!address) throw new EngineError("Escrow is not deployed or X407_ESCROW_ADDRESS is not set", 503);
@@ -21,7 +23,7 @@ export async function escrowDeals() {
   const deals = await Promise.all(
     ids.map(async (id) => {
       const [d, paid] = await Promise.all([client.readContract({ ...base, functionName: "deals", args: [id] }), client.readContract({ ...base, functionName: "isPaid", args: [id] })]);
-      return { dealId: Number(id), seller: d.seller, buyer: d.buyer, asset: d.asset, kind: d.kind === 0 ? "ERC721" : "ERC1155", tokenId: String(d.tokenId), amount: String(d.amount), price: String(d.price), epoch: Number(d.epoch), status: STATUS[d.status], paid };
+      return { dealId: Number(id), seller: d.seller, buyer: d.buyer, asset: d.asset, kind: KINDS[d.kind] ?? "unknown", tokenId: String(d.tokenId), amount: String(d.amount), price: String(d.price), epoch: Number(d.epoch), status: STATUS[d.status], paid };
     }),
   );
   return { chainId: 296, decimals: 6, escrow: address, count, deals };
