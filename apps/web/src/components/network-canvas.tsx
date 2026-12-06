@@ -362,7 +362,7 @@ function AgentNode({ agent, x, selected, onSelect }: { agent: Agent; x: number; 
     <div className="absolute" style={{ left: x, top: CHILD_Y, width: NODE_W }}>
       {bad && (
         <div className="absolute inset-x-0 -top-6 flex h-6 items-center gap-1.5 rounded-t-lg border border-b-0 border-bad/30 bg-bad-soft px-2 text-[11px] text-bad">
-          <Icon name="alert" className="size-3" /> Defaulted · subname pruned
+          <Icon name="alert" className="size-3" /> Credit: defaulted · subname pruned
         </div>
       )}
       <button

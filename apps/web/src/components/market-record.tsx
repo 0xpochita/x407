@@ -310,9 +310,15 @@ export function MarketRecordView({
                 <FieldRow label="Wants">
                   <span className="font-code">{deal.listing.want}</span>
                 </FieldRow>
-                <FieldRow label="Expires">
-                  <RelativeTime unix={deal.listing.expiresAt} nowSec={nowSec} />
-                </FieldRow>
+                {deal.bundle || deal.handedOver ? (
+                  <FieldRow label="Listing">
+                    <span className="font-normal text-muted">closed, deal already {deal.bundle ? "bundled" : "delivered"}</span>
+                  </FieldRow>
+                ) : (
+                  <FieldRow label={nowSec !== null && deal.listing.expiresAt < nowSec ? "Expired" : "Expires"}>
+                    <RelativeTime unix={deal.listing.expiresAt} nowSec={nowSec} />
+                  </FieldRow>
+                )}
                 {deal.listing.discountBps > 0 && (
                   <FieldRow label="Discount">
                     <span className="tabular-nums">{deal.listing.discountBps / 100}%</span>
@@ -365,7 +371,7 @@ export function MarketRecordView({
             <FieldRow label="Value">
               <span className="tabular-nums">{formatUsdUnits(listing.value)} mUSD</span>
             </FieldRow>
-            <FieldRow label="Expires">
+            <FieldRow label={nowSec !== null && listing.expiresAt < nowSec ? "Expired" : "Expires"}>
               <RelativeTime unix={listing.expiresAt} nowSec={nowSec} />
             </FieldRow>
             <FieldRow label="Discount">
@@ -439,7 +445,7 @@ export function MarketRecordView({
 
       <details className="border-t border-line">
         <summary className="cursor-pointer px-3.5 py-2 text-[11px] font-medium text-muted select-none hover:text-fg">View raw record</summary>
-        <pre className="max-h-56 overflow-auto border-t border-line bg-fg p-3 font-code text-[11px] leading-relaxed text-bg">{rawRecord}</pre>
+        <pre className="max-h-56 overflow-auto border-t border-line bg-surface-2 p-3 font-code text-[11px] leading-relaxed break-all whitespace-pre-wrap text-fg">{rawRecord}</pre>
       </details>
     </div>
   );
