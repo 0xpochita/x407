@@ -60,11 +60,20 @@ const baseDeps = {
   grants: [quotaGrant],
   checkGrant: async () => {},
   token: async () => token,
+  circle: () => circle,
   hcs: stubs.hcs,
   verify: async () => ({ isValid: true }),
   settle: async () => ({ success: true, transaction: `0x${"b".repeat(64)}` }),
   secret: () => ({ opts: { network: "allowlist" as const, env: { UPSTREAM_SECRET: "x" } }, source: "server-env" as const }),
 };
+
+const challenge = await brokerCall(new Request('https://example.test/api/broker/grants/9/proxy/premium/vol'), 9, ['premium','vol'], baseDeps);
+assert.equal(challenge.status, 402);
+const required = await challenge.json() as {accepts: {extra: {circle: string}}[]};
+assert.equal(required.accepts[0].extra.circle, circle);
+const encoded = challenge.headers.get('payment-required');
+assert(encoded);
+assert.equal(JSON.parse(Buffer.from(encoded, 'base64').toString()).accepts[0].extra.circle, circle);
 
 // 1) Parallel quota race + same-voucher in-flight guard.
 let calls = 0;

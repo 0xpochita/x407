@@ -100,6 +100,7 @@ export type BrokerDeps = {
   grants?: GrantTerms[];
   checkGrant?: (g: GrantTerms) => Promise<void>;
   token?: () => Promise<Address>;
+  circle?: () => Address;
   hcs?: HcsAdapter;
   verify?: (b: Record<string, unknown>) => Promise<{ isValid: boolean; invalidReason?: string }>;
   settle?: (b: Record<string, unknown>) => Promise<{ success: boolean; transaction?: string; errorReason?: string }>;
@@ -129,7 +130,7 @@ export async function brokerCall(req: Request, grantId: number, segments: string
     asset: await (deps.token ?? tokenAddress)(),
     resource: url,
     maxTimeoutSeconds: 120,
-    extra: { grantId: grant.grantId, class: "C", termsHash: termsHash(grant) },
+    extra: { grantId: grant.grantId, class: "C", termsHash: termsHash(grant), circle: (deps.circle ?? circleAddress)() },
   };
   const required = { x402Version: 2, error: "payment required", accepts: [requirements] };
   const header = req.headers.get("payment-signature") ?? req.headers.get("x-payment");
