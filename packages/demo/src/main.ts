@@ -15,7 +15,7 @@ const RPC = `http://127.0.0.1:${PORT}`;
 const contracts = fileURLToPath(new URL("../../contracts", import.meta.url));
 const U = BigInt(1_000_000); // mUSD has 6 decimals
 const chain = defineChain({ id: 296, name: "Local anvil (chain id 296)", nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
-const reader = createPublicClient({ chain, transport: http(RPC) });
+const reader = createPublicClient({ chain, transport: http(RPC), pollingInterval: 50 }); // blocks are instant on anvil
 
 const circleAbi = parseAbi([
   "function join(uint256 stake)", "function genesis() view returns (uint64)", "function epochLength() view returns (uint64)",
@@ -139,7 +139,7 @@ async function main() {
   }
 
   const pairs = async () => (await reader.getLogs({ address: c.X407Circle, event: events.voucher, fromBlock: BigInt(0) })).map((l) => ({ epoch: Number(l.args.epoch), debtor: l.args.debtor!, creditor: l.args.creditor! }));
-  const relayer = (budgetWei?: bigint) => chainCircle({ circle: c.X407Circle, privateKey: `0x${Buffer.from(deployer.getHdKey().privateKey!).toString("hex")}`, rpcUrl: RPC, pairs, budgetWei });
+  const relayer = (budgetWei?: bigint) => chainCircle({ circle: c.X407Circle, privateKey: `0x${Buffer.from(deployer.getHdKey().privateKey!).toString("hex")}`, rpcUrl: RPC, pairs, budgetWei, pollMs: 50 });
 
   log("5. Clearing window: the solver finds the cycle (the same code the live keeper runs)");
   await goTo(genesis + (epoch - BigInt(1)) * epochLength + epochLength + BigInt(1));

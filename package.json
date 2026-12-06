@@ -8,6 +8,8 @@
     "check:claims": "node scripts/check-claims.mjs",
     "check:links": "node scripts/check-links.mjs",
     "check:numbers": "node scripts/check-numbers.mjs",
+    "demo:swarm": "pnpm --filter @x407/sdk build && pnpm --filter @x407/solver build && pnpm --filter @x407/demo build && pnpm --filter @x407/demo start:swarm",
+    "demo:load": "pnpm --filter @x407/sdk build && pnpm --filter @x407/solver build && pnpm --filter @x407/demo build && pnpm --filter @x407/demo start:load",
     "demo:local": "pnpm --filter @x407/sdk build && pnpm --filter @x407/solver build && pnpm --filter @x407/demo build && pnpm --filter @x407/demo start",
     "prepare": "husky"
   },
