@@ -14,6 +14,9 @@ importers:
 
   apps/agents:
     dependencies:
+      '@x402/fetch':
+        specifier: 2.33.0
+        version: 2.33.0
       '@x407/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
