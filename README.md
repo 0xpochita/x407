@@ -17,7 +17,7 @@ Everything here is **testnet only**, not audited. Every account in the evidence 
 - [Architecture (Mermaid diagrams)](docs/ARCHITECTURE.md)
 - [Problem, Netting Limits, and Honest Gaps](docs/PROBLEM-AND-GAP.md)
 - [Onboarding, `X407PaymentClient`, and Moving the Epoch Yourself](docs/JOIN.md)
-- [Claims Registry](CLAIMS.md) · [Threat Model](docs/SECURITY.md) · [Asset Catalog](docs/ASSET-CATALOG.md)
+- [Gas and Scale Simulation](docs/GAS-AND-SCALE.md) · [Claims Registry](CLAIMS.md) · [Threat Model](docs/SECURITY.md) · [Asset Catalog](docs/ASSET-CATALOG.md)
 
 ## Architecture
 
@@ -52,7 +52,7 @@ Credit limit = `min(cap, stake × limitBps / 10 000 + settledHistory × growthBp
 
 ## Contracts (Hedera testnet, chain 296)
 
-Source in [`packages/contracts`](packages/contracts), addresses in [`deployments/hedera-testnet.json`](packages/contracts/deployments/hedera-testnet.json), ABIs in [`abi/`](packages/contracts/abi). EIP-712 domain: name `X407`, version `1`, chainId 296, verifying contract = the circle. The Foundry suite has 144 tests (`forge test` in `packages/contracts`).
+Source in [`packages/contracts`](packages/contracts), addresses in [`deployments/hedera-testnet.json`](packages/contracts/deployments/hedera-testnet.json), ABIs in [`abi/`](packages/contracts/abi). EIP-712 domain: name `X407`, version `1`, chainId 296, verifying contract = the circle; cross-language `voucherDigest` and `termsHash` parity between Solidity ([`GoldenVector.t.sol`](packages/contracts/test/GoldenVector.t.sol)) and [`@x407/sdk`](packages/sdk/src/barter.test.ts) is pinned against [`fixtures/voucher-bundle.json`](packages/contracts/test/fixtures/voucher-bundle.json). The Foundry suite has 195 tests (`forge test` in `packages/contracts`).
 
 | Contract | Role | Address |
 |---|---|---|
@@ -66,7 +66,6 @@ Source in [`packages/contracts`](packages/contracts), addresses in [`deployments
 | X407Deals | bonded off-chain deals (classes B, C, D): seller posts bond, buyer disputes in window, arbiter rules (capped at bond) | [`0x4d20c48bb0f7ee622590a402c6139c065b099032`](https://hashscan.io/testnet/contract/0x4d20c48bb0f7ee622590a402c6139c065b099032) |
 | OwnershipEscrow | escrow of single-step OpenZeppelin `Ownable` ownership: released when paid in the circle, or returned after expiry | [`0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349`](https://hashscan.io/testnet/contract/0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349) |
 | MockOwnable | demo `Ownable` target used for the OwnershipEscrow testnet run | [`0xecc21dbb4756b1993737037bbdc126bf53ae3bcb`](https://hashscan.io/testnet/contract/0xecc21dbb4756b1993737037bbdc126bf53ae3bcb) |
-| X407CircleV2 | separate circle contract with opt-in `setAutoSettle(true)` from free stake | implemented and tested (`AutoSettle.t.sol`), **not deployed** (live `0xa9bd…0f87` unchanged) |
 | MockAsset721 | testnet ERC-721 for escrow tests | [`0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea`](https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea) |
 | MockAsset1155 | testnet ERC-1155 for escrow tests | [`0x49f92f966a171980500574219df1b5ac1d76e1fe`](https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe) |
 
@@ -149,7 +148,8 @@ A timelock governance change was shown on a separate demo circle (`MockUSD` reus
 
 ### Price appraiser
 
-An appraisal ran in the sandbox with its input and output hashes recorded on HCS (message 31, transaction `0.0.11747695@1796491502.443787489`). The appraiser is a rule, not a market oracle, and its output is advice only.
+- **Rule run (HCS message 31):** An initial appraisal ran in the sandbox with its input and output hashes recorded on HCS (message 31, transaction `0.0.11747695@1796491502.443787489`).
+- **LLM-assisted run in Sandscale (`claude-sonnet-5-5`, HCS message 72):** Mode `"llm"` ([`appraise-llm.ts`](apps/web/src/lib/sandbox/appraise-llm.ts), [`appraiser.ts`](apps/web/src/lib/sandbox/appraiser.ts)) runs `claude-sonnet-5-5` inside a Sandscale allowlist sandbox limited to `api.anthropic.com`, checks strict JSON schema (`parseLlmProposal`), clamps proposals to the rule band (`combineWithRule`), and writes `rubricHash`, `inputHash`, `llmRequestHash`, `llmResponseHash`, and `outputHash` to HCS. Live run HCS message 72 reported `isolation: "sandscale"`, `sandboxId: 8c5526cb-4e51-4b27-b8a0-bfd73f8619e6`, `runId: a7acb4f6-b9a3-4f88-a34b-1551c77fc803`, and `clamped: true`. Run #72 kept its full proof payload in server memory only; subsequent LLM appraisals store gzip-compressed `"appraisal-proof"` chunks durably on HCS (`publishProofChunks` / `reconstructProofFromHcs`), and [`verify-appraisal.mjs`](scripts/verify-appraisal.mjs) checks every hash (passing on genuine proof data and failing if 1 byte changes). The sandbox is not a TEE and gives no attestation; every appraisal is rule-bounded advice, not a market oracle.
 
 ### HBAR credit (x402, Blocky402) and ENS
 
@@ -186,7 +186,7 @@ Deployed against the live circle (`0xa9bd…0f87` unchanged): `X407Deals` ([`0x4
 
 Circle v2 demo (separate circle `0xc850…e049`, from the TEST account; the main circle `0xa9bd…0f87` is unchanged). Two members joined with 20 mUSD each (TEST [`0xcf7b171c…efd1`](https://hashscan.io/testnet/transaction/0xcf7b171c4eea503f446f8d3823c7674c9eb814cf7487e14f0e8fc5a17c6befd1), a fresh debtor account [`0xe33c9f3c…b1e0`](https://hashscan.io/testnet/transaction/0xe33c9f3c3351bdba63b8cd07873f6d46df0d2dbe78db33194399efe8d1dbb1e0)). The debtor opted in to auto-settle ([`0x1dbabf73…1930`](https://hashscan.io/testnet/transaction/0x1dbabf73045fc9f18137ae357323735e498557601dbeeb9009868a31543c1930)) and named a voucher delegate key ([`0xbc29eaf6…a31e`](https://hashscan.io/testnet/transaction/0xbc29eaf6aa21b94b2b4c2ce78bfd26b262fa831a5f72792e3973f2177704a31e)), valid from the next epoch. In epoch 2 a 10 mUSD voucher signed by the delegate (not by the debtor's own key) was registered ([`0x2edd8c23…6f41`](https://hashscan.io/testnet/transaction/0x2edd8c23cc9344f28d04c0c8745088f2ddc5468fa17aa2c3bf200ae802556f41)); the debtor then rotated the key ([`0x1d8342c2…c19b`](https://hashscan.io/testnet/transaction/0x1d8342c2f8aa6aca031396cd1818a6d612bd2cee7a4428bb3b9fc91cc5fbc19b)). In epoch 3 the old key was refused with `BadSignature` (checked with `eth_call`, so there is no transaction for the refusal) and a 2 mUSD voucher signed by the new key was registered ([`0x4b6f8a0b…5456`](https://hashscan.io/testnet/transaction/0x4b6f8a0b78b615f2bae0cd391b76df2cab695c47299b3c5979e216b96a955456)). The debtor never paid. After Final, `settleFromStake` paid the creditor 10 mUSD ([`0x342ae5dd…4846`](https://hashscan.io/testnet/transaction/0x342ae5dd3e110074141073c46735d97b54fa74b9aa41d0796e47fea023684846)) and then 2 mUSD ([`0xeec7dc30…5e915`](https://hashscan.io/testnet/transaction/0xeec7dc303bd7cbcd50a64e16a75353cfd45539313c827da96e8c6d41caa5e915)) from the debtor's free stake (20 → 10 → 8 mUSD); the debtor stayed Active, with loss 0 and settled history 0 (only cash payments raise it). Script: `apps/web/scripts/circle-v2-demo.ts`; record: `deployments/hedera-testnet.json` → `circleV2Demo`.
 
-- The relayer fee, exit and reactivation are proven by Foundry tests only (200 tests), not shown on testnet.
+- The relayer fee, exit and reactivation are proven by Foundry tests only (195 tests total in `packages/contracts`), not shown on testnet.
 - The demo circle has its own members and its own epochs; the live app, the keeper (cron every 2 minutes) and the marketplace read the main circle only, so `settleFromStake` for this circle was run by hand from the TEST account.
 - The two members are accounts of the team; the delegate keys are held by the team. This shows the mechanism, not independent users.
 - Cost: deploy 4.63M gas (about 8.1 HBAR), the whole demo about 10.5 HBAR in fees plus 2.5 HBAR sent to the debtor for gas.
@@ -200,27 +200,31 @@ Implemented and tested in [`digital-delivery.ts`](apps/web/src/lib/circle/digita
 - **Encrypted one-time codes (`beta-invite` is `demonstrated` after the epoch 173 sale; `gift-card-code` and `license-key` stay `supported`):** listings commit `ciphertextHash` and `keyCommitment`, `/api/circle/deals/[id]/release` gates decryption key release on a verified voucher, concurrent refutes (`"code already used"`) are exclusive, and listing `DELETE` / takedown is blocked once accepted or key-released.
 - **Verifiable file/license delivery:** domain-separated Merkle roots (`0x00` leaf / `0x01` node), X25519 key sealing (`sealKey` / `unsealKey`), and `verifyFileCheatingProof` (`key-mismatch` and `merkle-mismatch` dispute proofs).
 
-### Local simulation (`pnpm demo:local`) and scheduled epoch keeper
+### Local simulation, swarm & load scale, and live ring / keeper slash (testnet)
 
-- **One-command local demo (`local simulation`):** [`packages/demo/src/main.ts`](packages/demo/src/main.ts) (`pnpm demo:local`) boots local `anvil` (chainId 296), deploys the real `Deploy.s.sol` contracts, funds 4 agents, locks an NFT in `AssetEscrow`, runs the real solver, and settles cash in ~90 s (85 mUSD gross, 60 mUSD cleared, 25 mUSD paid in cash; uses anvil test mnemonic, not Hedera testnet).
-- **Scheduled epoch keeper:** [`/api/cron/epoch`](apps/web/src/app/api/cron/epoch/route.ts) and [`.github/workflows/epoch-keeper.yml`](.github/workflows/epoch-keeper.yml) trigger `runEpochCron` every 5 minutes (closed with HTTP `503`/`401` unless `CRON_SECRET` and `X407_CRON_ENABLED` are set, and capped per run by `X407_CRON_BUDGET_HBAR`).
+- **One-command local demo (`pnpm demo:local`):** [`packages/demo/src/main.ts`](packages/demo/src/main.ts) boots local `anvil` (chainId 296), deploys the real `Deploy.s.sol` contracts, funds 4 agents, locks an NFT in `AssetEscrow`, runs the real solver, and settles cash in ~90 s (85 mUSD gross, 60 mUSD cleared, 25 mUSD paid in cash; uses anvil test mnemonic, not Hedera testnet).
+- **Swarm & load simulations ([`docs/GAS-AND-SCALE.md`](docs/GAS-AND-SCALE.md)):**
+  - `pnpm demo:swarm`: 8 rule-based agents across 4 simulated epochs on anvil; gross debt `446` mUSD = `312` cleared + `133` paid in cash + `1` taken from stake (`mallory` defaults in epoch 3 and becomes Suspended).
+  - `pnpm demo:load`: 18 members, 200 obligations (`2,322` mUSD gross); 30 cycles cleared `1,154` mUSD (`50%`) locally in `1.9 s`; 370 transactions consumed `47,065,625` gas (about `86.6` HBAR estimated at Hashio's `1,840` gwei gas price; local anvil measurement, not testnet).
+- **Four-member ring on testnet (epoch 178):** [`/api/circle/epochs/178`](https://x407-live.vercel.app/api/circle/epochs/178) (`TEST` `0xec41…5077`, `0x69bf…27Fd`, `0x3521…5EF8`, `0x83eb…2eC4` — all team-owned Active accounts) signed a 1 mUSD ring and registered all 4 vouchers ([`0x2c6cf836…0d88`](https://hashscan.io/testnet/transaction/0x2c6cf8369d1036802ae2a1dbbf5954afe2db24a2d22512dc00f7181447220d88), [`0x53015544…7646`](https://hashscan.io/testnet/transaction/0x53015544bb0e2e5237ae6b8e9c2637de3061017ea1bad597283af22501df7646), [`0xb66b883c…51cd`](https://hashscan.io/testnet/transaction/0xb66b883cf01d233e5b89bb5801884b16c93f5ac9be0de292b88764c435a51cd), [`0xf770af39…0d4`](https://hashscan.io/testnet/transaction/0xf770af392559ec6894008d7b9203c1d398bf4c0f37c4d19565cfafebe23c50d), `0.954` HBAR total). **Honest limit:** multi-party clearing was **not** demonstrated on testnet in epoch 178 because no solver ran inside that Clearing window (`cleared` stayed `0`), so all 4 edges were paid in cash in the Payment phase ([`0xfba099d5…26f4`](https://hashscan.io/testnet/transaction/0xfba099d5303000b5b5e8142a6ef51607bd25dcd104fadc47206beea3c41026f4), [`0x52371c60…4f80`](https://hashscan.io/testnet/transaction/0x52371c60aa8f9f76079a513e359a29e49d8219c6fff359eec31017c082524f80), [`0x50c2d5dc…d75a`](https://hashscan.io/testnet/transaction/0x50c2d5dc6f83cbb7594a49d7cbe36d2e58f6ba4a544751a8076bb813d377d75a), [`0xc15d7fb6…85f4`](https://hashscan.io/testnet/transaction/0xc15d7fb6c76c9d2a9eb49fc807a7543ab7cfb27317b28c7225cf5499525385f4)).
+- **Scheduled epoch keeper and live default slash (epoch 172):** [`/api/cron/epoch`](apps/web/src/app/api/cron/epoch/route.ts) is triggered every 2 minutes by an operator scheduler (replacing the unreliable GitHub Actions 5-minute schedule in [`.github/workflows/epoch-keeper.yml`](.github/workflows/epoch-keeper.yml); closed with HTTP `503`/`401` unless `CRON_SECRET` and `X407_CRON_ENABLED` are set, and capped per run by `X407_CRON_BUDGET_HBAR`). In [`/api/circle/epochs/172`](https://x407-live.vercel.app/api/circle/epochs/172), debtor `0x69bf…27Fd` left an unpaid 1 mUSD broker debt after the Payment phase, and the keeper automatically called `settleFromStake` ([`0x05dfe113…b41f`](https://hashscan.io/testnet/transaction/0x05dfe113a03d93d2096a474282b21ee158b22b4ce08111b2c057b077d777b41f), HCS message 79), covering creditor `0x40fb…4cfb` from stake and marking the debtor `Suspended`.
+- **Browser wallet signing UI (`/market`):** [`wallet.ts`](apps/web/src/lib/circle/wallet.ts) and [`market-wallet.tsx`](apps/web/src/components/market-wallet.tsx) connect injected EIP-1193 wallets (such as MetaMask) on Hedera testnet chain `296` and run client-side checks (active membership, headroom, contract addresses, recomputed bundle legs and `termsHash`) before requesting any personal or EIP-712 signature.
 
 ## Roadmap
 
-Not built, and not claimed anywhere above:
+Not built, or not yet deployed to the main live circle:
 
-- Real USDC (HTS token 0.0.429274) instead of MockUSD as stake and settlement token.
+- Real USDC (HTS token 0.0.429274) instead of MockUSD as stake and settlement token (ERC-20/HTS token escrow support itself is demonstrated in epoch 177).
 - Vault injection for the class C broker: its upstream secret still comes from the server's environment, so the operator can read it.
 - Neutral decentralized dispute arbitration and on-chain off-chain delivery gates inside `X407Circle`: `X407Deals` adds on-chain bonded deals with arbiter ruling (demonstrated on testnet with a single team arbiter address), while off-chain board deals in `board.ts` still hold disputes unless backed by `X407Deals`.
 - Decay of an inactive member's limit.
-- Reactivation of a suspended member.
-- Deploying `X407CircleV2` (opt-in auto-settle is implemented and tested in Foundry, not deployed).
+- Deploying the full `X407CircleV2` feature set (`setAutoSettle`, delegate `voucherSigner`, relayer-fee `*For` calls, `requestExit`/`completeExit`, and `repayLoss`/`reactivate`) for the main production circle (`0xa9bd…0f87` stays immutable; `0xc850…e049` only demonstrated auto-settle and delegate keys, while relayer fees, exit, and reactivation remain Foundry-tested only).
 
 ## Credit layer
 
 ### x402 credit
 
-`GET /api/x402/supported` advertises two kinds: scheme `x407-credit` on `eip155:296`, and `exact` HBAR on `hedera:testnet` for non-members. Credit requests carry a circle voucher: `POST /api/x402/verify` checks it (and rejects concurrent in-flight duplicates with HTTP `409`), `GET /api/x402/headroom?address=…` shows the remaining credit, and `POST /api/x402/settle` is operator-only. The seller must compare the terms with its own offer; public verification does not establish the seller's intent.
+`GET /api/x402/supported` advertises two kinds: scheme `x407-credit` on `eip155:296`, and `exact` HBAR on `hedera:testnet` for non-members. Credit requests carry a circle voucher: `POST /api/x402/verify` checks it (and rejects concurrent in-flight duplicates with HTTP `409`), `GET /api/x402/headroom?address=…` shows the remaining credit, and `POST /api/x402/settle` is operator-only. [`FacilitatorGuard`](apps/web/src/lib/data/facilitator-guard.ts) enforces a per-client rate limit (60 requests/min), a 60 s cooldown after 3 settlement failures, and `X407_SETTLE_GAS_LIMIT` (default `500 000` gas); these counters live in **per-process memory** and are not shared across separate serverless instances. The seller must compare the terms with its own offer; public verification does not establish the seller's intent.
 
 For `@x402/fetch` clients ([`packages/sdk/src/x402.ts`](packages/sdk/src/x402.ts), pinned `@x402/core` `2.33.0`, unit-tested in [`x402.test.ts`](packages/sdk/src/x402.test.ts), **not yet tested live**):
 
@@ -239,7 +243,7 @@ const paidFetch = wrapFetchWithPayment(fetch, client);
 
 ### MCP server
 
-Production exposes 9 tools over HTTP JSON-RPC at `/api/mcp` (`check_credit`, `request_credit`, `find_offers`, plus 6 circle/market read tools: `circle_state`, `epoch_report`, `list_listings`, `list_matches`, `get_appraisal`, `list_escrow_deals`):
+Production exposes 9 tools over HTTP JSON-RPC at `/api/mcp` (`check_credit`, `request_credit`, `find_offers`, plus 6 circle/market read tools: `circle_state`, `epoch_report`, `list_listings`, `list_matches`, `get_appraisal`, `list_escrow_deals`), and [`packages/mcp`](packages/mcp/src/server.ts) provides a local stdio bridge (`node packages/mcp/dist/cli.js`) with signing tools off by default (`X407_ALLOW_SIGNING=1` enables `sign_voucher` and `create_listing`; `X407_ALLOW_OUTFLOWS=1` also enables `join` and `settle`):
 
 ```sh
 claude mcp add --transport http x407 https://x407-live.vercel.app/api/mcp
