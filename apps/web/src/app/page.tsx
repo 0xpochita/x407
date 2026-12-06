@@ -7,6 +7,7 @@ import { HowItWorks } from "@/components/how-it-works";
 import { LandingHow } from "@/components/landing-how";
 import { LandingProofPanel } from "@/components/landing-proof";
 import { LandingMascots } from "@/components/landing-hero";
+import { LandingLayers } from "@/components/landing-layers";
 import { PixelText } from "@/components/pixel-text";
 import { getSnapshot } from "@/lib/data";
 import { dataMode } from "@/lib/data/adapters";
@@ -24,17 +25,6 @@ const snapshot = cache(async () => {
     return null;
   }
 });
-
-const layers = [
-  { title: "Barter circle", body: "Members stake a token and trade services and assets on signed vouchers instead of paying cash for each deal." },
-  { title: "Open clearing", body: "Any solver can submit cycles. The contract verifies every one, so the solver does not have to be trusted." },
-  { title: "Asset escrow", body: "ERC-721, ERC-1155 and ERC-20 assets, HTS tokens through their ERC-20 interface included, are locked for a named buyer and released when the edge is paid." },
-  { title: "Credit layer", body: "x402 payments with an x407-credit scheme next to plain HBAR. x407 pays a provider's invoice and bills the agent at epoch close." },
-  { title: "Public credit bureau", body: "Limits, scores and status live as ENS text records under credit.x407.eth. Any seller can check before accepting an order." },
-  { title: "Auditable ledger", body: "Two HCS streams separate real revenue from internal tests. Every number traces back to a transaction." },
-  { title: "Sandboxed appraiser", body: "A price appraiser and an access broker run in an isolated Sandscale sandbox. Inputs and outputs are hashed and come with a run receipt. It is not a TEE." },
-  { title: "Built for agents", body: "JSON API, llms.txt and an MCP server (circle_state, epoch_report, find_offers and more) expose the same data the console shows." },
-];
 
 async function Mascots() {
   const snap = await snapshot();
@@ -155,17 +145,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section id="layers" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
-        <h2 className="text-xs tracking-[0.3em] text-[#555]">LAYERS</h2>
-        <div className="mt-6 grid gap-px bg-[#111]/15 sm:grid-cols-2 lg:grid-cols-4">
-          {layers.map((f) => (
-            <div key={f.title} className="bg-[#ededed] p-6">
-              <div className="text-sm font-semibold">{f.title}</div>
-              <p className="mt-3 text-sm leading-relaxed text-[#333]">{f.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      <LandingLayers />
 
       <section id="try" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
         <h2 className="text-xs tracking-[0.3em] text-[#555]">TRY IT</h2>
