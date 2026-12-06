@@ -1,0 +1,80 @@
+---
+title: Ring agents
+description: "apps/agents: four demo agents that trade in a ring over x402, with a seller service, an LLM guardrail and on-chain checks."
+---
+
+`apps/agents` (`@x407/agents`) is a small reference app: four agent identities that buy from each other in a ring and pay with `x407-credit` vouchers. It exists to show the mechanism end to end. The service they sell is a demo and does not supply a real external capability.
+
+```mermaid
+flowchart LR
+  A((Agent A)) -->|voucher| B((Agent B))
+  B -->|voucher| C((Agent C))
+  C -->|voucher| D((Agent D))
+  D -->|voucher| A
+```
+
+## Parts
+
+| File | What it does |
+|---|---|
+| `seller.ts` | `createSeller(terms, verifyAndRegister)`: an HTTP handler that answers `402` with an `x407-credit` challenge and only delivers after a voucher was verified and registered |
+| `circle-verifier.ts` | `createCircleVerifier(client, relayer)`: checks the voucher with `checkCircleVoucher`, registers it on-chain and waits for the receipt |
+| `serve.ts` | A seller process on `127.0.0.1` for one member |
+| `pricing.ts` | `decideOffer`: asks the configured LLM whether to accept an offer; code enforces the credit and price limits afterwards |
+| `ring.ts` | `runRing`: four directed purchases A to B to C to D to A |
+| `run.ts` | The command that runs the ring |
+| `demo.ts` | A local four-identity demo that starts seller services and submits real testnet transactions |
+| `broker-proof.ts` | Pays a class C broker grant through `@x402/fetch` and `X407PaymentClient` |
+
+## How the ring works
+
+For each leg, the buyer:
+
+1. Fetches the seller URL and requires a `402`.
+2. Checks the offer itself: scheme `x407-credit`, network `eip155:296`, asset equal to its configured token, `payTo` equal to the seller's address, and the circle in `extra.circle`.
+3. Reads its headroom and asks the LLM. The code **overrides** an accept if the amount is above the available credit or above the price cap (`MAX_PRICE_TINY`).
+4. Signs the next cumulative voucher and retries with `PAYMENT-SIGNATURE`.
+5. Waits for the seller's registration transaction and checks that its `VoucherRegistered` event matches the voucher.
+
+Before the first leg it checks that the RPC is chain 296, that four distinct members exist, that the circle token matches the configuration, and that at least 120 s remain in the Open phase. It never retries an uncertain payment.
+
+## Run it
+
+Build the workspace with `pnpm build`.
+
+**Seller** (one process and port per seller):
+
+```bash
+pnpm --filter @x407/agents seller
+```
+
+| Variable | Purpose |
+|---|---|
+| `X407_CIRCLE_ADDRESS`, `X407_TOKEN_ADDRESS` | Circle and settlement token |
+| `SELLER_PRIVATE_KEY` | Raw ECDSA key of the seller (must be a member with testnet gas) |
+| `SELLER_RESOURCE_URL`, `SELLER_AMOUNT`, `SELLER_PORT` | Public URL, price in token units, port |
+
+**Ring**:
+
+```bash
+pnpm --filter @x407/agents ring
+```
+
+| Variable | Purpose |
+|---|---|
+| `X407_CIRCLE_ADDRESS`, `X407_TOKEN_ADDRESS` | Circle and token |
+| `LLM_API_KEY` | Key for the LLM guardrail |
+| `MAX_PRICE_TINY` | Price cap in token units |
+| `AGENT_A_PRIVATE_KEY` to `AGENT_D_PRIVATE_KEY` | Member keys |
+| `AGENT_A_SELLER_URL` to `AGENT_D_SELLER_URL` | Seller URLs |
+
+All four members must already have joined and staked. For a local demo with four identities, set `X407_ACCOUNTS_FILE` (a private JSON file with `x407`, `test`, `borrower` and `provider` identities) and run `pnpm --filter @x407/agents demo`. `X407_DEMO_SETUP=1` explicitly allows minting test tokens and joining.
+
+Keep keys in private files and out of arguments, logs and source control.
+
+## Honest limits
+
+- A completed registration does not prove the quality of a service or that all four legs succeeded. A failed run can leave a partial ring, so check the on-chain records before any retry.
+- A live ring run needs the circle and token addresses of the current deployment, not an older one.
+- Mock and offline tests do not establish live success.
+- The accounts used in the recorded runs belong to the team.

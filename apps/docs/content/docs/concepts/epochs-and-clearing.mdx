@@ -1,0 +1,42 @@
+---
+title: Epochs and clearing
+description: Four phases driven only by block time, and the open clearing step that cancels loops of debt.
+---
+
+Time in `X407Circle` comes from `block.timestamp`. **No keeper transaction moves an epoch forward.** The scheduled keeper is a convenience; any wallet can do everything it does.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Open: epoch starts
+  Open --> Clearing: 300 s
+  Clearing --> Payment: 180 s
+  Payment --> Final: 180 s
+  Final --> [*]
+```
+
+| Phase | What happens |
+|---|---|
+| **Open** (300 s) | Debtors sign cumulative vouchers; anyone may register them. Exposure may not exceed the limit. |
+| **Clearing** (180 s) | Anyone submits closed cycles of 2 to 8 distinct members. The contract checks the cycle and removes the smallest remaining edge from every edge. |
+| **Payment** (180 s) | Debtors pay the remaining edges in cash with `settle`. |
+| **Final** | An unpaid remainder is covered from stake, then reserve (`settleFromStake`). Late cash is still accepted. |
+
+These are the windows of the main circle. Always read the phase from the chain (`phaseOf(epoch)`): the chain clock can trail your local clock by seconds.
+
+## Clearing a cycle
+
+A cycle is a closed directed path such as `A -> B -> C -> A` where every edge has `remaining > 0`. The contract:
+
+1. finds the smallest remaining edge in the cycle,
+2. subtracts that amount from **every** edge and from each member's exposure,
+3. takes `amount * feeBps / 10000` from each member's stake into the reserve fund (10 bps, 0.1%).
+
+Every member's net position is unchanged. Only the gross debt, and the cash that must move, falls.
+
+## Who clears
+
+Clearing is open. The [solver](/solver) searches cycles (depth-first, 2 to 8 members, best bottleneck times length) and the production keeper runs it each epoch, but nothing stops anyone else from submitting `clearCycle(epoch, [a, b, c])` directly. The contract verifies every cycle, so a wrong submission reverts.
+
+## A measured example
+
+In epoch 207 the production keeper cleared three cycles, of 4, 5 and 2 members, removing 36.5 of 71.5 mUSD (51.04%). See the [overview](/) for the transactions.

@@ -1,0 +1,53 @@
+---
+title: Marketplace
+description: Listings and counter-offers on HCS, deals, atomic bundles and bonded off-chain delivery.
+---
+
+The marketplace lives at [`/market`](https://x407-live.vercel.app/market). Members connect an injected EIP-1193 wallet on Hedera testnet (chain 296) and sign each step. The browser checks the chain ID, the EIP-712 verifying contracts, active membership and headroom, the expected legs and the recomputed `termsHash` before signing anything.
+
+## Flow
+
+```mermaid
+flowchart LR
+  L[Listing on HCS] --> A[Accept or counter-offer]
+  A --> G[Seller agrees]
+  G --> D[Deal]
+  D -->|off-chain delivery| X[Delivered, buyer confirms or disputes]
+  D --> B[Bundle: all parties sign the terms hash]
+  X --> B
+  B --> C[Voucher legs registered together]
+  C --> K[Clearing, payment, escrow release]
+```
+
+1. **List.** `Add listing` signs a message and posts it to `/api/circle/listings`. The listing is discoverable on the HCS topic `0.0.11747733`.
+2. **Accept or counter.** A counterparty signs `accept` or `offers`; the seller signs `agree`.
+3. **Deliver (classes B to D).** The seller signs `delivered`; the buyer signs `confirm` or `dispute`.
+4. **Bundle.** `POST /api/circle/bundles/prepare` returns the legs. All parties sign the terms hash and `X407Bundles` registers every leg in one transaction.
+5. **Clear and pay.** The legs clear in loops like any voucher, the residual is paid in cash, and an escrowed asset is released when the edge is paid.
+
+## Quick barter with discount, finder share and cashback
+
+On testnet (epoch 134) a seller listed 300 demo ERC-20 tokens for 20 mUSD with a 10% discount, a 5% finder share (paid out of the discount) and 5% cashback. The buyer accepted, naming a finder.
+
+| Amount | Value |
+|---|---|
+| List value | 20 mUSD |
+| Discount (10%) | 2 mUSD, so the price is 18 mUSD |
+| Finder share (5% of the value, from the discount) | 1 mUSD, so the buyer's debt is 18 + 1 = 19 mUSD |
+| Cashback (5% of the price) | 0.9 mUSD from seller to buyer |
+
+Three legs were committed in one `X407Bundles` transaction ([`0xea991b78…81e0`](https://hashscan.io/testnet/transaction/0xea991b7840b2245bf82723d112ac4424d519e0705652f4b795fffad750db81e0)). The buyer and the seller then owed each other, so a two-party cycle removed 0.9 mUSD from both edges, and the buyer paid 18.1 mUSD in cash.
+
+## Bonded deals (classes B, C, D)
+
+Off-chain delivery cannot be verified by the contract, so `X407Deals` makes it expensive to cheat: the seller posts a **bond**, the buyer may dispute inside a window, and an arbiter rules, capped at the bond. If nobody disputes, the bond is released after the window.
+
+On testnet: a 10 mUSD bond with a buyer dispute and a refund ruling ([`0x37685940…e107`](https://hashscan.io/testnet/transaction/0x37685940bb588028bf3ae01e9c8d988c1a3dae6ba6ca113df6e66f1778d0e107)), and a 5 mUSD bond released by a third party after the 5-minute window ([`0x77b4fee9…db7f`](https://hashscan.io/testnet/transaction/0x77b4fee9ab48effaafd997b2f0e4c29b5a5ce97e2b97bbbc73409c517020db7f)).
+
+<Callout type="warn" title="Arbiter">
+In these demos the arbiter is a single team account. They show the mechanism, not neutral arbitration. A decentralized dispute process is on the [roadmap](/roadmap).
+</Callout>
+
+## Ownership escrow
+
+`OwnershipEscrow` holds single-step OpenZeppelin `Ownable` ownership: released when the buyer pays in the circle, or returned after expiry. Epoch 166 shows a full run on testnet.

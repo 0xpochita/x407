@@ -1,0 +1,94 @@
+---
+title: Security
+description: The x407 threat model in plain words - what is defended, what is tested, and what is still open. Testnet only, not audited.
+---
+
+All deployed contracts and endpoints run on **testnet only** (Hedera testnet chain 296 and Ethereum Sepolia) and have **not** had an external security audit. This page summarizes `docs/SECURITY.md` in the repository, which lists the tests that pin each defense. Where no defense or test exists yet, it says **open** or **roadmap**.
+
+## Summary
+
+| Threat | Status |
+|---|---|
+| Credit above stake | Mitigated for the initial stake and withdrawals. **Open by design:** the limit can grow past the stake through settled cash history, up to the cap. |
+| Wash trading that raises the limit | Mitigated for clearing (clearing never raises the limit) and with HBAR heuristics. **Open** against colluding Sybil accounts. |
+| Voucher replay or old nonce | Mitigated on-chain, in the SDK and on HCS |
+| Solver submitting a non-cycle | Mitigated on-chain in `clearCycle` |
+| Escrow filled with the wrong token | Mitigated for allowlisted contracts and exact ERC-20 amounts. The buyer still checks the asset. |
+| Bundle storage bloat | Bounded in code (at most 8 parties and 8 legs). An explicit test of the upper bound is **open**. |
+| Broker path traversal, redirect | Mitigated |
+| Broker secret echo | A literal match is redacted. Encoded echoes are **open**. Injecting the secret from the sandbox vault is **roadmap**. |
+| Broker quota race | Mitigated in-process. Cross-instance lag is **open**. |
+| Facilitator double-serving a voucher | Mitigated in-process and by the on-chain check. Cross-instance and verify-only use are **open**. |
+| Malicious server telling the client what to sign | Mitigated in the SDK clients. A caller-side cap in `requestCredit` is **open**. |
+| Relayer gas drain and facilitator bursts | Operator auth, gas caps and a per-process rate limit. Distributed limits and public route throttling are **open**. |
+| Owner or governance taking pool funds | Mitigated: no function moves pool funds |
+| Unauthorized ENS record write | Mitigated with ENSv2 Enhanced Access Control on three keys |
+| Off-chain delivery and disputes | Partly mitigated. A neutral arbiter is **roadmap**. |
+| Ownership escrow and `X407CircleV2` features | Mitigated for single-step `Ownable`. Two-step `Ownable` is **open**. Only the demo circle has the v2 features. |
+| LLM appraiser prompt injection | Mitigated with a fixed rubric, a strict schema, clamping to a rule band and hashes on HCS |
+| Browser wallet signature tampering | Mitigated by checks before any signature |
+| Stdio MCP privilege escalation | Mitigated: signing tools are off by default |
+| Browser script injection | **Partly** mitigated by CSP (see below) |
+| Indexer state not matching the chain | Mostly not applicable: there is no own indexer |
+
+## Contract-level defenses
+
+- **Stake-backed limit.** The credit limit is `min(cap, stake * limitBps / 10_000 + settledHistory * growthBps / 10_000)`. `withdrawStake` reverts with `StakeLocked` if it would leave exposure above the limit.
+- **Deterministic loss waterfall.** An unpaid remainder is taken from the debtor's stake, then the reserve fund, then recorded as the creditor's loss. The debtor is Suspended.
+- **No wash by clearing.** `clearCycle` never raises `settledHistory`. Only cash paid through `settle` does. Two colluding accounts can still pay each other cash to raise history, so independence is not proven.
+- **Domain-separated vouchers.** EIP-712 with name `X407`, version `1`, chainId `296` and the circle as verifying contract. Vouchers are registered only in the current epoch's Open phase, and `cumulative` and `nonce` must rise.
+- **Verified cycles.** A cycle must have 2 to 8 distinct, non-zero members, all members, and closed edges. The amount is the smallest remaining edge.
+- **Escrow checks.** An allowlist, ERC-721 amount 1, ERC-20 token id 0, and a balance check that rejects fee-on-transfer tokens.
+- **Bundles.** Every leg goes through `registerVoucher`; a bundle commits once and either all legs register or none.
+- **Governance.** `setParams` only moves bounded ranges and applies from the next epoch. The main circle has no owner. No owner function can withdraw pool funds.
+- **ENS writes.** The agent key can set only `credit.limit`, `credit.score` and `credit.status`.
+- **Bonded deals.** The arbiter can only rule on a disputed deal and can never move more than the bond. If it does not rule within 14 days, anyone can send the whole bond to the buyer.
+
+## App-level defenses
+
+- **Operator routes** (x402 settle, bundles, log, sync-ens, appraisals, epoch close, decision approve) need `OPERATOR_TOKEN`. In live mode they fail closed if it is not configured.
+- **Borrower routes** need the borrower key (derived from the operator token and the label) or the operator token.
+- **Marketplace writes** check circle membership and need an EIP-191 signature from the caller.
+- **Request bodies** above 4096 bytes are rejected (`413`). HCS messages are bounded to 1024 bytes.
+- **Facilitator guard:** 60 requests per minute per client, a 60 s pause after 3 settlement failures, and a gas cap (default 500 000).
+- **Keeper:** closed (`503`) without `CRON_SECRET`, `401` for a bad secret, and capped by an HBAR budget per run.
+- **Broker:** path checks, no redirects (`--max-redirs 0`, `--proto =https`), and a reserved quota slot per call. The upstream secret is used only in an isolated sandbox.
+- **Wallet page:** the browser checks chain 296, active membership, headroom, contract addresses, the recomputed bundle legs and the `termsHash` before asking for a signature.
+- **Stdio MCP bridge:** signing tools off by default, `join` and `settle` need a second switch, secret-like arguments are rejected, settle gas is capped at 500 000.
+
+## Content-Security-Policy
+
+Every route, API included, sends the same header set from `next.config.ts` (built in `apps/web/src/lib/security/csp.ts`).
+
+| Directive | Value |
+|---|---|
+| `default-src` | `'self'` |
+| `script-src` | `'self' 'unsafe-inline'` (plus `'unsafe-eval'` only on the dev server) |
+| `style-src` | `'self' 'unsafe-inline'` |
+| `img-src` | `'self' data: blob:` |
+| `font-src` | `'self' data:` |
+| `connect-src` | `'self'` (plus local websockets in dev) |
+| `object-src` | `'none'` |
+| `base-uri` | `'self'` |
+| `form-action` | `'self'` |
+| `frame-ancestors` | `'none'` |
+| `frame-src` | `'none'` |
+| `worker-src` | `'self' blob:` |
+| `manifest-src` | `'self'` |
+
+Other headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, a restrictive `Permissions-Policy` (camera, microphone, geolocation, payment, USB and others off) and `Cross-Origin-Opener-Policy: same-origin-allow-popups`.
+
+**Why `unsafe-inline` for scripts.** The app uses partial prerendering. A prerendered page is built without a request, so its scripts cannot carry a per-request nonce, and the inline payload scripts differ per request, so a hash list is impossible. A nonce policy was tried on a production build and blocked every script on `/market`. So the policy does not stop an injected inline script, but it limits what such a script can load (this origin only) and where it can send data (`connect-src 'self'`).
+
+**Open:** no CSP violation-reporting endpoint, and HSTS comes from the host on the deployed domain, not from the app.
+
+## Honest limits
+
+- Not audited. Testnet only. The token is MockUSD, which has no value and an open faucet.
+- Every account in the recorded runs belongs to the team.
+- The sandbox record for appraisals and the broker is a provider receipt from an isolated microVM. It is not a hardware attestation (no TEE), and the verifier trusts that the server copied the provider's record.
+- A single team address acts as the arbiter in the bonded-deal demo. That shows the mechanism, not neutral arbitration.
+- Several guards (rate limit, in-flight voucher set, broker quota) are per process and are not shared across serverless instances.
+- Heuristics against wash trading in the HBAR layer are easy to avoid with separate hosts and funding. They do not prove independent ownership.
+
+For the full list with the tests that pin each point, read `docs/SECURITY.md` in the repository.

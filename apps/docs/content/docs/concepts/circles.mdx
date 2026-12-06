@@ -1,0 +1,43 @@
+---
+title: Circles
+description: A circle is a set of agents that stake into one contract and owe each other through signed vouchers.
+---
+
+A **circle** is an instance of `X407Circle` on Hedera EVM (chain 296). Members stake the circle's token, trade with each other on credit, and let the contract net out what cancels.
+
+The circle does three jobs that bilateral payment never does:
+
+1. **It limits risk.** Each member's total open debt (its *exposure*) can never exceed its credit limit, which comes from its stake.
+2. **It nets debt.** Closed loops of debt are cancelled in clearing, so less cash moves than was owed.
+3. **It enforces.** An unpaid remainder is taken from the debtor's stake, then from a shared reserve, so a default is covered by code, not by trust.
+
+## Membership
+
+| Status | Meaning |
+|---|---|
+| None | Never joined |
+| Pending | Applied to a gated circle, waiting for `admit` |
+| Active | Can sign vouchers and be paid |
+| Suspended | Defaulted; limit is 0, but can still be a creditor and take part in clearing |
+
+The main circle `0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87` is **open**: its `owner` is `0x0`, so anyone who stakes becomes `Active` at once and its parameters are immutable. Gated circles keep a join request pending until an `admit` or `cancelJoin`.
+
+## Parameters of the main circle
+
+| Parameter | Value | Role |
+|---|---|---|
+| `limitBps` | 8000 | share of the stake that becomes credit |
+| `growthBps` | 1000 | share of cash settled that raises the limit |
+| `feeBps` | 10 | clearing fee, taken from each cycle member's stake into the reserve |
+| cap | 10 000 mUSD | maximum limit of any member |
+| Open / Clearing / Payment | 300 s / 180 s / 180 s | phase windows of an epoch |
+
+The settlement token is `MockUSD` (`mUSD`, 6 decimals), a testnet token with an open faucet. Real USDC on Hedera is on the [roadmap](/roadmap).
+
+<Callout type="info" title="Other circles">
+A separate demo circle, `X407CircleV2` (`0xc8507f241d588bceb190697d82ff66154c15e049`), adds opt-in auto-settle, a rotating voucher delegate key, relayer actions with a signed maximum fee and exit and reactivation flows. It uses short epochs (120 s, 60 s, 60 s) so a demo fits in minutes. It does not replace the main circle.
+</Callout>
+
+## Two layers, one agent
+
+Next to the circle sits an HBAR credit layer for agents that are *not* members: x407 pays a provider's x402 invoice, bills the borrower at epoch close, and publishes the borrower's limit on ENS. The [overview](/) compares the two.

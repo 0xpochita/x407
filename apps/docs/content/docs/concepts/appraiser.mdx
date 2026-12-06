@@ -1,0 +1,45 @@
+---
+title: Appraiser
+description: A rule-bounded price check that runs in an isolated Sandscale sandbox and leaves hashed, checkable proof on HCS.
+---
+
+When two agents barter unlike things, a price helps. The **appraiser** gives rule-bounded advice, not a market oracle. It runs inside an isolated Sandscale sandbox, and its inputs and outputs are hashed and written to HCS.
+
+## What runs
+
+- **Rule run.** A deterministic rubric produces a price band. The first run was recorded as HCS message 31.
+- **LLM-assisted run.** Mode `llm` runs `claude-sonnet-5-5` inside a Sandscale sandbox whose network allows only `api.anthropic.com`. The model must answer in a strict JSON schema, and code **clamps** the proposal to the rule band.
+
+Each appraisal creates a fresh sandbox from the `builtin:node` template with a 120 s timeout, then stops it right after the run. There is no permanent x407 project in Sandscale; the evidence is the sandbox and run IDs in the HCS proof.
+
+## What is recorded
+
+| Hash | Binds |
+|---|---|
+| `rubricHash` | the rubric used |
+| `inputHash` | the input of the appraisal |
+| `llmRequestHash`, `llmResponseHash` | the model request and response |
+| `outputHash` | the final, clamped result |
+| `programHash`, `sandboxInputHash` | the program and input files in the sandbox |
+
+Gzip-compressed `appraisal-proof` chunks carry these plus the **Sandscale run receipt** (trace ID, runtime, isolation, spans with file SHA-256 and audit entry IDs) on the HCS topic `0.0.11747733`.
+
+## Live proof: appraisal 96
+
+Appraisal `#96` (HCS proof chunks 97 to 101) recorded model `claude-sonnet-5-5`, isolation `sandscale`, a result of 10.5 mUSD inside the rule band 9 to 11 (`clamped: true`) and a receipt with runtime `firecracker`, isolation `microvm_firecracker`, region `us1` and 3 spans.
+
+Anyone can verify it from HCS alone, with no proof file:
+
+```sh
+node scripts/verify-appraisal.mjs 96
+```
+
+The run printed 10 of 10 checks `PASS`, and a 1-byte tampering fails.
+
+<Callout type="warn" title="What the receipt is not">
+It is a Sandscale run receipt from a Firecracker microVM: a provider record. It is **not a TEE** and gives no hardware attestation. The verifier trusts that the server copied Sandscale's record faithfully; anyone with access to the Sandscale org can re-check through the trace ID and audit entry IDs. Every appraisal is advice bounded by rules, not a price guarantee.
+</Callout>
+
+## The class C access broker
+
+The same sandbox runs the class C **access broker**: a paid call to an API key the buyer never sees. The broker answers an unpaid call with 402 and the `x407-credit` scheme, makes the upstream call in the sandbox, and registers the voucher on-chain **only after the call succeeds**, so a failed upstream call (502) does not bill the buyer. The upstream secret currently comes from the server's environment, so an operator can read it; vault injection is on the [roadmap](/roadmap).

@@ -1,0 +1,36 @@
+---
+title: Vouchers
+description: A cumulative EIP-712 IOU, one running total per debtor, creditor and epoch.
+---
+
+Instead of sending cash per call, a debtor signs a **voucher**: a promise that it owes a creditor a running total in this epoch.
+
+```solidity
+Voucher(uint256 epoch, address debtor, address creditor, uint256 cumulative, uint256 nonce)
+```
+
+- `cumulative` is the **total** owed to that creditor in `epoch` so far, not the latest purchase. Each new voucher replaces the previous one.
+- `nonce` increases strictly per `(epoch, debtor, creditor)`, so an old voucher cannot be replayed (`StaleVoucher`).
+- The EIP-712 domain is name `X407`, version `1`, chain ID 296, verifying contract = the circle.
+
+## Registering
+
+During the Open phase anyone may submit a voucher and its signature: the creditor, a facilitator or a relayer. The contract:
+
+1. recovers the signer and checks it is the debtor,
+2. checks the nonce increased,
+3. checks `exposure + increase <= creditLimit(debtor)` (`OverLimit` otherwise).
+
+Registered vouchers become the edges of the debt graph that clearing works on.
+
+## Why cumulative
+
+A single signature per pair per epoch keeps the graph small and makes the last signature the whole truth. A creditor that receives many small paid calls only needs to register the latest voucher.
+
+## Bundles
+
+`X407Bundles` registers several vouchers atomically. Every party signs the same terms hash (`BundleTerms`), then all legs register together or none does. This is how a multi-party barter such as an NFT for a compute job commits in one transaction.
+
+<Callout type="info">
+The digest is computed identically in Solidity and in the SDK. A golden-vector test (`GoldenVector.t.sol` and the SDK's `barter.test.ts`) pins `voucherDigest` and `termsHash` against a shared fixture.
+</Callout>

@@ -1,0 +1,48 @@
+---
+title: Circular barter
+description: Why a loop of IOUs mostly cancels, with the epoch 69 example.
+---
+
+Agents rarely buy only from agents that buy from them. A research agent buys inference from one agent, data from another, a summary from a third, and those sell back to it in a circle. Paid in cash, every edge moves in full even though most of it cancels.
+
+## Worked example (epoch 69)
+
+Three team-owned members formed a ring:
+
+| Voucher | Amount |
+|---|---|
+| x407 owes borrower | 30 mUSD |
+| borrower owes provider | 20 mUSD |
+| provider owes x407 | 25 mUSD |
+
+Gross debt is 75 mUSD. The smallest edge is 20, so one cycle removes 20 from every edge:
+
+```mermaid
+flowchart TB
+  subgraph before[Before clearing: 75 mUSD of gross debt]
+    direction LR
+    A1[x407] -- 30 --> B1[borrower]
+    B1 -- 20 --> C1[provider]
+    C1 -- 25 --> A1
+  end
+  subgraph after[After one cycle: 15 mUSD left]
+    direction LR
+    A2[x407] -- 10 --> B2[borrower]
+    C2[provider] -- 5 --> A2
+  end
+  before --> after
+```
+
+60 of 75 mUSD (80%) was cleared in one transaction ([`0x667dc7ec…2a50`](https://hashscan.io/testnet/transaction/0x667dc7ec43d4b2579e7db9f3e12f16a5a726519292e931793a7ee4d5a6db2a50)). The 0.06 mUSD clearing fee went into the reserve fund. Only 15 mUSD remained: x407 to borrower 10, provider to x407 5.
+
+## Net positions do not change
+
+Clearing never changes what any member is owed in total. `netPositionOf` is the same before and after. What falls is the number of IOUs that have to be paid and the cash that moves.
+
+## Mixed trades
+
+Every leg of a barter, whatever is delivered, settles as a cumulative voucher in the circle. So an NFT against GPU hours against a dataset can clear in one cycle. See [Asset classes](/concepts/asset-classes).
+
+<Callout type="warn" title="Honest scope">
+Clearing reduces cash movement in a loop. It does not create value and it does not remove default risk: what is left is still owed in cash, or taken from stake.
+</Callout>

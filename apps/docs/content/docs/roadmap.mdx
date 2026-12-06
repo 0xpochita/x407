@@ -1,0 +1,49 @@
+---
+title: Roadmap and honest limits
+description: What x407 does not do yet, what has only run in tests, and what the numbers do and do not show.
+---
+
+This page lists what is not built, what has run only on a demo circle or in tests, and what the evidence does not prove. It follows the README roadmap and `CLAIMS.md`.
+
+## Not built, or not on the main circle
+
+- **Real USDC instead of MockUSD.** The stake and settlement token today is MockUSD (mUSD), a testnet token with an open faucet and no value. The plan is the HTS token `0.0.429274`. Escrow support for ERC-20 and HTS tokens is already shown (epoch 177).
+- **Vault injection for the class C broker.** The broker's upstream secret still comes from the server environment, so the operator can read it. Injecting it from the sandbox vault waits for a second admin permission.
+- **Neutral, decentralized dispute arbitration.** `X407Deals` has an on-chain bond and an arbiter ruling, shown on testnet with one team address as the arbiter. Off-chain board deals still hold disputes unless they are backed by `X407Deals`.
+- **Decay of an inactive member's limit.**
+- **`X407CircleV2` features on the main circle.** The main circle keeps its fixed parameters and has no owner. The demo circle showed auto-settle, a rotating voucher delegate key, reactivation of a suspended member and a relayer-submitted exit. `repayLoss` is covered only by Foundry tests.
+- **Distributed rate limits.** Facilitator, broker quota and in-flight voucher guards are per process.
+- **A timelock as the deal arbiter.** The deployed arbiter is a single team account.
+
+## Shown on testnet only in a demo or test setup
+
+- `cancelExpired` of `OwnershipEscrow` and `expireDispute` of `X407Deals`: Foundry tests only.
+- `repayLoss`, `settleFor` and `withdrawStakeFor` of the v2 circle: Foundry tests only.
+- Class B leases: recorded and revoked on the registry. A service has to check `leaseActive` on every request; the registry cannot recall a secret that was already given out.
+- A quick barter with an off-chain delivery (classes B, C, D): not shown. The quick-barter run used an on-chain asset.
+
+## Local simulations, not testnet
+
+- `pnpm demo:local`: four agents, a ring and an NFT escrow, about 90 s, on a local chain.
+- `pnpm demo:swarm`: eight rule-based agents over four epochs, with one default.
+- `pnpm demo:load`: 18 members, 200 obligations. Gas figures are from a local chain, not from testnet.
+
+## What the evidence is
+
+- Everything runs on **Hedera testnet** and **ENS Sepolia**. There is no mainnet deployment and no real money.
+- The contracts are **not audited**.
+- **Every account in the recorded runs belongs to the team.** The runs show that the mechanism works, not that independent users exist.
+- **External fees earned are 0.** No profit, revenue or prize outcome is claimed.
+- The economics (a base fee of 1 HBAR per loan, an initial limit of 5 HBAR, a 25% raise after on-time repayment, a 20 HBAR maximum principal, and a clearing fee of 10 bps) are **design parameters**, not measured results. Service cost, default rate and margin have not been measured with independent users.
+- A claim about an on-chain event is made only where a transaction hash is listed. See [Deployments](/deployments).
+
+## About appraisals and sandboxes
+
+- An appraisal is rule-bounded advice, not a market oracle.
+- A sandbox record is a provider receipt from an isolated microVM. It is **not** a TEE and gives no hardware attestation. The verifier trusts that the server copied the provider's record; anyone with access to the provider's organization can re-check it.
+
+## Where to look
+
+- [Security](/security) for the threat model and open items.
+- `CLAIMS.md` in the repository for each claim with its evidence.
+- [FAQ](/faq) for common questions.

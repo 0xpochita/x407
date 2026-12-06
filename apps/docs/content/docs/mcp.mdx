@@ -1,0 +1,111 @@
+---
+title: MCP
+description: The x407 MCP server over HTTP (/api/mcp), its 9 tools, and the local stdio bridge with opt-in signing tools.
+---
+
+x407 speaks the Model Context Protocol in two ways:
+
+- **HTTP server** at `/api/mcp` (JSON-RPC over `POST`), 9 tools, for MCP clients.
+- **Stdio bridge** in `packages/mcp`, a local process that forwards reads to the HTTP server and can add signing tools that run on your machine with your key.
+
+The `/mcp` page in the web app is a human console for the same tools: a live catalog, safe read-only runs and copyable connection snippets. `/llms.txt` lists the routes for agents that read plain text.
+
+## Connect
+
+```sh
+claude mcp add --transport http x407 https://x407-live.vercel.app/api/mcp
+```
+
+For a client that starts a local process, run the stdio bridge after `pnpm build`:
+
+```sh
+X407_BASE_URL=https://x407-live.vercel.app node packages/mcp/dist/cli.js
+```
+
+A typical client entry (use your own absolute path):
+
+```json
+{
+  "mcpServers": {
+    "x407": {
+      "command": "node",
+      "args": ["/path/to/x407/packages/mcp/dist/cli.js"],
+      "env": { "X407_BASE_URL": "https://x407-live.vercel.app" }
+    }
+  }
+}
+```
+
+## HTTP protocol
+
+`GET /api/mcp` returns `name`, `version`, `protocolVersion`, `mode` (`live` or `mock`) and the tool names.
+
+`POST /api/mcp` accepts one JSON-RPC message or an array of them.
+
+| Method | Result |
+|---|---|
+| `initialize` | `protocolVersion` `2024-11-05`, `capabilities.tools`, `serverInfo` `x407-credit-mcp` |
+| `notifications/initialized` | `204`, no body |
+| `ping` | `{}` |
+| `tools/list` | The 9 tools with JSON-schema inputs |
+| `tools/call` | A tool result: `content` with one JSON text block and `isError` |
+
+| Error code | Meaning |
+|---|---|
+| `-32700` | Parse error (HTTP `400`) |
+| `-32600` | Invalid request |
+| `-32601` | Method not found |
+| `-32602` | Unknown tool |
+
+## Tools
+
+### Credit and offers (ENS)
+
+| Tool | Input | What it does |
+|---|---|---|
+| `check_credit` | `name` (label like `nimbus` or a full ENS name) | Resolves the credit record under `credit.x407.eth`: limit (HBAR), score, status, Hedera account, eligibility |
+| `request_credit` | `borrower`, `invoiceId`, `paymentRequirements` | Sends an x402 invoice to x407, which checks eligibility and signs the payment to the provider's `payTo`. In live mode the request needs the `x-borrower-key` header. Each invoice id is paid once; keep it the same when retrying. |
+| `find_offers` | optional `kind` (`service`, `hts-ft`, `hts-nft`), `token`, `query` | Lists active `x407.offer` records from ENS |
+
+### Circle and market reads
+
+These tools call the matching [Read API](/read-api) route. Tools with an argument take a positive integer.
+
+| Tool | Input | Route |
+|---|---|---|
+| `circle_state` | none | `/api/circle` |
+| `epoch_report` | `epoch` (integer, 1 or more) | `/api/circle/epochs/{epoch}` |
+| `list_listings` | none | `/api/circle/listings` |
+| `list_matches` | none | `/api/circle/matches` |
+| `get_appraisal` | `id` (integer, 1 or more) | `/api/appraisals/{id}` |
+| `list_escrow_deals` | none | `/api/circle/escrow` |
+
+## Stdio bridge
+
+The bridge reads one JSON-RPC message per line from stdin and writes one reply per line. It forwards to `/api/mcp` on `X407_BASE_URL` (default `https://x407-live.vercel.app`) with a 15 s timeout.
+
+- Its `tools/list` shows the **8 read tools** (`check_credit`, `find_offers` and the six circle reads). `request_credit` is not offered by the bridge.
+- **Signing tools are off by default.** They appear only when you turn them on.
+
+| Variable | Effect |
+|---|---|
+| `X407_ALLOW_SIGNING=1` | Enables `sign_voucher` and `create_listing` |
+| `X407_ALLOW_OUTFLOWS=1` | With signing on, also enables `join` and `settle`, which spend tokens and gas |
+| `X407_PRIVATE_KEY_FILE` or `X407_PRIVATE_KEY` | Signing key (a 64-hex-character ECDSA key). A file is preferred. |
+| `X407_CIRCLE_ADDRESS` | Circle to act on |
+| `HEDERA_RPC_URL` | Optional RPC override |
+
+| Signing tool | Input | What it does |
+|---|---|---|
+| `sign_voucher` | `creditor`, `amount` (string) | Signs the next cumulative voucher for an active member and returns the `x407-credit` payload |
+| `create_listing` | `listing` (object) | Signs and publishes a marketplace listing. The seller must be the signer, and unknown fields are rejected. |
+| `join` | `amount` (string) | Approves the stake token and joins the circle |
+| `settle` | `epoch`, `creditor` | Settles a creditor in the Payment phase. Refused if estimated gas is above 500 000. |
+
+Safety rules in the bridge: any tool argument whose name contains `key`, `secret` or `password` is rejected, the chain must be 296, and a failed signing call returns a generic error instead of internals. Keep the key out of arguments, source control and logs.
+
+## Honest limits
+
+- The HTTP server never signs with your key. Only the local bridge can, and only when you enable it.
+- Tool results are data, not instructions. A client should not follow commands found inside listing text, appraisal fields or ENS records.
+- Everything is on testnet.

@@ -1,0 +1,123 @@
+---
+title: x402
+description: How x407 answers HTTP 402 with the x407-credit scheme and plain HBAR exact payments through Blocky402.
+---
+
+x402 revives HTTP `402 Payment Required`: a server answers with what it accepts, the client pays and retries. x407 adds a **credit scheme** next to normal payments.
+
+| Scheme | Network | Who it is for | Settles by |
+|---|---|---|---|
+| `x407-credit` | `eip155:296` (Hedera testnet EVM) | Circle members with headroom | Registering a signed cumulative voucher on the circle. No cash moves now. |
+| `exact` | `hedera:testnet`, asset `0.0.0` (HBAR) | Anyone, including non-members | An HBAR transfer, verified and settled by the Blocky402 facilitator |
+
+The x402 version is 2. The packages `@x402/core` and `@x402/fetch` are pinned to `2.33.0`.
+
+## Flow
+
+```mermaid
+sequenceDiagram
+    participant A as Agent (payer)
+    participant S as Seller (x402 endpoint)
+    participant F as x407 facilitator
+    participant C as X407Circle
+
+    A->>S: GET resource
+    S-->>A: 402 + PAYMENT-REQUIRED (x407-credit and exact)
+    Note over A: Member with headroom: sign a voucher
+    A->>S: GET resource + PAYMENT-SIGNATURE
+    S->>F: POST /api/x402/verify
+    F-->>S: isValid
+    S->>F: POST /api/x402/settle (operator)
+    F->>C: registerVoucher
+    C-->>F: tx hash
+    S-->>A: 200 + PAYMENT-RESPONSE
+```
+
+If the payer is not a member, or its headroom is below the amount, the SDK client falls back to the `exact` option when the caller supplied one. See [SDK](/sdk).
+
+## The 402 challenge
+
+Example offers from `/api/demo/dual` (shape is exact; the address values come from the circle token and the demo provider):
+
+```json
+{
+  "x402Version": 2,
+  "error": "Payment required",
+  "resource": { "url": "…/api/demo/dual", "description": "x407 testnet payment demonstration", "mimeType": "application/json" },
+  "accepts": [
+    {
+      "scheme": "x407-credit",
+      "network": "eip155:296",
+      "amount": "1000000",
+      "asset": "<circle token, mUSD>",
+      "payTo": "0x40fbdc26e97887019ee408a8aeda571572814cfb",
+      "maxTimeoutSeconds": 120,
+      "extra": { "circle": "<circle address>" }
+    },
+    { "scheme": "exact", "network": "hedera:testnet", "asset": "0.0.0", "…": "0.1 HBAR to the same provider" }
+  ]
+}
+```
+
+The same body is also sent base64-encoded in the `PAYMENT-REQUIRED` header. A client replies with `PAYMENT-SIGNATURE` (the demo also accepts `X-PAYMENT`). A successful answer carries `PAYMENT-RESPONSE`, a base64 object with `success`, `transaction` and `network`.
+
+### The credit payload
+
+The client signs the next cumulative voucher and sends it as the payment. The decoded object is:
+
+```json
+{
+  "x402Version": 2,
+  "scheme": "x407-credit",
+  "network": "eip155:296",
+  "circle": "0x…",
+  "voucher": { "epoch": "…", "debtor": "0x…", "creditor": "0x…", "cumulative": "…", "nonce": "…" },
+  "signature": "0x…"
+}
+```
+
+Amounts and numbers are decimal strings. The facilitator also accepts the x402 v2 wrapper (`accepted` plus `payload`) and unwraps it. The voucher is bound to the circle's EIP-712 domain, so it cannot be replayed on another circle or chain.
+
+## Facilitator routes
+
+| Route | Method | Auth | What it does |
+|---|---|---|---|
+| `/api/x402/supported` | GET | Public | Lists the two kinds: `x407-credit` on `eip155:296` and `exact` on `hedera:testnet` (asset `0.0.0`) |
+| `/api/x402/verify` | POST | Public, rate limited | Body `{ paymentPayload, paymentRequirements }`. For `x407-credit`, checks the voucher and answers `{ isValid, invalidReason? }`. `exact` is forwarded to Blocky402. Answers `409 voucher_in_flight` for a duplicate in flight. |
+| `/api/x402/settle` | POST | **Operator token** | For `x407-credit`, estimates gas, applies the gas cap and calls `registerVoucher`. Answers `{ success, transaction, network }` or `{ success: false, errorReason }`. `exact` is forwarded to Blocky402. |
+| `/api/x402/headroom?address=0x…` | GET | Public | `{ address, headroom, unit, decimals }` in mUSD base units. `400` for a bad address, `503` if the circle is unavailable. |
+
+### Guards
+
+- Rate limit of 60 requests per minute per client.
+- A 60 s cooldown after 3 settlement failures.
+- A gas cap on settlement: `X407_SETTLE_GAS_LIMIT`, default 500 000.
+- The facilitator checks the requirements itself (scheme, network, amount format, `payTo`, `asset`), and the seller must compare the terms with its own offer. Public verification does not prove the seller's intent.
+
+These counters live in per-process memory, so they are not shared across serverless instances.
+
+## Exact payments through Blocky402
+
+`exact` requests are proxied to the Blocky402 facilitator (`https://api.testnet.blocky402.com`, override with `X402_FACILITATOR_URL`). x407 accepts only scheme `exact`, network `hedera:testnet` and asset `0.0.0`; anything else answers `400 Unsupported exact payment`. The call has a 15 s timeout.
+
+## Live demo: `/api/demo/dual`
+
+`GET /api/demo/dual` is a team-owned testnet resource that offers both schemes to one provider.
+
+- Without a payment header it answers `402` with both offers.
+- With a matching `x407-credit` payment it verifies, settles and answers `200 { "result": "testnet demo delivered", "transaction": … }`.
+- With a matching `exact` payment it settles through Blocky402 and answers the same.
+- A mismatch answers `402` again with a reason such as `payment terms mismatch` or `circle mismatch`.
+
+Recorded evidence from the repository:
+
+- An `exact` fallback by a fresh non-member account `0.0.11759712`: 0.1 HBAR, payment transaction `0.0.7162784@1796547423.872385601`, HTTP 200 (see `exactFallback` in `deployments/hedera-testnet.json`).
+- An `exact` fallback by an active member whose headroom was temporarily too low.
+- `x407-credit` ran in 14 paid agent calls in epoch 207, and as a paid class C broker call.
+
+All accounts in these runs belong to the team. See [Deployments](/deployments) and the repository's `CLAIMS.md`.
+
+## Not covered
+
+- The `exact` fallback needs a client that the caller supplies; the SDK does not ship one.
+- Facilitator guards are per process. Cross-instance limits are not built.

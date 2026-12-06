@@ -1,0 +1,135 @@
+---
+title: Views
+description: Read-only functions of every x407 contract. Amounts, phases, limits and membership are read straight from the chain.
+---
+
+Names are copied from the interfaces in `packages/contracts/src/interfaces`. The web app has no database: amounts, phases, limits and membership on the [Read API](/read-api) are `eth_call` reads of these functions.
+
+## X407Circle
+
+### Setup
+
+| View | Returns |
+|---|---|
+| `token()` | Settlement token address |
+| `owner()` | Owner; the zero address means an open circle |
+| `genesis()` | Timestamp of epoch 1 start |
+| `epochLength()` | Seconds of the Open phase |
+| `clearingWindow()` | Seconds of the Clearing phase |
+| `paymentWindow()` | Seconds of the Payment phase |
+| `params()` | Current `Params` (`limitBps`, `growthBps`, `feeBps`, `cap`) |
+| `pendingParams()` | `(Params p, uint64 fromEpoch)` scheduled by `setParams` |
+| `limitBps()` | Current `limitBps` |
+
+### Time
+
+| View | Returns |
+|---|---|
+| `currentEpoch()` | Current epoch number (0 before genesis) |
+| `phaseOf(uint64 epoch)` | `NotStarted`, `Open`, `Clearing`, `Payment` or `Final` |
+| `epochStart(uint64 epoch)` | Start timestamp of the epoch |
+
+### Members
+
+| View | Returns |
+|---|---|
+| `statusOf(address)` | `None`, `Pending`, `Active` or `Suspended` |
+| `stakeOf(address)` | Stake of the member |
+| `pendingStakeOf(address)` | Stake held for an applicant of a gated circle |
+| `isMember(address)` | True for Active and Suspended members |
+| `creditLimit(address)` | `min(cap, stake * limitBps / 10_000 + settledHistory * growthBps / 10_000)` |
+| `exposure(address)` | Sum of what the member still owes in unsettled epochs |
+| `headroom(address)` | Credit limit minus exposure |
+| `settledHistoryOf(address)` | Cash the member paid as a debtor in `settle`, all epochs |
+| `memberCount()` | Number of members |
+| `memberAt(uint256 index)` | Member at the index |
+
+### Debt graph
+
+| View | Returns |
+|---|---|
+| `edge(uint64 epoch, address debtor, address creditor)` | `Edge` with `cumulative`, `cleared`, `paid`, `nonce` |
+| `remaining(uint64 epoch, address debtor, address creditor)` | `cumulative - cleared - paid` |
+| `lossOf(uint64 epoch, address debtor, address creditor)` | Part of an edge that neither stake nor reserve covered |
+| `netPositionOf(uint64 epoch, address member)` | Remaining incoming minus remaining outgoing edges. Clearing never changes it. |
+| `reserveFund()` | Reserve fund balance |
+| `voucherDigest(Voucher v)` | EIP-712 digest of a voucher |
+
+## X407CircleV2
+
+Everything above, plus:
+
+| View | Returns |
+|---|---|
+| `autoSettleSince(address)` | Timestamp of the current opt-in, 0 when off |
+| `autoSettleCounts(address member, uint64 epoch)` | True when the opt-in was set at or before the start of that epoch's Payment phase |
+| `voucherSignerAt(address member, uint64 epoch)` | Delegate key valid for vouchers of that epoch |
+| `voucherSignerOf(address)` | Delegate key valid now |
+| `pendingVoucherSigner(address)` | `(address signer, uint64 fromEpoch)` scheduled by the last `setVoucherSigner` |
+| `actionNonceOf(address)` | Next nonce for a relayer `Action` |
+| `actionDigest(Action a)` | EIP-712 digest of an action |
+| `exitEpochOf(address)` | Epoch of the member's exit request |
+| `canCompleteExit(address)` | True when `completeExit` would succeed now |
+| `claimsOf(address)` | What other members still owe the member (unpaid, uncleared incoming edges) |
+| `lossOwedOf(address)` | Loss of a defaulted edge that was not repaid yet |
+| `lossRepaid(uint64 epoch, address debtor, address creditor)` | Amount repaid toward a loss |
+| `defaultedOf(address)` | Sum of the edges the member defaulted on since it last was Active |
+
+## AssetEscrow
+
+| View | Returns |
+|---|---|
+| `circle()` | The circle it reads |
+| `owner()` | Owner of the allowlist |
+| `assetAllowed(address)` | Whether an asset contract is allowed |
+| `deals(uint256 dealId)` | `Deal` (seller, buyer, asset, kind, tokenId, amount, price, epoch, threshold, status) |
+| `dealCount()` | Number of deals |
+| `settledValue(uint64 epoch, address buyer, address seller)` | `edge.cleared + edge.paid - lossOf` |
+| `isPaid(uint256 dealId)` | True when `settled >= threshold` |
+
+## X407Bundles
+
+| View | Returns |
+|---|---|
+| `circle()` | The circle it commits vouchers to |
+| `termsHashOf(Bundle b)` | `keccak256(abi.encode(epoch, parties, legs without signatures, salt))`, the bundle id |
+| `partyDigest(bytes32 termsHash)` | EIP-712 digest each party signs |
+| `isCommitted(bytes32 termsHash)` | Whether the bundle was committed |
+| `MAX_PARTIES`, `MAX_LEGS` | 8 and 8 |
+
+## X407Deals
+
+| View | Returns |
+|---|---|
+| `circle()`, `token()`, `arbiter()` | Fixed at deploy |
+| `MIN_WINDOW()`, `MAX_WINDOW()`, `MAX_DELIVERY_TIME()`, `RULING_TIME()` | Constants |
+| `deals(uint256 dealId)` | `Deal` (seller, buyer, bond, termsHash, deliverBy, window, deliveredAt, disputedAt, status) |
+| `dealCount()` | Number of deals |
+| `disputeUntil(uint256 dealId)` | End of the dispute window |
+
+## OwnershipEscrow
+
+| View | Returns |
+|---|---|
+| `circle()` | The circle it reads |
+| `deals(uint256 dealId)` | `Deal` (seller, buyer, target, price, threshold, epoch, expiresAt, status) |
+| `dealCount()` | Number of deals |
+| `isPaid(uint256 dealId)` | True when the credit owed is settled in the circle |
+| `settledValue(uint64 epoch, address buyer, address seller)` | Settled value of the pair |
+| `liveDealOf(address target)` | Id of the live (announced or locked) deal for the target, 0 if none |
+
+## AccessGrantRegistry
+
+| View | Returns |
+|---|---|
+| `MAX_LEASE()` | 30 days |
+| `grantCount()` | Number of grants |
+| `grants(uint256 grantId)` | `Grant` (owner, class, assetRef, termsHash, uri, active) |
+| `leaseOf(uint256 grantId, address lessee)` | `Lease` (expiresAt, revoked) |
+| `leaseActive(uint256 grantId, address lessee)` | True while the grant is active and the lease is not revoked or expired |
+
+A service that sells a class B lease has to call `leaseActive` on every request. The registry records and revokes the lease; it cannot recall a secret that was already disclosed.
+
+## MockUSD
+
+Standard ERC-20 views plus `FAUCET_CAP()` (10 000 mUSD, 6 decimals) and `decimals()` (6).

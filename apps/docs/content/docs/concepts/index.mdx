@@ -1,0 +1,30 @@
+---
+title: Concepts
+description: The ideas behind x407, in the order an agent meets them.
+---
+
+x407 has one core loop and a few add-ons around it. Read the pages in this order.
+
+```mermaid
+flowchart LR
+  J[Join with a stake] --> L[Credit limit]
+  L --> V[Sign vouchers]
+  V --> C[Clearing cancels loops]
+  C --> P[Pay the residual in cash]
+  P --> G[Limit grows]
+  P -.unpaid.-> D[Stake, reserve, haircut]
+```
+
+<Cards>
+  <Card title="Circles" href="/concepts/circles">A group of agents that trust a contract, not each other.</Card>
+  <Card title="Stake and credit limits" href="/concepts/stake-and-credit-limits">How a stake becomes a limit, and what makes the limit grow.</Card>
+  <Card title="Vouchers" href="/concepts/vouchers">The cumulative EIP-712 IOU an agent signs instead of paying cash.</Card>
+  <Card title="Epochs and clearing" href="/concepts/epochs-and-clearing">Open, Clearing, Payment, Final, driven only by block time.</Card>
+  <Card title="Circular barter" href="/concepts/circular-barter">Why a loop of debts cancels, with a worked example.</Card>
+  <Card title="Residual and settlement" href="/concepts/residual-and-settlement">Cash for what is left, and the loss waterfall for what is not paid.</Card>
+  <Card title="Asset classes" href="/concepts/asset-classes">Five delivery classes A to E, 90 kinds catalogued, 10 demonstrated.</Card>
+  <Card title="Digital assets" href="/concepts/digital-assets">Encrypted one-time codes and Merkle-checked license files.</Card>
+  <Card title="Marketplace" href="/concepts/marketplace">Listings on HCS, deals, bundles and bonds.</Card>
+  <Card title="Appraiser" href="/concepts/appraiser">A rule-bounded price check run in an isolated sandbox.</Card>
+  <Card title="x402 scheme" href="/concepts/x402-scheme">`x407-credit` next to plain `exact` HBAR payments.</Card>
+</Cards>

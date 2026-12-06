@@ -1,0 +1,22 @@
+{
+  "title": "x407 docs",
+  "pages": [
+    "index",
+    "quickstart",
+    "concepts",
+    "architecture",
+    "contracts",
+    "sdk",
+    "read-api",
+    "mcp",
+    "x402",
+    "solver",
+    "agents",
+    "dashboard",
+    "deployments",
+    "security",
+    "roadmap",
+    "faq",
+    "glossary"
+  ]
+}

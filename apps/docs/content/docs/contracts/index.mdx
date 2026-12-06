@@ -1,0 +1,103 @@
+---
+title: Contracts
+description: The x407 smart contracts on Hedera testnet (chain 296), what each one does, and how they fit together.
+---
+
+All x407 contracts are Solidity 0.8.28 (OpenZeppelin v5.1, built with Foundry) and run on **Hedera testnet, EVM chain 296**. They are testnet only and have **not** been audited. Source is in `packages/contracts/src`, ABIs in `packages/contracts/abi`, and the Foundry suite (195 tests) runs with `forge test` in `packages/contracts`.
+
+Addresses are listed on the [Deployments](/deployments) page and recorded in `packages/contracts/deployments/hedera-testnet.json`.
+
+## How the contracts fit together
+
+```mermaid
+flowchart LR
+  USD[MockUSD mUSD] -->|stake and cash| C[X407Circle]
+  C --> E[AssetEscrow]
+  C --> B[X407Bundles]
+  C --> D[X407Deals]
+  C --> O[OwnershipEscrow]
+  G[AccessGrantRegistry] -.->|grants point at terms| D
+  V2[X407CircleV2 demo circle] -.->|same voucher, same domain| C
+```
+
+`X407Circle` is the core. `AssetEscrow`, `X407Bundles`, `X407Deals` and `OwnershipEscrow` are each deployed against one circle address and read from it. `AccessGrantRegistry` stands alone.
+
+## The contracts
+
+| Contract | Role | Constructor |
+|---|---|---|
+| `X407Circle` | Stake, cumulative vouchers, open cycle clearing, settlement, loss waterfall | `token_`, `Params`, `epochLength_`, `clearingWindow_`, `paymentWindow_`, `owner_` |
+| `X407CircleV2` | A separate demo circle: the circle plus opt-in auto-settle, a voucher delegate key, relayer actions with a signed maximum fee, an exit flow and reactivation | same as `X407Circle` |
+| `AssetEscrow` | Locks ERC-721, ERC-1155 or a fungible ERC-20 / HTS token for a named buyer until the circle edge is paid | `circle_`, `owner_` |
+| `X407Bundles` | Commits a multi-party barter in one transaction; every party signs the same terms hash | `circle_` |
+| `X407Deals` | Bonded off-chain deals (access classes B, C, D) with an arbiter | `circle_`, `arbiter_` |
+| `OwnershipEscrow` | Escrow of single-step OpenZeppelin `Ownable` ownership | `circle_` |
+| `AccessGrantRegistry` | Grants of access classes A to D; class B leases lapse by themselves | none |
+| `MockUSD` | Testnet settlement token (mUSD, 6 decimals) with an open faucet | none |
+
+`ClearingRules` is an internal library (cycle shape, clearable amount, credit limit, clearing fee). `MockAsset721`, `MockAsset1155`, `MockAssetToken` and `MockOwnable` are test fixtures.
+
+## The circle in one page
+
+### Epoch phases
+
+Time comes from `block.timestamp`. No keeper transaction moves an epoch forward. Epoch `e` (the first epoch is 1) starts at `genesis + (e - 1) * epochLength`.
+
+| Phase | What happens |
+|---|---|
+| `Open` | Debtors sign cumulative vouchers. Anyone may register them. Exposure may not exceed the credit limit. |
+| `Clearing` | Anyone submits closed cycles of 2 to 8 distinct members. Every edge in the cycle is reduced by the smallest remaining edge. |
+| `Payment` | Debtors pay the remaining edges in cash with `settle`. |
+| `Final` | An unpaid remainder is covered from the debtor's stake, then the reserve fund. What is still missing is a recorded loss of the creditor. |
+
+The main deployed circle uses a 300 s Open window, then 180 s Clearing and 180 s Payment.
+
+### Credit limit
+
+```text
+creditLimit = min(cap, stake * limitBps / 10_000 + settledHistory * growthBps / 10_000)
+```
+
+Only cash paid through `settle` raises `settledHistory`. Clearing does not.
+
+### Parameters
+
+| Field | Range | Meaning |
+|---|---|---|
+| `limitBps` | 1 to 20 000 | Share of stake that becomes credit limit |
+| `growthBps` | 0 to 10 000 | Limit growth per unit of cash settled in the past |
+| `feeBps` | 0 to 100 | Fee on the value cleared, taken from each cycle member's stake into the reserve fund |
+| `cap` | above 0 | Absolute ceiling of any credit limit, in token units |
+
+The main circle uses `limitBps` 8000, `growthBps` 1000, `feeBps` 10 and a cap of 10 000 mUSD. It is an open circle (`owner` is the zero address), so its parameters are fixed. On a gated circle the owner can schedule new parameters with `setParams`; they apply from the next epoch. No function lets an owner move pool funds.
+
+### Voucher
+
+A voucher is cumulative debt signed by the debtor with EIP-712.
+
+| Item | Value |
+|---|---|
+| Domain | name `X407`, version `1`, chainId `296`, verifyingContract = the circle |
+| Type string | `Voucher(uint64 epoch,address debtor,address creditor,uint256 cumulative,uint64 nonce)` |
+| Rules | `cumulative` and `nonce` must be higher than the stored values; the debtor must be Active; exposure may not pass the limit |
+
+The Solidity digest and the TypeScript SDK digest are checked against the same fixture (`packages/contracts/test/fixtures/voucher-bundle.json`).
+
+## Access classes
+
+`AccessGrantRegistry` accepts four classes. Anything else is rejected.
+
+| Class | Meaning |
+|---|---|
+| A | On-chain asset held in `AssetEscrow` |
+| B | Derived limited credential: a lease with an expiry that stops working by itself (at most 30 days) |
+| C | A single secret that never leaves the broker sandbox; the grant points at the broker policy |
+| D | An x402 endpoint the owner runs; the grant points at its URL and price terms |
+
+The app also uses a class E for obligations in the clearing ledger; it exists only in the app catalog, not in the registry. See `docs/ASSET-CATALOG.md` in the repository.
+
+## Next
+
+- [Methods](/contracts/methods): every write function.
+- [Views](/contracts/views): every read function.
+- [Events and errors](/contracts/events-and-errors).

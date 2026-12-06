@@ -1,0 +1,56 @@
+---
+title: x402 scheme
+description: x407-credit turns an HTTP 402 invoice into a signed circle voucher; plain exact HBAR payments remain the fallback.
+---
+
+[x402](https://www.x402.org) lets a server answer an unpaid request with HTTP 402 and a list of ways to pay. x407 adds a scheme to that list.
+
+| Scheme | Network | Who | What moves |
+|---|---|---|---|
+| `x407-credit` | `eip155:296` | circle members | a signed voucher, registered on-chain by the facilitator |
+| `exact` | `hedera:testnet` | non-members, or members without headroom | HBAR, through Blocky402 |
+
+`GET /api/x402/supported` advertises both kinds.
+
+## The paid call
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Agent (X407PaymentClient)
+  participant S as Seller
+  participant X as x407 facilitator
+  participant K as X407Circle
+  C->>S: GET /resource
+  S-->>C: 402 PAYMENT-REQUIRED (x407-credit, circle, asset, amount)
+  C->>K: read token, isMember, headroom
+  C->>C: sign cumulative EIP-712 voucher
+  C->>S: retry with PAYMENT-SIGNATURE
+  S->>X: verify the voucher
+  S->>S: do the work
+  S->>X: settle
+  X->>K: registerVoucher
+  S-->>C: 200 + PAYMENT-RESPONSE
+```
+
+1. The challenge names the circle, the asset and the amount. The client checks the circle matches its own configuration and that the asset is the circle's token (`Circle mismatch` and `Asset mismatch` otherwise), and that it is a member.
+2. It reads the next nonce, signs the voucher and retries.
+3. The seller verifies the voucher: `POST /api/x402/verify` checks signature, Open phase and headroom, and rejects concurrent in-flight duplicates with HTTP 409.
+4. After the work succeeds, `POST /api/x402/settle` registers the voucher on-chain. Settle is operator-only.
+
+The seller must compare the terms with its own offer: public verification does not establish the seller's intent.
+
+## Choosing the scheme
+
+`X407PaymentClient` prefers `x407-credit` when the payer is a member and `headroom >= amount`. Otherwise it uses the caller-supplied `exact` client for the offered network, and throws if there is none. The fallback is opt-in: x407 never spends HBAR the caller did not provide a client for.
+
+`GET /api/x402/headroom?address=…` shows the remaining credit of an address.
+
+## Guards
+
+`FacilitatorGuard` applies a per-client rate limit (60 requests per minute), a 60 s cooldown after 3 settlement failures and a gas cap (`X407_SETTLE_GAS_LIMIT`, default 500 000). These counters are in per-process memory and are not shared across separate serverless instances.
+
+## Live
+
+- Both the non-member and the low-headroom member `exact` HBAR fallbacks ran live on `/api/demo/dual`.
+- `x407-credit` ran live across 14 paid agent calls in epoch 207: for example [`0x62dfce2b…34e5`](https://hashscan.io/testnet/transaction/0x62dfce2b4f2c3cb260d7c214e98fedcc0ebaf06b054c175af609a68b82b634e5), registered by the production facilitator.

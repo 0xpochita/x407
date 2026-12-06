@@ -1,0 +1,89 @@
+---
+title: Solver and keeper
+description: "@x407/solver: the open cycle-clearing solver and keeper, how it picks cycles, and the scheduled epoch keeper in the web app."
+---
+
+Clearing on x407 is **open**. The contract verifies every cycle, so anyone can run a solver. `@x407/solver` (in `packages/solver`) is a reference implementation of two jobs:
+
+- **Solver**, in the Clearing phase: find debt cycles and call `clearCycle`.
+- **Keeper**, in the Final phase: call `settleFromStake` for every edge that is still unpaid.
+
+## What a pass does
+
+```mermaid
+flowchart TD
+  A[Read VoucherRegistered pairs from the mirror node] --> B[For each epoch: phaseOf]
+  B -->|Clearing| C[remaining per edge, bestCycle]
+  C -->|cycle found| D[clearCycle, apply to local debts, repeat]
+  C -->|none left| E[next epoch]
+  B -->|Final| F[settleFromStake for edges with remaining above 0]
+  B -->|other| E
+```
+
+1. Read the pairs `(epoch, debtor, creditor)` seen in `VoucherRegistered` events (from the Hedera mirror node, which has no block-range limit).
+2. For each epoch, read its phase.
+3. In **Clearing**, read `remaining` for every edge, find the best cycle, send `clearCycle`, subtract the cleared amount locally and repeat. Every cycle empties at least one edge, so the loop ends. If a call fails (someone cleared first, or the window closed), it records an error and stops for that epoch.
+4. In **Final**, send `settleFromStake` for every edge that still has a remainder.
+5. Calls are simulated first, so a call that would revert costs no gas.
+
+## Which cycle
+
+`bestCycle` in `packages/solver/src/cycles.ts` searches the graph of edges with a remaining amount.
+
+- A cycle has 2 to 8 distinct members (the same limit the contract enforces).
+- Each simple cycle is visited once, starting from its smallest address.
+- The value of a cycle is its **bottleneck times its length**: the smallest edge removes that much from every edge, so a longer cycle with the same bottleneck removes more debt.
+- The search stops after a step budget (200 000) and returns the best cycle seen so far.
+
+Clearing cannot change anyone's net position. It lowers gross debt and the cash that has to move.
+
+## Run it
+
+```bash
+pnpm --filter @x407/solver build
+X407_CIRCLE_ADDRESS=0x... X407_SOLVER_PRIVATE_KEY=0x... pnpm --filter @x407/solver start once
+# or keep running, every 30 s:
+X407_CIRCLE_ADDRESS=0x... X407_SOLVER_PRIVATE_KEY=0x... pnpm --filter @x407/solver start watch 30
+```
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `X407_CIRCLE_ADDRESS` | Yes | Circle to clear |
+| `X407_SOLVER_PRIVATE_KEY` | Yes | Key that pays gas. It does not need to be a member. |
+| `HEDERA_RPC_URL` | No | RPC override |
+| `X407_APP_URL` and `OPERATOR_TOKEN` | No | After each pass, call `POST /api/circle/log` and `POST /api/circle/sync-ens` on the app to copy events to HCS and circle limits to ENS |
+
+`watch` waits at least 5 s between passes (default 30 s). Each action prints as one JSON line: `clear` (epoch, members, amount, txHash), `slash` (epoch, debtor, creditor, txHash) or `error` (epoch, message).
+
+Keep the key in a private file or secret store and out of the repository.
+
+## The scheduled keeper in the web app
+
+The app also contains a keeper, `GET` or `POST /api/cron/epoch`. It runs one pass with the same solver code, then logs events to HCS and syncs ENS.
+
+| Setting | Meaning |
+|---|---|
+| `CRON_SECRET` | Required. The route answers `503` if it is not set and `401` if the secret is wrong. |
+| `X407_CRON_ENABLED` | Set to `true` to allow scheduled runs |
+| `X407_CRON_BUDGET_HBAR` | Gas budget per run in HBAR (default `0.5`). The run stops when the estimated gas of the next transaction would pass the budget. |
+| `X407_CRON_LOOKBACK` | How many recent epochs to scan (default `12`) |
+| `X407_RELAYER_PRIVATE_KEY` | Optional key for keeper transactions; otherwise `HEDERA_PRIVATE_KEY` |
+
+The reply has `epoch`, `actions`, `spentHbar`, `budgetHbar`, `balanceHbar`, `log` and `ens`.
+
+The project triggers it every 120 s from a scheduler on the team's machine, because the GitHub Actions schedule did not fire reliably.
+
+## Evidence
+
+All of this is from the repository's `README.md` and `CLAIMS.md`; accounts are team-owned and testnet only.
+
+- Epoch 187: the keeper cleared a five-member cycle in the Clearing window, 1.5 mUSD per edge, so 7.5 of 13 mUSD of gross debt disappeared with no cash moving. The first attempt (epoch 185) was not cleared because the 0.5 HBAR budget was just below the estimated gas of a five-member cycle (0.5094 HBAR). The budget was raised to 1.5 HBAR.
+- Epoch 207: the keeper cleared three cycles (4, 5 and 2 members), removing 36.5 of 71.5 mUSD (51.04%). 35.0 mUSD moved as cash.
+- Epoch 172: the keeper called `settleFromStake` for an unpaid 1 mUSD broker debt and suspended the debtor.
+
+Local simulations (not testnet): `pnpm demo:load` (18 members, 200 obligations, 30 cycles) cleared 50% of 2,322 mUSD of gross debt in 1.9 s.
+
+## Not built
+
+- The solver is a greedy search, not a proof of the optimal clearing.
+- There is no incentive for third-party solvers yet. The contract takes a fee into the reserve fund; it does not pay the solver.
