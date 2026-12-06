@@ -30,7 +30,7 @@ export const ASSET_CATALOG: CatalogEntry[] = [
     ["coupon-nft", "Store coupon as NFT", "discount coupon", "A", "supported"],
     ["license-nft", "Software license as NFT", "seat license", "A", "supported", "license terms"],
     ["multi-token-erc1155", "Multi-token (ERC-1155)", "game resources, editions", "A", "supported"],
-    ["fungible-token", "Fungible token (ERC-20 or HTS token)", "stablecoin, utility token", "A", "roadmap"],
+    ["fungible-token", "Fungible token (ERC-20 or HTS token)", "stablecoin, utility token", "A", "supported"],
     ["rwa-token", "Tokenized real-world asset", "bond, gold, fractional property, tokenized invoice", "A", "roadmap", "securities rules and recipient allowlists"],
     ["liquid-staking-token", "Liquid staking token", "staked HBAR receipt token", "A", "roadmap"],
     ["lp-share", "Liquidity pool share", "AMM LP token", "A", "roadmap"],

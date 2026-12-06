@@ -2,6 +2,8 @@
 pragma solidity ^0.8.24;
 
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {ERC721Holder} from "@openzeppelin/contracts/token/ERC721/utils/ERC721Holder.sol";
 import {ERC1155Holder} from "@openzeppelin/contracts/token/ERC1155/utils/ERC1155Holder.sol";
@@ -10,9 +12,15 @@ import {IAssetEscrow} from "./interfaces/IAssetEscrow.sol";
 import {IX407Circle} from "./interfaces/IX407Circle.sol";
 
 /// @title AssetEscrow
-/// @notice Class A access asset of x407: an ERC-721 or ERC-1155 held until the deal is paid in the circle (see
+/// @notice Class A access asset of x407: an ERC-721, ERC-1155 or fungible ERC-20 (including HTS fungible tokens) held until the deal is paid in the circle (see
 /// `IAssetEscrow`). The owner only maintains the allowlist of asset contracts; it cannot move a locked asset.
 contract AssetEscrow is IAssetEscrow, ERC721Holder, ERC1155Holder, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    address private constant HTS = address(0x167); // Hedera Token Service system contract
+    int64 private constant HTS_SUCCESS = 22;
+    int64 private constant HTS_ALREADY_ASSOCIATED = 194;
+
     IX407Circle private immutable _circle;
     address public immutable override owner;
 
@@ -36,13 +44,19 @@ contract AssetEscrow is IAssetEscrow, ERC721Holder, ERC1155Holder, ReentrancyGua
         emit AssetAllowed(asset, allowed);
     }
 
+    function associate(address token) external {
+        (bool ok, bytes memory ret) = HTS.call(abi.encodeWithSignature("associateToken(address,address)", address(this), token));
+        int64 code = ok && ret.length >= 32 ? int64(abi.decode(ret, (int256))) : int64(-1);
+        if (code != HTS_SUCCESS && code != HTS_ALREADY_ASSOCIATED) revert AssociateFailed(code);
+    }
+
     function lockAsset(address buyer, address asset, Kind kind, uint256 tokenId, uint256 amount, uint256 price, uint64 epoch)
         external
         nonReentrant
         returns (uint256 dealId)
     {
         if (!assetAllowed[asset]) revert AssetNotAllowed();
-        if (price == 0 || amount == 0 || (kind == Kind.ERC721 && amount != 1)) revert BadDeal();
+        if (price == 0 || amount == 0 || (kind == Kind.ERC721 && amount != 1) || (kind == Kind.ERC20 && tokenId != 0)) revert BadDeal();
         if (buyer == msg.sender || !_circle.isMember(buyer) || !_circle.isMember(msg.sender)) revert BadDeal();
         IX407Circle.Phase ph = _circle.phaseOf(epoch);
         if (epoch < _circle.currentEpoch() || (ph != IX407Circle.Phase.Open && ph != IX407Circle.Phase.NotStarted)) revert BadDeal();
@@ -130,11 +144,16 @@ contract AssetEscrow is IAssetEscrow, ERC721Holder, ERC1155Holder, ReentrancyGua
 
     function _pull(address from, address asset, Kind kind, uint256 tokenId, uint256 amount) private {
         if (kind == Kind.ERC721) IERC721(asset).safeTransferFrom(from, address(this), tokenId);
-        else IERC1155(asset).safeTransferFrom(from, address(this), tokenId, amount, "");
+        else if (kind == Kind.ERC20) {
+            uint256 before = IERC20(asset).balanceOf(address(this));
+            IERC20(asset).safeTransferFrom(from, address(this), amount);
+            if (IERC20(asset).balanceOf(address(this)) - before != amount) revert BadDeal(); // fee-on-transfer tokens are refused
+        } else IERC1155(asset).safeTransferFrom(from, address(this), tokenId, amount, "");
     }
 
     function _push(address to, Deal storage d) private {
         if (d.kind == Kind.ERC721) IERC721(d.asset).safeTransferFrom(address(this), to, d.tokenId);
+        else if (d.kind == Kind.ERC20) IERC20(d.asset).safeTransfer(to, d.amount);
         else IERC1155(d.asset).safeTransferFrom(address(this), to, d.tokenId, d.amount, "");
     }
 }

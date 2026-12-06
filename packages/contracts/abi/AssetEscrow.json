@@ -36,6 +36,19 @@
   },
   {
     "type": "function",
+    "name": "associate",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "circle",
     "inputs": [],
     "outputs": [
@@ -541,6 +554,17 @@
   },
   {
     "type": "error",
+    "name": "AssociateFailed",
+    "inputs": [
+      {
+        "name": "responseCode",
+        "type": "int64",
+        "internalType": "int64"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "BadDeal",
     "inputs": []
   },
@@ -568,5 +592,16 @@
     "type": "error",
     "name": "ReentrancyGuardReentrantCall",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "SafeERC20FailedOperation",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   }
 ]

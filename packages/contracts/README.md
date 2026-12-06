@@ -28,7 +28,7 @@ Deployed addresses and ABIs: `deployments/hedera-testnet.json`, `abi/`. Testnet 
 
 ## Other contracts
 
-- `AssetEscrow` (access class A): a seller locks an ERC-721/1155 for a named buyer at a price; the asset goes to the buyer once the circle edge (cleared plus paid, minus loss) covers the deal threshold, and back to the seller after the epoch is Final and the deal is unpaid. The owner only maintains the asset allowlist.
+- `AssetEscrow` (access class A): a seller locks an ERC-721, ERC-1155 or fungible ERC-20 (Hedera Token Service fungible tokens expose the ERC-20 interface, so one code path covers both; `associate(token)` links the escrow to an HTS token first) for a named buyer at a price; the asset goes to the buyer once the circle edge (cleared plus paid, minus loss) covers the deal threshold, and back to the seller after the epoch is Final and the deal is unpaid. The owner only maintains the asset allowlist.
 - `X407Bundles`: an atomic multi-party barter. Every party signs the EIP-712 `BundleTerms(bytes32 termsHash)`; the legs are circle vouchers registered together (all or none). A terms hash commits once.
 - `AccessGrantRegistry`: grants of classes A to D (class `None` is rejected). Class B leases last at most 30 days and lapse by themselves.
 - Governance: the circle owner may be an OpenZeppelin `TimelockController` (`TIMELOCK_DELAY` in `script/Deploy.s.sol`). It can only call `setParams` (bounded ranges, effective next epoch); no function moves pool funds.

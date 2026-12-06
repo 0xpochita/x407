@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 /// @title IAssetEscrow
-/// @notice Atomic escrow of an on-chain asset (ERC-721 or ERC-1155) for a deal paid with circle credit.
+/// @notice Atomic escrow of an on-chain asset (ERC-721, ERC-1155 or a fungible ERC-20 / HTS token) for a deal paid with circle credit.
 /// The seller locks the asset for a named buyer; the asset goes to the buyer once the credit the buyer owes the seller
 /// for the deal is settled (cleared by a cycle or paid), and returns to the seller if the epoch is final and it is not.
 ///
@@ -14,7 +14,8 @@ pragma solidity ^0.8.24;
 interface IAssetEscrow {
     enum Kind {
         ERC721,
-        ERC1155
+        ERC1155,
+        ERC20 // fungible: any ERC-20 and any Hedera Token Service fungible token (HTS tokens expose the ERC-20 interface); tokenId must be 0
     }
 
     enum Status {
@@ -30,7 +31,7 @@ interface IAssetEscrow {
         address asset;
         Kind kind;
         uint256 tokenId;
-        uint256 amount; // 1 for ERC-721
+        uint256 amount; // 1 for ERC-721, token units for ERC-20
         uint256 price; // circle token units
         uint64 epoch; // epoch whose vouchers pay for the deal
         uint256 threshold;
@@ -46,7 +47,8 @@ interface IAssetEscrow {
 
     error NotOwner();
     error AssetNotAllowed();
-    error BadDeal(); // zero price/amount, same party, non-member, past epoch
+    error BadDeal(); // zero price/amount, same party, non-member, past epoch, ERC-721 amount != 1, ERC-20 tokenId != 0 or transfer that delivers less than `amount`
+    error AssociateFailed(int64 responseCode);
     error NotLocked();
     error NotPaidYet();
     error NotFinalYet();
@@ -54,6 +56,9 @@ interface IAssetEscrow {
     function circle() external view returns (address);
     function owner() external view returns (address);
     function setAssetAllowed(address asset, bool allowed) external;
+    /// @notice Hedera only: associates this contract with an HTS fungible token so it can hold it (HTS precompile at 0x167).
+    /// Anyone may call; it is a no-op when already associated. Needed once per HTS token before the first lock.
+    function associate(address token) external;
     function assetAllowed(address asset) external view returns (bool);
 
     /// @notice Seller locks `amount` of `tokenId` for `buyer` at `price`, payable in `epoch` (current or a future one

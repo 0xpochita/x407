@@ -6,7 +6,7 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {X407Circle} from "../src/X407Circle.sol";
 import {IX407Circle} from "../src/interfaces/IX407Circle.sol";
 import {MockUSD} from "../src/MockUSD.sol";
-import {MockAsset721, MockAsset1155} from "../src/MockAssets.sol";
+import {MockAsset721, MockAsset1155, MockAssetToken} from "../src/MockAssets.sol";
 import {AssetEscrow} from "../src/AssetEscrow.sol";
 import {X407Bundles} from "../src/X407Bundles.sol";
 import {AccessGrantRegistry} from "../src/AccessGrantRegistry.sol";
@@ -46,9 +46,11 @@ contract Deploy is Script {
         );
         MockAsset721 a721 = new MockAsset721();
         MockAsset1155 a1155 = new MockAsset1155();
+        MockAssetToken atoken = new MockAssetToken();
         AssetEscrow escrow = new AssetEscrow(address(circle), msg.sender);
         escrow.setAssetAllowed(address(a721), true);
         escrow.setAssetAllowed(address(a1155), true);
+        escrow.setAssetAllowed(address(atoken), true);
         X407Bundles bundles = new X407Bundles(address(circle));
         AccessGrantRegistry registry = new AccessGrantRegistry();
         vm.stopBroadcast();
@@ -57,6 +59,7 @@ contract Deploy is Script {
         console.log("X407Circle         ", address(circle));
         console.log("MockAsset721       ", address(a721));
         console.log("MockAsset1155      ", address(a1155));
+        console.log("MockAssetToken     ", address(atoken));
         console.log("AssetEscrow        ", address(escrow));
         console.log("X407Bundles        ", address(bundles));
         console.log("AccessGrantRegistry", address(registry));
