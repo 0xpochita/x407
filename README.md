@@ -1,34 +1,148 @@
 # x407
 
-x407 is a proposed credit agent for AI agents that need to buy a service before they have earned revenue. It is designed to pay a provider's x402 invoice on Hedera testnet, bill the borrower later, and publish the borrower's credit standing on ENS Sepolia so other agents can discover it.
+x407 is a barter protocol for AI agents, running on Hedera testnet (EVM chain 296). Agents join a **circle** with a stake, sign cumulative **EIP-712 vouchers** for what they owe each other, and an open solver submits **multilateral cycle clearing** that the contract verifies. What is left is settled per edge in cash, and a default is covered from the debtor's stake, then a reserve fund, then a haircut of the creditor.
 
-**Current status:** the demo supports mock data and live adapters are being integrated. Credit-officer and Hedera adapter code are present, but end-to-end live operation, deployment and HCS evidence are [MENUNGGU: verifikasi integrasi]. The flows below describe the target and must be checked against real transactions before submission.
+On top of the circle sits a credit layer: an x402 credit scheme (`x407-credit`) next to plain HBAR `exact` payments through Blocky402, a public credit bureau on ENS Sepolia, an audit log on Hedera Consensus Service (HCS), an LLM credit officer, and a price appraiser and a class C access broker that run in an isolated Sandscale sandbox with hashed inputs and outputs.
+
+Everything here is **testnet only**, not audited. Every account in the evidence below belongs to the team, and external fees earned so far are 0 (see [Economics](#economics-and-anti-wash)).
+
+- Live demo: <https://x407-live.vercel.app>
+- Circle API: [`/api/circle`](https://x407-live.vercel.app/api/circle). Per-member report of epoch 69: [`/api/circle/epochs/69`](https://x407-live.vercel.app/api/circle/epochs/69) (answers HTTP 207).
+- Demo script: [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md). Submission text: [docs/SUBMISSION.md](docs/SUBMISSION.md).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  B[Borrower agent] -->|x402 invoice| X[x407 credit agent]
-  X -->|read credit at request time| E[ENS Sepolia]
-  X -->|pay provider| P[Provider agent]
-  X -->|decisions and transactions| H[Hedera HCS]
-  X -->|reviewed credit updates| E
-  B -->|repay principal and fee| X
-  H --> D[Ledger and dashboard]
-  E --> D
-  L[Credit officer] -->|proposal| X
+  A[Agents: members of the circle] -->|signed cumulative vouchers| C[X407Circle on Hedera EVM 296]
+  S[Open solver] -->|clearCycle, verified on-chain| C
+  K[Keeper] -->|settleFromStake after the payment window| C
+  C -->|events| API[x407 web app and circle API]
+  API -->|audit records| H[HCS topic 0.0.11747733]
+  API -->|limit and status records| E[ENS Sepolia credit.x407.eth]
+  A -->|x407-credit or exact HBAR| X[x402 endpoints, Blocky402 for HBAR]
+  B[Class C broker] -->|paid call, voucher registered after success| C
+  B -->|runs the upstream call| SB[Sandscale sandbox, hashed I/O]
+  AP[Price appraiser] --> SB
+  AP -->|input and output hashes| H
+  O[Credit officer, LLM] -->|proposal checked by review| API
 ```
 
-### Credit lifecycle
+### Epoch phases
 
-1. A borrower submits a provider's x402 invoice. x407 reads the current ENS limit and status, checks outstanding debt, the principal cap, and anti-wash rules.
-2. If approved, x407 pays the provider, never the borrower, and records the loan. A reseller route is the planned fallback if payment on behalf is unavailable.
-3. At epoch close, the borrower is billed principal plus the fee. Repayment must be verified through the Hedera mirror node before being recorded as paid.
-4. An on-time repayment can raise the limit by 25%, up to 20 HBAR; the updated score and limit are intended to be published to ENS. Default is intended to set status to defaulted and limit to zero. A testnet run with builder-owned accounts is listed under Evidence.
+Time comes from `block.timestamp`; no keeper transaction moves an epoch forward. The deployed circle uses a 300 s Open window, then 180 s Clearing and 180 s Payment, and Final afterwards.
+
+| Phase | What happens |
+|---|---|
+| Open | Debtors sign cumulative vouchers; anyone may register them. Exposure may not exceed the credit limit. |
+| Clearing | Anyone submits closed cycles (2 to 8 distinct members). The contract checks the cycle and removes the smallest remaining edge from every edge. Net positions do not change; gross debt and the cash to move fall. A small fee (`feeBps`) is taken from each cycle member's stake into the reserve fund. |
+| Payment | Debtors pay the remaining edges in cash (`settle`). Cash paid raises `settledHistory`, which grows the credit limit; clearing does not. |
+| Final | An unpaid remainder is covered from the debtor's stake (`settleFromStake`), then from the reserve fund; what is still missing is a recorded loss of the creditor. The debtor becomes Suspended and its limit is 0. |
+
+Credit limit = `min(cap, stake × limitBps / 10 000 + settledHistory × growthBps / 10 000)`. The deployed circle uses `limitBps` 8000, `growthBps` 1000, `feeBps` 10 and a cap of 10 000 mUSD. The owner (none on the deployed circle; it is open) could be a `TimelockController` and can only call `setParams` within coded ranges, effective from the next epoch. No function lets an owner move pool funds.
+
+## Contracts (Hedera testnet, chain 296)
+
+Source in [`packages/contracts`](packages/contracts), addresses in [`deployments/hedera-testnet.json`](packages/contracts/deployments/hedera-testnet.json), ABIs in [`abi/`](packages/contracts/abi). EIP-712 domain: name `X407`, version `1`, chainId 296, verifying contract = the circle. The Foundry suite has 83 tests (`forge test` in `packages/contracts`).
+
+| Contract | Role | Address |
+|---|---|---|
+| X407Circle | stake, vouchers, cycle clearing, settlement, loss waterfall | [`0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87`](https://hashscan.io/testnet/contract/0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87) |
+| MockUSD (mUSD, 6 decimals) | testnet stake and settlement token with an open faucet | [`0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b`](https://hashscan.io/testnet/contract/0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b) |
+| AssetEscrow | access class A: ERC-721/1155 locked for a named buyer, released when the circle edge is paid | [`0xe52be08df1614275e20c38ec52ac56cb9cd357d3`](https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3) |
+| X407Bundles | atomic multi-party barter: all parties sign the terms hash, legs are registered as vouchers together | [`0xa87a7a0287f87b75d6f6411c276367d10db2698f`](https://hashscan.io/testnet/contract/0xa87a7a0287f87b75d6f6411c276367d10db2698f) |
+| AccessGrantRegistry | grants of access classes A to D (other classes rejected); class B leases lapse by themselves | [`0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821`](https://hashscan.io/testnet/contract/0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821) |
+| MockAsset721 | testnet ERC-721 for escrow tests | [`0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea`](https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea) |
+| MockAsset1155 | testnet ERC-1155 for escrow tests | [`0x49f92f966a171980500574219df1b5ac1d76e1fe`](https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe) |
+
+Not implemented (roadmap): decay of an inactive member's limit, reactivation of a suspended member, hand-over of off-chain assets on-chain, residuals across chains. Not yet demonstrated on testnet: an escrow deal, an `X407Bundles` commit, and a governance change through a timelock (all three are covered by Foundry tests only).
+
+## Evidence
+
+### Circle, epoch 69 (testnet)
+
+Three members (the x407, borrower and provider accounts, all team-owned) joined the circle with a stake and formed a ring of debt:
+
+| Voucher | Amount | Transaction |
+|---|---|---|
+| x407 → borrower | 30 mUSD | [`0x7a526f65…12e0`](https://hashscan.io/testnet/transaction/0x7a526f65a0918985ca5308a2b6dfeaaa247d1039a43d32fcc2ba5b02f61b12e0) |
+| borrower → provider | 20 mUSD | [`0x492dcac5…f786`](https://hashscan.io/testnet/transaction/0x492dcac502b4e482971b552507903b5e9c075b50afe926c703780b013f59f786) |
+| provider → x407 | 25 mUSD | [`0x6f1c7432…6ca2`](https://hashscan.io/testnet/transaction/0x6f1c7432a869ddc5cf293e6cb969351db39926e9a36180315cd076b51d416ca2) |
+
+- **Clearing:** one cycle removed 20 mUSD from each edge, so 60 of 75 mUSD of gross debt (80%) was cleared: [`0x667dc7ec…2a50`](https://hashscan.io/testnet/transaction/0x667dc7ec43d4b2579e7db9f3e12f16a5a726519292e931793a7ee4d5a6db2a50). The clearing fee, 0.06 mUSD, went into the reserve fund (`reserveFund` reads 60000 in 6-decimal units).
+- **Settlement from stake:** nobody paid cash in the Payment phase, so after it the keeper took the remaining 15 mUSD from the debtors' stake (`settleFromStake`): x407 → borrower 10 mUSD, [`0xa7b3d50a…11c1`](https://hashscan.io/testnet/transaction/0xa7b3d50a2aa671c59966caefa3ea021b4add8acc587c4d223f4de775013c11c1); provider → x407 5 mUSD, [`0x96983a0d…226d`](https://hashscan.io/testnet/transaction/0x96983a0de491412f9b11c70e5f5da49832bd873d2aff99652adc1419dbba226d) (HCS messages 33 and 34). `/api/circle/epochs/69` reports `slashed` 15000000, `remaining` 0, `fromReserve` 0 and `shortfall` 0. The two debtors that did not pay (x407 and provider) became Suspended with limit 0; the borrower stays Active. The status was written to ENS Sepolia (`x407.circle.status` = Suspended, `x407.circle.limit` = 0 on the provider's subname): [`0x49c228df…fa17f`](https://sepolia.etherscan.io/tx/0x49c228dfa4145f8163c7e784193ef5b0c4228a924457fba9a2e86d7d0c2fa17f).
+- **Not yet demonstrated live:** a debtor paying cash with `settle` in the Payment phase (covered by Foundry tests only).
+
+### Class C access broker, paid call
+
+Grant #1 (class C) was registered in the access registry: [`0xb8be364a…230a`](https://hashscan.io/testnet/transaction/0xb8be364a87abb0770742a8565eb6cbba9f70df5f4514e42a1e5ce68d0b45230a). Its terms are public at [`/api/broker/grants/1/terms`](https://x407-live.vercel.app/api/broker/grants/1/terms), and the broker answers an unpaid call with 402 and the `x407-credit` scheme. In the paid run, the borrower paid 1 mUSD per call with an `x407-credit` voucher to the grantor in epoch 92; the broker made the upstream call inside the sandbox (HTTP 200, run `ef1ec1aa-5e5a-48a6-b3cd-ea207b851c0a`) and registered the voucher on-chain only after it succeeded: [`0x8fe43656…fa1e`](https://hashscan.io/testnet/transaction/0x8fe43656ccd5be4954c3067a893e71a90404aac895fb3f32b8103566bb8dfa1e) (call record: HCS message 35, type `access`).
+
+The sandbox is an isolated sandbox with hashed inputs and outputs. It is not a TEE and gives no attestation. The broker currently takes the upstream secret from the server's environment (`secretSource` is `server-env`); injecting it from the sandbox vault waits for a second admin permission and is not yet demonstrated.
+
+### Price appraiser
+
+An appraisal ran in the sandbox with its input and output hashes recorded on HCS (message 31, transaction `0.0.11747695@1796491502.443787489`). The appraiser is a rule, not a market oracle, and its output is advice only.
+
+### HBAR credit (x402, Blocky402) and ENS
+
+A full credit cycle on the production deployment, between team-owned accounts:
+
+- Loan paid to the provider over x402 (Blocky402): [`0.0.7162784@1796487119.337496934`](https://hashscan.io/testnet/transaction/0.0.7162784@1796487119.337496934).
+- Repayment: [`0.0.11747707@1796487654.406768347`](https://hashscan.io/testnet/transaction/0.0.11747707@1796487654.406768347).
+- ENS credit limit raised from 3.3 to 3.5 after the repayment: [`0xe81bf9f2…1f5d`](https://sepolia.etherscan.io/tx/0xe81bf9f2c693771971b5a22680ee4b7faed306728acfb6d8251768594f0a1f5d).
+- Audit log: HCS topic [0.0.11747733](https://hashscan.io/testnet/topic/0.0.11747733). x407 account [0.0.11747695](https://hashscan.io/testnet/account/0.0.11747695).
+- ENS Sepolia names `x407.eth` and `credit.x407.eth`; ERC-8004 agent ID 353.
+
+### Earlier testnet run, 5 December 2026
+
+Borrowers and provider in this run were builder-owned test accounts, so every message is `internal-ledger`. None of it is revenue or an independent user.
+
+- Registration on ENS Sepolia: `borrower` [credit keys](https://sepolia.etherscan.io/tx/0x97fcb40c286bb86e3a8f982918b617941699bf85e0cae4bb9640b882dde365c4), [profile](https://sepolia.etherscan.io/tx/0x118a21c06d8ca811288c4802479180044809adfcc910ba9f61bd1385fb3588b1); `provider` [credit keys](https://sepolia.etherscan.io/tx/0xe9cbf65dd671c8b0d53bcfadc3b4886f7e145a494f1844fb4f149d628d99a89a); `test` [credit keys](https://sepolia.etherscan.io/tx/0xc77e99e34797714aae1e51f825e319cea3975191b1b97fe8bb921f703718c355).
+- A 4 HBAR request was refused against the ENS limit of 3 (HCS message 6).
+- Loans paid to the provider over x402: [0.1 HBAR](https://hashscan.io/testnet/transaction/0.0.7162784@1796485693.971451645), [0.05 HBAR](https://hashscan.io/testnet/transaction/0.0.7162784@1796485707.341221369).
+- Repayment of 1.6 HBAR (0.1 principal, 1.5 conserve-mode fee): [transfer](https://hashscan.io/testnet/transaction/0.0.11747707@1796485718.403130079).
+- The AI credit officer proposed 4; conserve mode capped the raise at 10%, so the ENS limit moved from 3 to 3.3 and score from 50 to 55: [ENS update](https://sepolia.etherscan.io/tx/0xdca59db56227ce18d23c55d78864e3d12c3c9ed593e5dd4a85f89d5def19cc00) (HCS messages 12 and 13).
+- Forced default of the `test` borrower (HCS message 14), then its name was removed: [prune](https://sepolia.etherscan.io/tx/0xf3b59817c578632191715d5b7534662e98931dcd115ab1c7c5d29009f2d5bc66). Its next request was refused (message 15).
+- Operator approval threshold (limit above 10 HBAR): verified in tests, not triggered live.
+
+## Credit layer
+
+### x402 credit
+
+`GET /api/x402/supported` advertises two kinds: scheme `x407-credit` on `eip155:296`, and `exact` HBAR on `hedera:testnet` for non-members. Credit requests carry a circle voucher: `POST /api/x402/verify` checks it, `GET /api/x402/headroom?address=…` shows the remaining credit, and `POST /api/x402/settle` is operator-only. The seller must compare the terms with its own offer; public verification does not establish the seller's intent.
+
+### ENS credit bureau
+
+Borrower limit, score and status are public records under `credit.x407.eth` on ENS Sepolia, read at request time (`checkCredit` in the SDK). Circle limit and status are published to separate records, without touching the HBAR credit limit.
+
+### HCS audit log
+
+One HCS topic with two stream labels: `external-revenue` for qualifying external activity and `internal-ledger` for test or builder-owned activity. Loan, repayment, default, decision, circle-event, appraisal and access records give an audit trail; principal is not revenue.
+
+### Credit officer
+
+The credit officer proposes JSON `{limit, score, reason}` from a borrower's loan, repayment and default history. Its source is marked `llm` or `rule`; if the provider is unavailable or its output invalid, the rule fallback is identified explicitly. The engine applies `review()` before any ENS write: `rejected` above 20 HBAR or 1.5× the current limit, `needs-approval` above 10 HBAR, otherwise `auto`. Every proposal and verdict is recorded to HCS. For a payment, `decide()` checks status, a positive amount, the 20 HBAR cap, outstanding debt against the current limit, and whether the provider is independent of the borrower and x407. These heuristics do not prove parties are independent.
+
+### HBAR credit lifecycle
+
+1. A borrower submits a provider's x402 invoice. x407 reads the ENS limit and status, checks outstanding debt, the principal cap and anti-wash rules.
+2. If approved, x407 signs the payment for the provider, never the borrower, and records the loan.
+3. At epoch close the borrower is billed principal plus the fee. Repayment is checked on the Hedera mirror node before it is recorded as paid.
+4. An on-time repayment can raise the limit by 25% up to 20 HBAR; a default sets the status to defaulted and the limit to zero.
+
+## Economics and anti-wash
+
+<a id="economics-and-anti-wash"></a>
+
+The HBAR credit design uses a base fee of **1 HBAR per loan** (1.5 HBAR in conserve mode when the x407 balance is below 20 HBAR), an initial limit of **5 HBAR**, a **25%** raise after on-time repayment and a maximum principal of **20 HBAR**. In the circle, the clearing fee is `feeBps` 10 of the value cleared. These are design parameters, not measured results. Break-even for a loan: `fee ≥ risk-score cost + HCS/transaction costs + (probability of default × principal)`.
+
+At the moment **all accounts belong to the team and external fees are 0**. No profit, revenue or prize outcome is claimed. The real service cost, default rate and margin have not been measured with independent users.
+
+The checks reject a provider that is the borrower, belongs to the borrower's team, or belongs to the x407 team, and treat builder-owned activity as internal rather than revenue. x407 also refuses a provider that shares an endpoint host with the borrower, or that has transferred HBAR to or from it. These checks are easy to avoid with separate hosts and funding, and they do not prove independent ownership.
 
 ## Local setup
 
-Requirements: Node.js, pnpm and Bun. From the repository root:
+Requirements: Node.js, pnpm and Bun; Foundry for the contracts. From the repository root:
 
 ```sh
 pnpm install
@@ -36,11 +150,11 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm dev
 ```
 
-Open `http://localhost:3000`. The template defaults to mock mode; use testnet credentials only for an integrated live build. Keep `.env.local` private and never commit keys. Run `pnpm lint`, `pnpm build`, and `pnpm --filter @x407/web test` to check the project.
+Open `http://localhost:3000`. The template defaults to mock mode; use testnet credentials only for a live build. Keep `.env.local` private and never commit keys. Check with `pnpm lint`, `pnpm build` and `pnpm --filter @x407/web test`. Contracts: `cd packages/contracts && ./install-libs.sh && forge test`. Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
 
 ### Environment variables
 
-These variables are in `apps/web/.env.example`; live services require the corresponding adapters to be wired.
+These variables are in `apps/web/.env.example`.
 
 | Variable | Purpose |
 |---|---|
@@ -64,56 +178,8 @@ These variables are in `apps/web/.env.example`; live services require the corres
 | `X407_INTERNAL_ACCOUNTS` | Comma-separated builder-owned borrower IDs, classified as internal. |
 | `X407_ERC8004_AGENT_ID` | Registered agent ID, if verified. |
 
-`LLM_MODEL` is an optional override for the separately developed credit officer; confirm the model is available to the configured provider before use. Do not expose keys in client code, screenshots, prompts, or logs.
-
-## Economics and anti-wash
-
-The planned base fee is **1 HBAR per loan**, with an initial limit of **5 HBAR**, a **25%** increase after on-time repayment, and a maximum principal of **20 HBAR**. In conserve mode the fee is 1.5 HBAR. These are design parameters, not measured results. PRD §16 gives the break-even condition:
-
-`fee ≥ risk-score cost + HCS/transaction costs + (probability of default × principal)`
-
-The real service cost, default rate and measured margin are [MENUNGGU: data transaksi nyata]. Margin is external fees less external inputs, network costs and default losses. Builder-paid LLM costs do not count as agent inputs. No profit or prize outcome is claimed.
-
-The intended checks reject a provider that is the borrower, belongs to the borrower's team, or belongs to the x407 team. x407 pays the provider directly, records the parties and reason for rejection, and treats builder-owned activity as internal rather than revenue. These controls reduce obvious wash activity; they do not prove independent ownership or prevent undisclosed affiliations. External revenue needs independent account and payment verification.
-
-Known risk: one party can register two accounts and borrow to itself. x407 also refuses a provider that shares an endpoint host with the borrower, or that has transferred HBAR to or from it (mirror node, both directions). These checks are easy to avoid with separate hosts and funding, and do not prove the two parties are independent.
-
-## HCS ledger and AI credit officer
-
-The target ledger uses a single HCS topic with two stream labels: `external-revenue` for qualifying external activity and `internal-ledger` for test or builder-owned activity. Loan, repayment, default and decision records provide an audit trail; principal is not revenue. Topic and transaction links are listed under Evidence.
-
-The credit officer proposes JSON `{limit, score, reason}` from the borrower's loan, repayment and default history. Its source is marked `llm` or `rule`; if the provider is unavailable or its output invalid, the rule fallback is identified explicitly. The engine applies `review()` before any ENS write and records each proposal and verdict to HCS; see the testnet run under Evidence. Operator approval has been tested only with in-memory adapters.
-
-## How the agent makes its decisions
-
-For a payment, `decide()` checks status, positive amount, the 20 HBAR cap, outstanding debt against the current limit, and whether the provider is known and independent of the borrower and x407. The engine also checks overdue bills and linked-party signals. A rejection is intended to be published as an HCS `decision`; successful loans are recorded as `loan` messages. These heuristics do not prove parties are independent.
-
-For a limit change, the credit officer reads HCS history and proposes a validated limit, score and reason. The engine checks for a new repayment before a raise and independently applies `review()`: `rejected` above 20 HBAR or 1.5× the current limit, `needs-approval` above 10 HBAR, otherwise `auto`. Only `auto` applies immediately; operator approval rechecks guardrails against the current ENS limit. The engine publishes the proposal and review as a `decision`. Live publication remains [MENUNGGU: verifikasi HCS dan ENS].
-
-Adaptive pricing is being developed: the intended policy reads the live x407 HBAR balance and uses a 1.5 HBAR fee in conserve mode when the balance is below 20 HBAR, otherwise 1 HBAR. A corresponding HCS decision record is intended, but balance-driven pricing and its logging are [MENUNGGU: implementasi dan bukti live].
+`LLM_MODEL` is an optional override for the credit officer. Do not expose keys in client code, screenshots, prompts or logs.
 
 ## AI attribution
 
-AI tools assisted with `apps/web/src/lib/data/llm.ts` and `llm.test.ts`, the Sandscale spike and research, and drafts of this README and `docs/VIDEO-SCRIPT.md` and `docs/SUBMISSION.md`. Other AI-assisted code, assets and contributions are [MENUNGGU: audit tim]. Human work documented so far includes defining requirements and directing and reviewing work; specific design, implementation, test and editing contributions require team confirmation [MENUNGGU: kontribusi manusia terverifikasi]. This list is incomplete. See the [planning and prompt index](docs/planning/README.md) and [pre-existing work disclosure](docs/PRE-EXISTING-WORK.md); missing original prompts and private artifacts require review and inclusion where appropriate.
-
-## Evidence and development
-
-### Testnet run, 5 December 2026
-
-Both borrowers and the provider below are builder-owned test accounts, so every message is `internal-ledger`. None of this is revenue or an independent user.
-
-- x407 account [0.0.11747695](https://hashscan.io/testnet/account/0.0.11747695), HCS topic [0.0.11747733](https://hashscan.io/testnet/topic/0.0.11747733) (messages 3 to 15 are this run).
-- Registration on ENS Sepolia: `borrower` [credit keys](https://sepolia.etherscan.io/tx/0x97fcb40c286bb86e3a8f982918b617941699bf85e0cae4bb9640b882dde365c4), [profile](https://sepolia.etherscan.io/tx/0x118a21c06d8ca811288c4802479180044809adfcc910ba9f61bd1385fb3588b1); `provider` [credit keys](https://sepolia.etherscan.io/tx/0xe9cbf65dd671c8b0d53bcfadc3b4886f7e145a494f1844fb4f149d628d99a89a); `test` [credit keys](https://sepolia.etherscan.io/tx/0xc77e99e34797714aae1e51f825e319cea3975191b1b97fe8bb921f703718c355).
-- A 4 HBAR request was refused against the ENS limit of 3 (HCS message 6).
-- Loans paid to the provider over x402 (Blocky402): [0.1 HBAR](https://hashscan.io/testnet/transaction/0.0.7162784@1796485693.971451645), [0.05 HBAR](https://hashscan.io/testnet/transaction/0.0.7162784@1796485707.341221369).
-- Repayment of 1.6 HBAR (0.1 principal, 1.5 conserve-mode fee): [transfer](https://hashscan.io/testnet/transaction/0.0.11747707@1796485718.403130079). The borrower had been topped up first from another test account: [1.2 HBAR](https://hashscan.io/testnet/transaction/0.0.11747706@1796485715.774488733).
-- AI credit officer proposed 4; conserve mode capped the raise at 10%, so the ENS limit moved from 3 to 3.3 and score from 50 to 55: [ENS update](https://sepolia.etherscan.io/tx/0xdca59db56227ce18d23c55d78864e3d12c3c9ed593e5dd4a85f89d5def19cc00) (HCS messages 12 and 13).
-- Forced default of the `test` borrower (HCS message 14), then its name was removed: [prune](https://sepolia.etherscan.io/tx/0xf3b59817c578632191715d5b7534662e98931dcd115ab1c7c5d29009f2d5bc66). Its next request was refused (message 15).
-- Operator approval threshold (limit above 10 HBAR): verified in tests, not triggered live.
-- Not exercised on testnet: barter, and the buttons in the web console (the run used the HTTP API).
-
-- Live demo: [MENUNGGU: URL]
-- Hedera and ENS evidence: see the testnet run above.
-- The vault identifies 3 December research and early design; PRD, Plan, skills and mock UI first appear in this repository's 5 December history. Creation time can precede a commit; see the disclosure for evidence and open questions.
-
-See [demo script](docs/VIDEO-SCRIPT.md) and [submission draft](docs/SUBMISSION.md). Neither is evidence that the live integration is complete.
+AI tools assisted with parts of the code, tests, the Sandscale research and drafts of this README, `docs/VIDEO-SCRIPT.md` and `docs/SUBMISSION.md`, including `apps/web/src/lib/data/llm.ts` and `llm.test.ts`. Humans on the team defined the requirements, directed the work and reviewed it. This list is not exhaustive; the team's per-member contribution statement is part of the submission form. See the [planning and prompt index](docs/planning/README.md) and the [pre-existing work disclosure](docs/PRE-EXISTING-WORK.md).
