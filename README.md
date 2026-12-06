@@ -11,6 +11,14 @@ Everything here is **testnet only**, not audited. Every account in the evidence 
 - Demo script: [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md). Submission text: [docs/SUBMISSION.md](docs/SUBMISSION.md).
 - Claims & threat model: [CLAIMS.md](CLAIMS.md), [docs/SECURITY.md](docs/SECURITY.md).
 
+## Docs
+
+- [Overview (8 steps, stake to settlement)](docs/OVERVIEW.md)
+- [Architecture (Mermaid diagrams)](docs/ARCHITECTURE.md)
+- [Problem, Netting Limits, and Honest Gaps](docs/PROBLEM-AND-GAP.md)
+- [Onboarding, `X407PaymentClient`, and Moving the Epoch Yourself](docs/JOIN.md)
+- [Claims Registry](CLAIMS.md) · [Threat Model](docs/SECURITY.md) · [Asset Catalog](docs/ASSET-CATALOG.md)
+
 ## Architecture
 
 ```mermaid
@@ -266,7 +274,7 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm dev
 ```
 
-Open `http://localhost:3000`. The template defaults to mock mode; use testnet credentials only for a live build. Keep `.env.local` private and never commit keys. Check with `pnpm lint`, `pnpm build`, `pnpm check:claims`, `pnpm check:links`, `pnpm --filter @x407/web test`, and `pnpm demo:local` (local anvil simulation). Contracts: `cd packages/contracts && ./install-libs.sh && forge test`. Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
+Open `http://localhost:3000`. The template defaults to mock mode; use testnet credentials only for a live build. Keep `.env.local` private and never commit keys. Check with `pnpm lint`, `pnpm build`, `pnpm check:claims`, `pnpm check:links`, `pnpm check:numbers`, `pnpm --filter @x407/web test`, and `pnpm demo:local` (local anvil simulation). Contracts: `cd packages/contracts && ./install-libs.sh && forge test`. Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
 
 ### Environment variables
 
