@@ -144,9 +144,15 @@ export async function matches(finder?: string, prefetched?: HcsRecord[]) {
   return { decimals: 6, matches: rings.map((ring) => ({ size: ring.length, listings: ring.map((l) => l.id), legs: legsOf(ring, finder) })) };
 }
 
-export async function dealList() {
+export async function dealList(prefetched?: HcsRecord[]) {
   const window = disputeWindow();
-  return { decimals: 6, disputeWindow: window, deals: (await board()).deals.map((d) => ({ ...d, waitingFor: notReady(d, now(), window) })) };
+  const state = await board(prefetched);
+  const byId = new Map(state.all.map((l) => [l.id, l]));
+  return {
+    decimals: 6,
+    disputeWindow: window,
+    deals: state.deals.map((d) => ({ ...d, waitingFor: notReady(d, now(), window), listing: byId.get(d.id) })),
+  };
 }
 
 const hex = (v: unknown, bytes: number, name: string) => {

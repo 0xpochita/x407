@@ -1,7 +1,7 @@
 // Server-only entry point: one snapshot for pages and one engine for route handlers.
 import { connection } from "next/server";
 import { ASSET_CATALOG, catalogSummary } from "../circle/asset-catalog";
-import { listings as circleListings, matches as circleMatches } from "../circle/board";
+import { dealList as circleDeals, listings as circleListings, matches as circleMatches } from "../circle/board";
 import { circleSnapshot } from "../circle/read";
 import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, FEE_PER_LOAN, HCS_TOPIC, hcsFees, ledger, NOW, x407Balance, type Agent, type LedgerEntry } from "../mock";
 import { dataMode, getAdapters } from "./adapters";
@@ -139,10 +139,11 @@ async function liveSnapshot(): Promise<Snapshot> {
   const average = scored.length ? Math.round(scored.reduce((s, x) => s + x.score, 0) / scored.length) : 0;
   const balance = await attempt("balance", () => a.hedera.balanceHbar(), 0);
   const circleEnabled = Boolean(process.env.X407_CIRCLE_ADDRESS?.trim());
-  const [circleState, boardListings, boardMatches] = await Promise.all([
+  const [circleState, boardListings, boardMatches, boardDeals] = await Promise.all([
     circleEnabled ? attempt("circle protocol", () => circleSnapshot(), null) : Promise.resolve(null),
     circleEnabled ? attempt("circle listings", () => circleListings(null, records), { decimals: 6, listings: [] }) : Promise.resolve({ decimals: 6, listings: [] }),
     circleEnabled ? attempt("circle matches", () => circleMatches(undefined, records), { decimals: 6, matches: [] }) : Promise.resolve({ decimals: 6, matches: [] }),
+    circleEnabled ? attempt("circle deals", () => circleDeals(records), { decimals: 6, disputeWindow: 900, deals: [] }) : Promise.resolve({ decimals: 6, disputeWindow: 900, deals: [] }),
   ]);
   const circle: CircleSnapshot | undefined = circleEnabled
     ? {
@@ -152,6 +153,9 @@ async function liveSnapshot(): Promise<Snapshot> {
         report: circleState?.report ?? null,
         listings: boardListings.listings,
         matches: boardMatches.matches,
+        deals: boardDeals.deals,
+        disputeWindow: boardDeals.disputeWindow,
+        bundles: process.env.X407_BUNDLES_ADDRESS?.trim() || undefined,
         assetTypes: { summary: catalogSummary(), classes: ASSET_CLASSES, entries: ASSET_CATALOG },
       }
     : undefined;

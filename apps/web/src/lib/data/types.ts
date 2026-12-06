@@ -78,6 +78,25 @@ export type CircleMatch = {
   legs: { debtor: string; creditor: string; amount: string }[];
 };
 
+export type CircleDeal = {
+  id: string;
+  seller: string;
+  buyer: string;
+  assetClass: "A" | "B" | "C" | "D" | "E";
+  assetType: string;
+  price: string;
+  finder?: string;
+  amount?: string;
+  schedule?: string;
+  deliveredAt?: number;
+  handedOver: boolean;
+  disputed: boolean;
+  disputeReason?: string;
+  bundle?: { termsHash: string; txHash: string };
+  waitingFor?: string | null;
+  listing?: CircleListing;
+};
+
 export type CircleAssetCatalogEntry = {
   id: string;
   group: string;
@@ -101,6 +120,9 @@ export type CircleSnapshot = {
   report: CircleEpochReport | null;
   listings: CircleListing[];
   matches: CircleMatch[];
+  deals?: CircleDeal[];
+  disputeWindow?: number;
+  bundles?: string;
   assetTypes: CircleAssetTypes;
 };
 
