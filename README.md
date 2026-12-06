@@ -612,10 +612,6 @@ Not built, or not yet deployed to the main live circle:
 - [x] HCS audit log with `external-revenue` and `internal-ledger` streams
 - [x] LLM credit officer and sandboxed LLM appraiser with hashes on HCS
 - [x] HTTP MCP server (9 tools) and local stdio bridge
-- [ ] Revenue from independent teams (external fees are 0 so far)
-- [ ] Multi-party clearing in a live ring with outside members
-- [ ] Real USDC instead of MockUSD
-- [ ] Neutral arbiter and vault injection for the class C broker
 
 ---
 
