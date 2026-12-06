@@ -26,9 +26,10 @@ assert.deepEqual(matchListings([item("A", "gpu", "data", { acceptPayment: "credi
 
 // class X is refused with a reason, and a catalogued type fixes its class
 assert.throws(() => parseListing({ ...base, assetClass: "X", signature }, now), /class X/);
-assert.throws(() => parseListing({ ...base, assetClass: "D", signature }, now, () => "X"), /class X/);
-assert.throws(() => parseListing({ ...base, assetClass: "D", signature }, now, () => "B"), /catalogued as class B/);
-assert.equal(parseListing({ ...base, assetClass: "E", signature }, now, () => "E").assetClass, "E");
+assert.throws(() => parseListing({ ...base, assetType: "social-account", signature }, now), /class X.*provider terms/);
+assert.throws(() => parseListing({ ...base, assetType: "gift-card-code", assetClass: "D", signature }, now), /delivered as class C/);
+assert.equal(parseListing({ ...base, assetType: "gift-card-code", assetClass: "C", signature }, now).assetClass, "C");
+assert.equal(parseListing({ ...base, assetClass: "E", signature }, now).assetClass, "E");
 // listings without the new fields keep their id; with them the fields are signed
 assert.equal(canonical(base).includes("cashbackBps"), false);
 assert.notEqual(listingId({ ...base, cashbackBps: 1 }), listingId(base));

@@ -1,4 +1,5 @@
 // Barter listings: signed by the seller, stored on HCS, matched two-party first and then as cycles. Pure functions.
+import { classify } from "./asset-catalog";
 import { keccak256, recoverMessageAddress, toBytes, type Hex } from "viem";
 import { EngineError } from "../data/engine";
 
@@ -8,8 +9,7 @@ import { EngineError } from "../data/engine";
  */
 export const ASSET_CLASSES = ["A", "B", "C", "D", "E"] as const;
 export const MAX_SEARCH_SHARE_BPS = 500;
-/** Class of a catalogued asset type, or undefined for a free tag (which must then pick its class). */
-export type ClassOf = (assetType: string) => string | undefined;
+
 export const PAYMENTS = ["barter", "credit", "both"] as const;
 const MAX_TTL_SECONDS = 30 * 24 * 3600;
 const MAX_CYCLE = 8;
@@ -44,7 +44,7 @@ export const signingText = (l: Listing) => `x407:listing:1:${listingId(l)}`;
 
 const TAG = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 
-export function parseListing(raw: Record<string, unknown>, now: number, classOf: ClassOf = () => undefined): Listing & { signature: string } {
+export function parseListing(raw: Record<string, unknown>, now: number): Listing & { signature: string } {
   const bad = (why: string) => new EngineError(why);
   const text = (name: string, max: number, min = 1) => {
     const v = raw[name];
@@ -71,10 +71,10 @@ export function parseListing(raw: Record<string, unknown>, now: number, classOf:
   if (!/^[1-9]\d*$/.test(value)) throw bad("value must be a positive integer in token units");
   if (typeof raw.discoverable !== "boolean") throw bad("discoverable must be true or false");
   const assetType = tag("assetType");
-  const catalogued = classOf(assetType);
-  if (raw.assetClass === "X" || catalogued === "X") throw bad(`${assetType} is class X: it cannot be handed over safely or lawfully, so it cannot be listed`);
+  // Catalogued types fix their class and refused ones are class X; a free tag picks its own class.
+  const kind = classify(assetType, typeof raw.assetClass === "string" ? raw.assetClass : undefined);
+  if (!kind.ok) throw bad(`${assetType}: ${kind.reason}`);
   const assetClass = one("assetClass", ASSET_CLASSES);
-  if (catalogued && catalogued !== assetClass) throw bad(`${assetType} is catalogued as class ${catalogued}, not ${assetClass}`);
   const discountBps = int("discountBps", 0, 5000);
   const extra: Pick<Listing, "cashbackBps" | "searchShareBps"> = {};
   if (raw.cashbackBps !== undefined) extra.cashbackBps = int("cashbackBps", 0, 5000);
