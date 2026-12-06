@@ -18,7 +18,7 @@ This page lists what is not built, what has run only on a demo circle or in test
 ## Shown on testnet only in a demo or test setup
 
 - `cancelExpired` of `OwnershipEscrow` and `expireDispute` of `X407Deals`: Foundry tests only.
-- `settleFor` and `withdrawStakeFor` of the v2 circle: Foundry tests only.
+- `settleFor` and `withdrawStakeFor` of the v2 circle: shown on the demo circle only ([`0xbf8d0289…0c97`](https://hashscan.io/testnet/transaction/0xbf8d02896e2787ee4065fccd8cd6f7f5dac4abb5331c6d61f8c19004603c0c97) / [`0x3292fb21…d8e9`](https://hashscan.io/testnet/transaction/0x3292fb21154420ed8ef075f1a9c4e0bf121f206672d17babf50ad29678f0d8e9)), not on the main circle.
 - Class B leases: recorded and revoked on the registry. A service has to check `leaseActive` on every request; the registry cannot recall a secret that was already given out.
 - A quick barter with an off-chain delivery (classes B, C, D): not shown. The quick-barter run used an on-chain asset.
 
