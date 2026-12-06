@@ -16,6 +16,7 @@ import { circleAbi, signVoucher, tokenAbi } from "@x407/sdk/barter";
 import { X407PaymentClient } from "@x407/sdk/x402";
 import { applyCycle, bestCycle, type Debt } from "@x407/solver/cycles";
 import { PHASE, retryEstimate, waitForPhase } from "./phase.js";
+import { buildScalePlan, maxVouchersForBudget, type ScalePlan } from "./scale-plan.js";
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, parseAbi, parseEther, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 
@@ -24,10 +25,13 @@ const BASE = (process.env.X407_BASE_URL || "https://x407-live.vercel.app").repla
 const dir = process.env.X407_SECRETS;
 const circle = (process.env.X407_CIRCLE_ADDRESS || "0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87") as Address;
 const usd = (process.env.X407_TOKEN_ADDRESS || "0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b") as Address;
-const STATE = process.env.X407_EPOCH_STATE || "/tmp/x407-epoch-real.json";
-const TEST_CAP = parseEther(process.env.X407_EPOCH_TEST_CAP_HBAR || "30"); // most TEST may spend in total
+const vArgRaw = process.argv.find((a) => a.startsWith("--vouchers="))?.split("=")[1] ?? (process.argv.includes("--vouchers") ? process.argv[process.argv.indexOf("--vouchers") + 1] : undefined) ?? process.env.X407_VOUCHERS;
+const IS_SCALE = Boolean(vArgRaw);
+const STATE = process.env.X407_EPOCH_STATE || (IS_SCALE ? "/tmp/x407-scale-epoch.json" : "/tmp/x407-epoch-real.json");
+const SCALE_BUDGET_HBAR = Number(process.env.X407_SCALE_BUDGET_HBAR || "8");
+const TEST_CAP = parseEther(process.env.X407_EPOCH_TEST_CAP_HBAR || (IS_SCALE ? String(SCALE_BUDGET_HBAR) : "30")); // most TEST may spend in total
 const TEST_FLOOR = parseEther(process.env.X407_EPOCH_TEST_FLOOR_HBAR || "15"); // TEST must keep at least this
-const RELAYER_TOPUP = parseEther(process.env.X407_EPOCH_RELAYER_TOPUP_HBAR || "4"); // at most 5 allowed
+const RELAYER_TOPUP = parseEther(process.env.X407_EPOCH_RELAYER_TOPUP_HBAR || (IS_SCALE ? "0" : "4")); // at most 5 allowed
 const chain = defineChain({ id: 296, name: "Hedera testnet", nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
 const reader = createPublicClient({ chain, transport: http(RPC), pollingInterval: 400 });
 const U = 1_000_000;
@@ -44,13 +48,30 @@ const hbar = (v: bigint) => Number(formatEther(v)).toFixed(4);
 // comes from an x402 paid call (the amount is then the seller's price). The shape was chosen so that the solver finds three cycles.
 const NAMES: Record<string, string> = { T: "TEST", B: "0x3521", C: "0x83eb", D: "fresh1", E: "fresh2", F: "new1", G: "new2", H: "new3" };
 const PRICE: Record<string, number> = { T: 3, B: 2, C: 4, D: 2.5, E: 3.5, F: 1.5, G: 5, H: 2 };
-const PLAN = "T>E:6 H>T:8 G>H:5.5 G>B:2x F>B:2.5 E>G:5x G>T:4.5 H>B:2x C>G:5x T>F:2.5 D>H:3.5 C>D:2.5x T>B:2x C>H:1 D>B:1 B>D:2.5x C>E:3.5x C>F:1.5x B>H:2x E>B:2x D>G:4"
+type PlanEdge = { from: string; to: string; amount: number; x402: boolean };
+const DEFAULT_PLAN: PlanEdge[] = "T>E:6 H>T:8 G>H:5.5 G>B:2x F>B:2.5 E>G:5x G>T:4.5 H>B:2x C>G:5x T>F:2.5 D>H:3.5 C>D:2.5x T>B:2x C>H:1 D>B:1 B>D:2.5x C>E:3.5x C>F:1.5x B>H:2x E>B:2x D>G:4"
   .split(" ").map((s) => { const [pair, rest] = s.split(":"); return { from: pair![0]!, to: pair![2]!, amount: parseFloat(rest!), x402: rest!.endsWith("x") }; });
-const DUAL_CALLERS = ["F", "G", "H"]; // each makes one paid call to the production /api/demo/dual (1 mUSD to the provider)
+const DEFAULT_DUAL_CALLERS = ["F", "G", "H"]; // each makes one paid call to the production /api/demo/dual (1 mUSD to the provider)
+let PLAN: PlanEdge[] = DEFAULT_PLAN;
+let DUAL_CALLERS: string[] = DEFAULT_DUAL_CALLERS;
+let ACTIVE_SCALE: ScalePlan | null = null;
 const PROVIDER = "0x40fbDc26E97887019EE408a8AEDA571572814cfb" as Address; // payTo of /api/demo/dual; a suspended member can still be paid
 const outgoing = (l: string) => PLAN.filter((e) => e.from === l).reduce((s, e) => s + e.amount, 0) + (DUAL_CALLERS.includes(l) ? 1 : 0);
 const edgeCount = (l: string) => PLAN.filter((e) => e.from === l).length + (DUAL_CALLERS.includes(l) ? 1 : 0);
 for (const e of PLAN) if (e.x402 && e.amount !== PRICE[e.to]) throw new Error(`plan: ${e.from}>${e.to} is not the seller's price`);
+
+function initPlan(gasPriceWei?: bigint, savedVouchers?: number) {
+  if (!IS_SCALE && !savedVouchers) return;
+  const raw = savedVouchers ? String(savedVouchers) : vArgRaw!;
+  const gp = gasPriceWei ?? BigInt(1790e9);
+  ACTIVE_SCALE = raw === "auto" ? maxVouchersForBudget(SCALE_BUDGET_HBAR, gp, 0.1, 60) : buildScalePlan(Number(raw), gp);
+  PLAN = ACTIVE_SCALE.edges.map((e) => ({ from: e.from, to: e.to, amount: e.amount, x402: false }));
+  DUAL_CALLERS = [];
+}
+
+// In scale mode, member accounts B..H submit registerVoucher so TEST is never used after setup() top-ups.
+const SCALE_REG_POOL = ["C", "G", "H", "F", "D", "E"] as const;
+const scaleSender = (idx: number) => (idx === 0 ? "B" : SCALE_REG_POOL[(idx - 1) % SCALE_REG_POOL.length]!);
 
 type Agent = { l: string; name: string; account: PrivateKeyAccount };
 function agents(): Record<string, Agent> {
@@ -69,7 +90,7 @@ function agents(): Record<string, Agent> {
 const relayerAddress = (): Address => privateKeyToAccount(key(json("hedera-testnet.json").x407.privateKey)).address;
 const nameOf = (A: Record<string, Agent>, a: string) => Object.values(A).find((x) => x.account.address.toLowerCase() === a.toLowerCase())?.name ?? (a.toLowerCase() === PROVIDER.toLowerCase() ? "provider" : short(a));
 
-type State = { testStart?: string; relayerTopup?: string; epoch?: number; startedAt?: number; obligations?: Obligation[]; payments?: { debtor: string; creditor: string; amount: string; tx: string }[]; setup?: string[] };
+type State = { testStart?: string; testSetupSpent?: string; startBalances?: Record<string, string>; vouchers?: number; relayerTopup?: string; epoch?: number; startedAt?: number; obligations?: Obligation[]; payments?: { debtor: string; creditor: string; amount: string; tx: string }[]; setup?: string[] };
 type Obligation = { from: string; to: string; amount: number; source: "x402 (local seller, production facilitator)" | "x402 (production /api/demo/dual)" | "direct"; http?: number; tx?: string; note?: string };
 const loadState = (): State => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {});
 const saveState = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
@@ -81,6 +102,12 @@ async function guardTest(A: Record<string, Agent>, extra: bigint) {
   if (!st.testStart) throw new Error("run setup first");
   const bal = await reader.getBalance({ address: A.T!.account.address });
   if (BigInt(st.testStart) - bal + extra > TEST_CAP || bal - extra < TEST_FLOOR) throw new Error(`TEST guard: spent ${hbar(BigInt(st.testStart) - bal)} of ${hbar(TEST_CAP)} HBAR, balance ${hbar(bal)} (floor ${hbar(TEST_FLOOR)}); stopped`);
+  if (IS_SCALE && st.startBalances) {
+    const startSum = Object.values(st.startBalances).reduce((s, x) => s + BigInt(x), 0n);
+    const curSum = (await Promise.all(Object.values(A).map((a) => reader.getBalance({ address: a.account.address })))).reduce((s, x) => s + x, 0n);
+    const capWei = parseEther(String(SCALE_BUDGET_HBAR));
+    if (startSum - curSum + extra > capWei) throw new Error(`Scale budget guard: all-member spent ${hbar(startSum - curSum)} + ${hbar(extra)} > ${SCALE_BUDGET_HBAR} HBAR cap; stopped`);
+  }
 }
 async function send(A: Record<string, Agent>, who: Agent, label: string, run: () => Promise<Hex>, reserve = parseEther("0.4")): Promise<{ hash: Hex; cost: bigint }> {
   if (who.l === "T") await guardTest(A, reserve);
@@ -103,7 +130,10 @@ function simulate() {
   const cleared = cycles.reduce((s, c) => s + (Number(c.amount) / U) * c.members.length, 0);
   return { cycles, gross, cleared, left: debts, slots: cycles.reduce((s, c) => s + c.members.length, 0) };
 }
-function plan() {
+async function plan() {
+  let gp: bigint | undefined;
+  if (IS_SCALE) gp = await reader.getGasPrice().catch(() => undefined);
+  initPlan(gp);
   const sim = simulate();
   const x = PLAN.filter((e) => e.x402).length;
   console.log(`${PLAN.length} obligations in the circle graph (${x} x402 paid calls to local sellers, ${PLAN.length - x} direct) + ${DUAL_CALLERS.length} paid calls to ${BASE}/api/demo/dual = ${PLAN.length + DUAL_CALLERS.length} obligations`);
@@ -112,6 +142,10 @@ function plan() {
   console.log(`solver would clear ${sim.cycles.length} cycles (${sim.slots} members in total): ${sim.cycles.map((c) => `${c.members.map((l) => NAMES[l]).join("→")} by ${Number(c.amount) / U}`).join("; ")}`);
   console.log(`gross ${sim.gross}, cleared ${sim.cleared} (${((sim.cleared / sim.gross) * 100).toFixed(1)}%), cash left ${(sim.gross - sim.cleared).toFixed(1)} mUSD; leftover cycle edges: ${sim.left.length}`);
   for (const l of Object.keys(NAMES)) console.log(`  ${NAMES[l]} owes ${outgoing(l)} mUSD in ${edgeCount(l)} edges, sells at ${PRICE[l]} mUSD`);
+  if (ACTIVE_SCALE) {
+    const est = ACTIVE_SCALE.estimate;
+    console.log(`scale estimate (@ ${est.gasPriceGwei} gwei): member+TEST ~${est.memberHbar} HBAR (cap ${SCALE_BUDGET_HBAR}), keeper ~${est.keeperHbar} HBAR (cron cap 1.5/run)`);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ setup
@@ -120,11 +154,23 @@ async function setup() {
   if (dir && !fileExists) writeFileSync(`${dir}/epoch-real.json`, JSON.stringify({ F: generatePrivateKey(), G: generatePrivateKey(), H: generatePrivateKey() }), { mode: 0o600 });
   const A = agents();
   const st = loadState();
+  if (IS_SCALE) {
+    const gp = await reader.getGasPrice();
+    initPlan(gp, st.vouchers);
+    st.vouchers = ACTIVE_SCALE!.vouchers;
+    if (!st.startBalances) {
+      const entries = await Promise.all(Object.values(A).map(async (a) => [a.account.address, String(await reader.getBalance({ address: a.account.address }))] as const));
+      st.startBalances = Object.fromEntries(entries);
+    }
+    saveState(st);
+  }
   if (!st.testStart) { st.testStart = String(await reader.getBalance({ address: A.T!.account.address })); saveState(st); }
   const log = (s: string) => { (st.setup ??= []).push(s); saveState(st); };
   console.log(`TEST starts with ${hbar(BigInt(st.testStart))} HBAR; cap ${hbar(TEST_CAP)}, floor ${hbar(TEST_FLOOR)}`);
   // the relayer (production facilitator and keeper wallet) pays the gas of the x402 registrations
   const relayer = relayerAddress();
+  const relayerBal = await reader.getBalance({ address: relayer });
+  console.log(`relayer ${short(relayer)} balance: ${hbar(relayerBal)} HBAR`);
   const topped = BigInt(st.relayerTopup ?? "0");
   if (topped === 0n && RELAYER_TOPUP > 0n) {
     if (RELAYER_TOPUP > parseEther("5")) throw new Error("the relayer top-up is limited to 5 HBAR");
@@ -132,7 +178,11 @@ async function setup() {
     st.relayerTopup = String(RELAYER_TOPUP); log(`relayer top-up ${r.hash}`);
   }
   for (const a of Object.values(A)) {
-    const need = parseEther(String(0.35 + 0.28 * edgeCount(a.l) + (["F", "G", "H"].includes(a.l) ? 0.5 : 0)));
+    const regCount = ACTIVE_SCALE ? PLAN.filter((_, idx) => scaleSender(idx) === a.l).length : 0;
+    const cashEdges = ACTIVE_SCALE ? ACTIVE_SCALE.edges.filter((e) => e.role === "cash" && e.from === a.l).length : edgeCount(a.l);
+    const need = ACTIVE_SCALE
+      ? parseEther((regCount * 0.245 + cashEdges * 0.19 + 0.06).toFixed(2))
+      : parseEther(String(0.35 + 0.28 * edgeCount(a.l) + (["F", "G", "H"].includes(a.l) ? 0.5 : 0)));
     const bal = await reader.getBalance({ address: a.account.address });
     if (a.l !== "T" && bal < need) {
       const top = ((need - bal) / parseEther("0.05") + 1n) * parseEther("0.05");
@@ -157,6 +207,13 @@ async function setup() {
     if (status !== 2 || Number(limit) / U < outgoing(a.l) + 1) throw new Error(`${a.name} is not ready (status ${status}, limit ${Number(limit) / U})`);
   }
   const used = BigInt(st.testStart) - (await reader.getBalance({ address: A.T!.account.address }));
+  st.testSetupSpent = String(used);
+  if (IS_SCALE) {
+    // Snapshot post-topup balances of B..H (plus TEST setup spent) so concurrent TEST usage elsewhere cannot skew scale totals.
+    const postEntries = await Promise.all(Object.values(A).map(async (a) => [a.account.address, String(await reader.getBalance({ address: a.account.address }))] as const));
+    st.startBalances = Object.fromEntries(postEntries);
+  }
+  saveState(st);
   console.log(`setup done; TEST has spent ${hbar(used)} HBAR so far (including the relayer top-up of ${hbar(BigInt(st.relayerTopup ?? "0"))})`);
 }
 
@@ -205,8 +262,10 @@ async function run() {
   const A = agents();
   const st = loadState();
   if (!st.testStart) throw new Error("run setup first");
-  const env = readFileSync(`${dir}/operator.env`, "utf8").match(/^OPERATOR_TOKEN=(.+)$/m)?.[1]?.trim();
-  if (!env) throw new Error("no OPERATOR_TOKEN in operator.env");
+  if (IS_SCALE) initPlan(await reader.getGasPrice(), st.vouchers);
+  const needsX402 = PLAN.some((p) => p.x402) || DUAL_CALLERS.length > 0;
+  const env = needsX402 ? readFileSync(`${dir}/operator.env`, "utf8").match(/^OPERATOR_TOKEN=(.+)$/m)?.[1]?.trim() : undefined;
+  if (needsX402 && !env) throw new Error("no OPERATOR_TOKEN in operator.env");
   const [genesis, length, token] = await Promise.all([reader.readContract({ address: circle, abi: circleAbi, functionName: "epochStart", args: [1n] }), reader.readContract({ address: circle, abi: circleAbi, functionName: "epochLength" }), reader.readContract({ address: circle, abi: circleAbi, functionName: "token" })]);
   const startOf = (e: bigint) => Number(genesis + (e - 1n) * length);
   let epoch = (await reader.readContract({ address: circle, abi: circleAbi, functionName: "currentEpoch" })) + 1n;
@@ -217,15 +276,15 @@ async function run() {
   if (now() > s0 + 60) throw new Error(`epoch ${epoch} is already ${now() - s0} s old; stopped before registering anything`);
   const deadline = s0 + 292; // the Open phase ends at s0 + 300
   console.log(`epoch ${epoch} started ${now() - s0} s ago`);
-  const server = sellerServer(A, token, env);
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const server = needsX402 ? sellerServer(A, token, env!) : null;
+  if (server) await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const local = server ? `http://127.0.0.1:${(server.address() as AddressInfo).port}` : "";
   const obligations: Obligation[] = [];
   st.epoch = Number(epoch); st.startedAt = s0; st.obligations = obligations; saveState(st);
   const done = () => saveState(st);
 
   // (1) x402 paid calls, one after the other (one relayer wallet registers them)
-  const x402Task = (async () => {
+  const x402Task = needsX402 ? (async () => {
     for (const e of PLAN.filter((p) => p.x402)) {
       const o: Obligation = { from: e.from, to: e.to, amount: e.amount, source: "x402 (local seller, production facilitator)" };
       obligations.push(o);
@@ -249,34 +308,60 @@ async function run() {
       console.log(`x402 ${NAMES[l]} -> provider 1 mUSD (dual): HTTP ${o.http} ${o.tx ?? o.note ?? ""}`);
       done();
     }
-  })();
+  })() : Promise.resolve();
 
-  // (2) direct vouchers, signed by the debtor and registered by TEST
-  const directTask = (async () => {
-    for (const e of PLAN.filter((p) => !p.x402)) {
-      const o: Obligation = { from: e.from, to: e.to, amount: e.amount, source: "direct" };
-      obligations.push(o);
-      if (now() > deadline) { o.note = "skipped: Open phase nearly over"; continue; }
-      try {
-        const voucher = { epoch, debtor: A[e.from]!.account.address, creditor: A[e.to]!.account.address, cumulative: m(e.amount), nonce: 1n };
-        const signature = await signVoucher(circle, voucher, A[e.from]!.account);
-        const r = await send(A, A.T!, `direct ${NAMES[e.from]} -> ${NAMES[e.to]} ${e.amount} mUSD`, () => walletOf(A.T!.account).writeContract({ address: circle, abi: circleAbi, functionName: "registerVoucher", args: [voucher, signature] }));
-        o.tx = r.hash; o.http = undefined;
-      } catch (err) { o.note = err instanceof Error ? err.message.split("\n")[0] : String(err); console.log(`direct ${NAMES[e.from]} -> ${NAMES[e.to]} failed: ${o.note}`); }
-      done();
-    }
-  })();
+  // (2) direct vouchers, signed by the debtor; in scale mode member accounts B..H submit them in parallel (never TEST)
+  const directTask = IS_SCALE
+    ? (async () => {
+        const bySender = new Map<string, { e: PlanEdge; o: Obligation }[]>();
+        PLAN.filter((p) => !p.x402).forEach((e, idx) => {
+          const o: Obligation = { from: e.from, to: e.to, amount: e.amount, source: "direct" };
+          obligations.push(o);
+          const s = scaleSender(idx);
+          bySender.set(s, [...(bySender.get(s) ?? []), { e, o }]);
+        });
+        await Promise.all(
+          [...bySender.entries()].map(async ([senderKey, list]) => {
+            const payer = A[senderKey]!;
+            for (const { e, o } of list) {
+              if (now() > deadline) { o.note = "skipped: Open phase nearly over"; continue; }
+              try {
+                const voucher = { epoch, debtor: A[e.from]!.account.address, creditor: A[e.to]!.account.address, cumulative: m(e.amount), nonce: 1n };
+                const signature = await signVoucher(circle, voucher, A[e.from]!.account);
+                const r = await send(A, payer, `direct[${payer.name}] ${NAMES[e.from]} -> ${NAMES[e.to]} ${e.amount} mUSD`, () => walletOf(payer.account).writeContract({ address: circle, abi: circleAbi, functionName: "registerVoucher", args: [voucher, signature] }));
+                o.tx = r.hash; o.http = undefined;
+              } catch (err) { o.note = err instanceof Error ? err.message.split("\n")[0] : String(err); console.log(`direct ${NAMES[e.from]} -> ${NAMES[e.to]} failed: ${o.note}`); }
+              done();
+            }
+          }),
+        );
+      })()
+    : (async () => {
+        for (const e of PLAN.filter((p) => !p.x402)) {
+          const o: Obligation = { from: e.from, to: e.to, amount: e.amount, source: "direct" };
+          obligations.push(o);
+          if (now() > deadline) { o.note = "skipped: Open phase nearly over"; continue; }
+          try {
+            const voucher = { epoch, debtor: A[e.from]!.account.address, creditor: A[e.to]!.account.address, cumulative: m(e.amount), nonce: 1n };
+            const signature = await signVoucher(circle, voucher, A[e.from]!.account);
+            const r = await send(A, A.T!, `direct ${NAMES[e.from]} -> ${NAMES[e.to]} ${e.amount} mUSD`, () => walletOf(A.T!.account).writeContract({ address: circle, abi: circleAbi, functionName: "registerVoucher", args: [voucher, signature] }));
+            o.tx = r.hash; o.http = undefined;
+          } catch (err) { o.note = err instanceof Error ? err.message.split("\n")[0] : String(err); console.log(`direct ${NAMES[e.from]} -> ${NAMES[e.to]} failed: ${o.note}`); }
+          done();
+        }
+      })();
   await Promise.all([x402Task, directTask]);
-  server.close();
+  server?.close();
   const ok = obligations.filter((o) => o.tx).length;
   console.log(`epoch ${epoch}: ${ok} of ${obligations.length} obligations registered (${now() - s0} s into the epoch)`);
-  writeFileSync("/tmp/x407-epoch-real-epoch", String(epoch));
+  writeFileSync(IS_SCALE ? "/tmp/x407-scale-epoch" : "/tmp/x407-epoch-real-epoch", String(epoch));
 }
 
 // ------------------------------------------------------------------------------------------------ pay: the remainder in cash
 async function pay() {
   const A = agents();
   const st = loadState();
+  if (IS_SCALE || st.vouchers) initPlan(undefined, st.vouchers);
   const epoch = BigInt(process.env.X407_EPOCH || st.epoch || "0");
   if (!epoch) throw new Error("no epoch: run `run` first");
   const phaseNow = async () => Number(await reader.readContract({ address: circle, abi: circleAbi, functionName: "phaseOf", args: [epoch] }));
@@ -308,32 +393,69 @@ async function pay() {
 }
 
 // ------------------------------------------------------------------------------------------------ report
-async function mirror(hash: string): Promise<string> {
+type MirrorDetail = { hash: string; result: string; gasUsed: string | null; chargedTxFeeTinybar: number | null; hbarFee: string | null; timestamp: string | null };
+async function mirrorDetail(hash: string): Promise<MirrorDetail> {
   for (let i = 0; i < 4; i++) {
     const r = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/contracts/results/${hash}`);
-    if (r.ok) { const j = (await r.json()) as { result?: string }; return j.result ?? "?"; }
+    if (r.ok) {
+      const j = (await r.json()) as { result?: string; gas_used?: number | string; timestamp?: string };
+      let fee: number | null = null;
+      if (j.timestamp) {
+        const tr = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/transactions?timestamp=${j.timestamp}`).catch(() => null);
+        if (tr?.ok) {
+          const tj = (await tr.json()) as { transactions?: { charged_tx_fee?: number }[] };
+          fee = tj.transactions?.[0]?.charged_tx_fee ?? null;
+        }
+      }
+      return { hash, result: j.result ?? "?", gasUsed: j.gas_used != null ? String(j.gas_used) : null, chargedTxFeeTinybar: fee, hbarFee: fee != null ? (fee / 1e8).toFixed(4) : null, timestamp: j.timestamp ?? null };
+    }
     await sleep(3);
   }
-  return "not found";
+  return { hash, result: "not found", gasUsed: null, chargedTxFeeTinybar: null, hbarFee: null, timestamp: null };
 }
 async function report() {
   const A = agents();
   const st = loadState();
+  if (IS_SCALE || st.vouchers) initPlan(undefined, st.vouchers);
   const epoch = Number(process.env.X407_EPOCH || st.epoch);
-  const rep = (await (await fetch(`${BASE}/api/circle/epochs/${epoch}`, { cache: "no-store" })).json()) as { totals?: Record<string, unknown>; cycles?: { txHash: string; members: string[]; amount: string; solver: string }[]; phase?: string; members?: unknown[] };
+  const rep = (await (await fetch(`${BASE}/api/circle/epochs/${epoch}`, { cache: "no-store" })).json()) as { totals?: Record<string, unknown>; cycles?: { txHash: string; members: string[]; amount: string; solver: string }[]; phase?: string; members?: unknown[]; edges?: unknown[] };
   console.log(`epoch ${epoch} report (${BASE}/api/circle/epochs/${epoch}), phase ${rep.phase}:`);
   console.log(JSON.stringify({ totals: rep.totals, cycles: rep.cycles?.map((c) => ({ txHash: c.txHash, members: c.members.map((a) => nameOf(A, a)), amount: Number(c.amount) / U, solver: short(c.solver) })) }, null, 1));
-  const checks: Record<string, string> = {};
-  const hashes = [...(rep.cycles?.map((c) => c.txHash) ?? []), ...(st.obligations?.map((o) => o.tx).filter(Boolean) as string[]), ...(st.payments?.map((p) => p.tx) ?? [])];
-  for (const h of hashes) checks[h] = await mirror(h);
-  const bad = Object.entries(checks).filter(([, v]) => v !== "SUCCESS");
-  console.log(`mirror node: ${hashes.length - bad.length} of ${hashes.length} transactions SUCCESS${bad.length ? `; not SUCCESS: ${bad.map(([h, v]) => `${h} ${v}`).join(", ")}` : ""}`);
+  const checks: Record<string, MirrorDetail> = {};
+  const hashes = [...new Set([...(rep.cycles?.map((c) => c.txHash) ?? []), ...(st.obligations?.map((o) => o.tx).filter(Boolean) as string[]), ...(st.payments?.map((p) => p.tx) ?? [])])];
+  for (const h of hashes) checks[h] = await mirrorDetail(h);
+  const bad = Object.values(checks).filter((v) => v.result !== "SUCCESS");
+  console.log(`mirror node: ${hashes.length - bad.length} of ${hashes.length} transactions SUCCESS${bad.length ? `; not SUCCESS: ${bad.map((v) => `${v.hash} ${v.result}`).join(", ")}` : ""}`);
   console.log("obligations (debtor -> creditor, mUSD, source, HTTP status, tx):");
-  for (const o of st.obligations ?? []) console.log(`  ${NAMES[o.from]} -> ${o.to === "P" ? "provider" : NAMES[o.to]} ${o.amount} | ${o.source} | ${o.http ?? "-"} | ${o.tx ?? o.note ?? "-"} | mirror ${o.tx ? checks[o.tx] : "-"}`);
+  for (const o of st.obligations ?? []) console.log(`  ${NAMES[o.from]} -> ${o.to === "P" ? "provider" : NAMES[o.to]} ${o.amount} | ${o.source} | ${o.http ?? "-"} | ${o.tx ?? o.note ?? "-"} | mirror ${o.tx ? checks[o.tx]?.result : "-"}`);
   console.log("cash settlements:");
-  for (const p of st.payments ?? []) console.log(`  ${p.debtor} -> ${p.creditor} ${p.amount} | ${p.tx} | mirror ${checks[p.tx]}`);
+  for (const p of st.payments ?? []) console.log(`  ${p.debtor} -> ${p.creditor} ${p.amount} | ${p.tx} | mirror ${checks[p.tx]?.result}`);
   const test = await reader.getBalance({ address: A.T!.account.address });
-  console.log(`TEST now ${hbar(test)} HBAR (started ${hbar(BigInt(st.testStart ?? "0"))}, used ${hbar(BigInt(st.testStart ?? "0") - test)}); relayer now ${hbar(await reader.getBalance({ address: relayerAddress() }))} HBAR`);
+  const relayer = await reader.getBalance({ address: relayerAddress() });
+  const endBalances = Object.fromEntries(await Promise.all(Object.values(A).map(async (a) => [a.account.address, String(await reader.getBalance({ address: a.account.address }))] as const)));
+  const memberStartSum = st.startBalances ? Object.entries(st.startBalances).filter(([addr]) => addr.toLowerCase() !== A.T!.account.address.toLowerCase()).reduce((s, [, x]) => s + BigInt(x), 0n) : null;
+  const memberEndSum = Object.entries(endBalances).filter(([addr]) => addr.toLowerCase() !== A.T!.account.address.toLowerCase()).reduce((s, [, x]) => s + BigInt(x), 0n);
+  const membersSpent = memberStartSum !== null ? memberStartSum - memberEndSum : null;
+  const txFeeSum = (st.obligations ?? []).reduce((s, o) => s + Number(o.tx ? checks[o.tx]?.hbarFee ?? 0 : 0), 0) + (st.payments ?? []).reduce((s, p) => s + Number(checks[p.tx]?.hbarFee ?? 0), 0);
+  console.log(`TEST setup spent ${hbar(BigInt(st.testSetupSpent ?? "0"))} HBAR; B..H gas spent ${membersSpent !== null ? hbar(membersSpent) : "?"} HBAR; mirror fees (vouchers+settles) ${txFeeSum.toFixed(4)} HBAR; relayer now ${hbar(relayer)} HBAR`);
+  const outPath = process.env.X407_REPORT_OUT;
+  if (outPath) {
+    const payload = {
+      epoch,
+      circle,
+      apiUrl: `${BASE}/api/circle/epochs/${epoch}`,
+      phase: rep.phase,
+      totals: rep.totals,
+      counts: { vouchers: st.obligations?.filter((o) => o.tx).length ?? 0, edges: rep.edges?.length ?? 0, cycles: rep.cycles?.length ?? 0, settles: st.payments?.length ?? 0 },
+      cycles: (rep.cycles ?? []).map((c) => ({ ...c, memberNames: c.members.map((a) => nameOf(A, a)), gasUsed: checks[c.txHash]?.gasUsed ?? null, hbarFee: checks[c.txHash]?.hbarFee ?? null, mirrorResult: checks[c.txHash]?.result ?? null })),
+      vouchers: (st.obligations ?? []).map((o) => ({ from: NAMES[o.from], to: o.to === "P" ? "provider" : NAMES[o.to], amount: o.amount, txHash: o.tx ?? null, gasUsed: o.tx ? checks[o.tx]?.gasUsed ?? null : null, hbarFee: o.tx ? checks[o.tx]?.hbarFee ?? null : null, mirrorResult: o.tx ? checks[o.tx]?.result ?? null : null })),
+      settles: (st.payments ?? []).map((p) => ({ ...p, gasUsed: checks[p.tx]?.gasUsed ?? null, hbarFee: checks[p.tx]?.hbarFee ?? null, mirrorResult: checks[p.tx]?.result ?? null })),
+      mirrorAllSuccess: bad.length === 0,
+      hbar: { testSetupSpent: st.testSetupSpent ? hbar(BigInt(st.testSetupSpent)) : null, membersGasSpent: membersSpent !== null ? hbar(membersSpent) : null, mirrorFeesVouchersAndSettles: txFeeSum.toFixed(4), relayerBalance: hbar(relayer) },
+    };
+    writeFileSync(outPath, JSON.stringify(payload, null, 2));
+    console.log(`wrote report JSON to ${outPath}`);
+  }
 }
 
 const mode = process.argv[2];
