@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {dualDemo} from './demo-dual';
+const circle='0x1111111111111111111111111111111111111111';
+const credit={scheme:'x407-credit',network:'eip155:296',amount:'1000000',asset:'0x2222222222222222222222222222222222222222',payTo:'0x3333333333333333333333333333333333333333',maxTimeoutSeconds:120,extra:{circle}};
+const exact={scheme:'exact',network:'hedera:testnet',amount:'10000000',asset:'0.0.0',payTo:'0.0.1234',maxTimeoutSeconds:120,extra:{feePayer:'0.0.2'}};
+let paid='';const deps={offers:async()=>({credit,exact}),exact:async()=>{paid='exact';return {ok:true,txId:'test-tx'};},credit:async()=>{paid='credit';return {success:true,transaction:'test-tx'};}};
+const request=(accepted?:unknown)=>new Request('https://example.test/api/demo/dual',{headers:accepted?{'payment-signature':Buffer.from(JSON.stringify({accepted})).toString('base64')}:undefined});
+const required=await dualDemo(request(),deps);assert.equal(required.status,402);assert.equal((await required.json()).accepts.length,2);
+const paidExact=await dualDemo(request(exact),deps);assert.equal(paidExact.status,200);assert.equal(paid,'exact');
+const paidCredit=await dualDemo(request(credit),deps);assert.equal(paidCredit.status,200);assert.equal(paid,'credit');
+paid='';assert.equal((await dualDemo(request({...exact,amount:'1'}),deps)).status,402);assert.equal(paid,'');
+assert.equal((await dualDemo(request({scheme:'exact'}),deps)).status,402);
+console.log('dual demo ok');
