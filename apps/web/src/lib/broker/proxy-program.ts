@@ -10,7 +10,8 @@ export function proxyCall(input: ProxyInput): ProxyOutput {
   const secret = process.env.UPSTREAM_SECRET || "";
   if (!secret) throw new Error("UPSTREAM_SECRET missing in sandbox");
   if (!/^https:\/\//.test(input.url)) throw new Error("https only");
-  const args = ["-sS", "-m", "15", "-X", input.method, "-H", input.header + ": " + secret, "-H", "accept: application/json"];
+  // Never follow redirects (the secret must stay on the exact grant host) and restrict to HTTPS.
+  const args = ["-sS", "-m", "15", "--max-redirs", "0", "--proto", "=https", "-X", input.method, "-H", input.header + ": " + secret, "-H", "accept: application/json"];
   if (input.method === "POST" && typeof input.body === "string") args.push("-H", "content-type: application/json", "--data-binary", input.body);
   args.push("-w", "\n%{http_code}\n%{content_type}", input.url);
   // curl follows HTTPS_PROXY, the sandbox's only route out (egress allowlist).

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { encodeHcs } from "../data/hcs";
-import { acceptText, counterId, dealsFrom, handoverText, notReady, signedBy, type Accept, type Counter, type Entry, type Handover } from "./deals";
+import { acceptText, counterId, dealsFrom, deliveredText, handoverText, notReady, replayBoard, signedBy, takedownText, type Accept, type Counter, type Entry, type Handover } from "./deals";
 import type { Signed } from "./listings";
 
 const buyer = privateKeyToAccount(generatePrivateKey());
@@ -47,4 +47,22 @@ assert.notEqual(handoverText(id, "x"), handoverText(id, "y"));
 const sig = `0x${"a".repeat(130)}`;
 encodeHcs({ v: 1, type: "offer", stream: "internal-ledger", epoch: 999999, reason: JSON.stringify({ kind: "handover", deal: id, evidence: "e".repeat(200), sellerSignature: sig, buyerSignature: sig }), ts: new Date().toISOString() });
 encodeHcs({ v: 1, type: "offer", stream: "internal-ledger", epoch: 999999, reason: JSON.stringify({ ...counter, deal: id, buyer: `0x${"b".repeat(40)}`, value: "9".repeat(15), amount: "9".repeat(15), schedule: "s".repeat(80), expiresAt: 9999999999, signature: sig }), ts: new Date().toISOString() });
+
+// takedown before accept removes listing; takedown after key release never cancels it
+const codeListing = { ...listing, assetClass: "C", assetType: "gift-card-code", keyCommitment: `0x${"c".repeat(64)}`, ciphertextHash: `0x${"d".repeat(64)}` } as unknown as Signed;
+const preTakedown = replayBoard([codeListing], [{ kind: "takedown", deal: id, signature: sig }, accept("late")]);
+assert.equal(preTakedown.takenDown.has(id), true);
+assert.equal(preTakedown.deals.length, 0);
+const postRelease = replayBoard([codeListing], [
+  accept("buyer"),
+  { kind: "key-released", deal: id, ciphertextHash: `0x${"d".repeat(64)}`, keyCommitment: `0x${"c".repeat(64)}`, voucherHash: `0x${"e".repeat(64)}`, at: 2000 },
+  { kind: "takedown", deal: id, signature: sig },
+]);
+assert.equal(postRelease.takenDown.has(id), false);
+assert.equal(postRelease.deals[0]?.keyReleasedAt, 2000);
+assert.notEqual(deliveredText(id, "ev"), deliveredText(id, "ev", undefined, `0x${"1".repeat(64)}`));
+assert.equal(takedownText(id), `x407:takedown:1:${id}`);
+// sealedKey + delivered fits in one HCS message
+encodeHcs({ v: 1, type: "offer", stream: "internal-ledger", epoch: 999999, reason: JSON.stringify({ kind: "delivered", deal: id, evidence: "url", sealedKey: { ephemeralPub: `0x${"1".repeat(64)}`, iv: `0x${"2".repeat(24)}`, tag: `0x${"3".repeat(32)}`, ciphertext: `0x${"4".repeat(64)}` }, ciphertextHash: `0x${"5".repeat(64)}`, signature: sig }), ts: new Date().toISOString() });
+
 console.log("deals ok");

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { bundleTermsHash, signBundleTerms, signVoucher, verifyVoucher, type Bundle } from "@x407/sdk/barter";
+import { randomBytes } from "node:crypto";
+import { bundleTermsHash, encodeVoucherPayment, signBundleTerms, signVoucher, verifyVoucher, type Bundle } from "@x407/sdk/barter";
 import type { Address, Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { decryptPayload, encryptPayload, generateSealKeypair, keyCommitment, merkleTree, sealKey, unsealKey } from "@/lib/circle/digital-delivery";
 import type { Listing } from "@/lib/circle/listings";
 
 const bunTest = "bun:test";
@@ -19,6 +21,7 @@ delete process.env.X407_BUNDLES_ADDRESS;
 process.env.X407_DISPUTE_WINDOW_S = "900";
 
 const { GET: getListings, POST: postListing } = await import("./listings/route");
+const { DELETE: deleteListing } = await import("./listings/[id]/route");
 const { POST: postAccept } = await import("./listings/[id]/accept/route");
 const { GET: getOffers, POST: postOffer } = await import("./listings/[id]/offers/route");
 const { POST: postAgree } = await import("./listings/[id]/agree/route");
@@ -26,10 +29,11 @@ const { GET: getDeals } = await import("./deals/route");
 const { POST: postDelivered } = await import("./deals/[id]/delivered/route");
 const { POST: postDispute } = await import("./deals/[id]/dispute/route");
 const { POST: postConfirm } = await import("./deals/[id]/confirm/route");
+const { POST: postRelease } = await import("./deals/[id]/release/route");
 const { POST: postPrepare } = await import("./bundles/prepare/route");
 const { POST: postRelay } = await import("./bundles/route");
 
-const { acceptText, counterId, counterText, agreeText, deliveredText, verdictText } = await import("@/lib/circle/deals");
+const { acceptText, counterId, counterText, agreeText, deliveredText, takedownText, verdictText } = await import("@/lib/circle/deals");
 const { signingText } = await import("@/lib/circle/listings");
 const { getAdapters } = await import("@/lib/data/adapters");
 
@@ -39,6 +43,8 @@ const json = async <T>(res: Response): Promise<{ status: number; data: T }> => (
 });
 const post = (url: string, body: unknown) =>
   new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const del = (url: string, body: unknown) =>
+  new Request(url, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 const seller = privateKeyToAccount(generatePrivateKey());
@@ -49,7 +55,7 @@ const accounts = new Map(
 );
 
 let nonce = 1;
-const makeListing = async (overrides: Partial<Listing> = {}) => {
+const makeListing = async (overrides: Partial<Listing> = {}, extraBody: Record<string, unknown> = {}) => {
   const now = Math.floor(Date.now() / 1000);
   const listing: Listing = {
     seller: seller.address,
@@ -68,9 +74,9 @@ const makeListing = async (overrides: Partial<Listing> = {}) => {
   };
   const signature = await seller.signMessage({ message: signingText(listing) });
   const res = await json<{ id: string; sequenceNumber: number }>(
-    await postListing(post("http://localhost/api/circle/listings", { ...listing, signature })),
+    await postListing(post("http://localhost/api/circle/listings", { ...listing, signature, ...extraBody })),
   );
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 200, JSON.stringify(res.data));
   return { id: res.data.id, listing };
 };
 
@@ -100,7 +106,7 @@ type PrepareView = {
 
 const findDeal = async (id: string): Promise<DealView | undefined> => {
   const res = await json<{ deals: DealView[] }>(await getDeals());
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 200, JSON.stringify(res.data));
   return res.data.deals.find((d) => d.id === id);
 };
 
@@ -341,6 +347,246 @@ try {
       await postRelay(post("http://localhost/api/circle/bundles", { deals: [id], epoch: 1 })),
     );
     assert.equal(relayRes.status, 503);
+  }
+
+  // 5) One-time code sale: upload encrypted code + key commitment -> voucher validation -> key release -> takedown blocked
+  const mockCircle = "0x0000000000000000000000000000000000000407" as Address;
+  const signPayment = async (amount: bigint, voucherNonce: bigint) => {
+    const v = { epoch: BigInt(1), debtor: buyer.address, creditor: seller.address, cumulative: amount, nonce: voucherNonce };
+    const vsig = await signVoucher(mockCircle, v, buyer);
+    return JSON.parse(Buffer.from(encodeVoucherPayment(mockCircle, v, vsig), "base64").toString("utf8")) as Record<string, unknown>;
+  };
+
+  {
+    const key = `0x${randomBytes(32).toString("hex")}` as Hex;
+    const codeText = "BETA-INVITE-X407-1001";
+    const enc = encryptPayload(Buffer.from(codeText, "utf8"), key);
+    const kComm = keyCommitment(key);
+
+    // Takedown before acceptance succeeds and removes listing from GET /listings.
+    const td = await makeListing(
+      { offer: "Spare beta code", assetType: "beta-invite", assetClass: "C", value: "200000", keyCommitment: kComm, ciphertextHash: enc.ciphertextHash },
+      { encryptedCode: { ciphertext: enc.ciphertext, iv: enc.iv, tag: enc.tag }, key },
+    );
+    const tdSig = await seller.signMessage({ message: takedownText(td.id) });
+    assert.equal((await deleteListing(del(`http://localhost/api/circle/listings/${td.id}`, { signature: tdSig }), ctx(td.id))).status, 200);
+    const afterTd = await json<{ listings: { id: string }[] }>(await getListings(new Request("http://localhost/api/circle/listings")));
+    assert.equal(afterTd.data.listings.some((l) => l.id === td.id), false);
+
+    // Re-listing cleanly after pre-sale takedown works.
+    const { id } = await makeListing(
+      { offer: "Beta invite code", assetType: "beta-invite", assetClass: "C", value: "300000", keyCommitment: kComm, ciphertextHash: enc.ciphertextHash },
+      { encryptedCode: { ciphertext: enc.ciphertext, iv: enc.iv, tag: enc.tag }, key },
+    );
+    const accSig = await buyer.signMessage({ message: acceptText(id, buyer.address) });
+    assert.equal((await postAccept(post(`http://localhost/api/circle/listings/${id}/accept`, { buyer: buyer.address, signature: accSig }), ctx(id))).status, 200);
+
+    // Underpaid voucher is refused (402).
+    const lowPayment = await signPayment(BigInt(100_000), BigInt(1));
+    assert.equal((await postRelease(post(`http://localhost/api/circle/deals/${id}/release`, lowPayment), ctx(id))).status, 402);
+
+    // Valid voucher checks ciphertext and releases decryption key.
+    const validPayment = await signPayment(BigInt(300_000), BigInt(2));
+    const relRes = await json<{ deal: string; key: Hex; ciphertext: Hex; iv: Hex; tag: Hex }>(
+      await postRelease(post(`http://localhost/api/circle/deals/${id}/release`, validPayment), ctx(id)),
+    );
+    assert.equal(relRes.status, 200);
+    assert.equal(relRes.data.key, key);
+    assert.equal(Buffer.from(decryptPayload(relRes.data, relRes.data.key)).toString("utf8"), codeText);
+
+    // Takedown after key release MUST fail (409) and never cancel the deal.
+    const postReleaseTdSig = await seller.signMessage({ message: takedownText(id) });
+    assert.equal((await deleteListing(del(`http://localhost/api/circle/listings/${id}`, { signature: postReleaseTdSig }), ctx(id))).status, 409);
+
+    // Same code (or re-encrypted identical plaintext) cannot be sold twice.
+    const now = Math.floor(Date.now() / 1000);
+    const dupListing: Listing = {
+      seller: seller.address, offer: "Dup code", assetType: "beta-invite", assetClass: "C", want: "data-feed-oracle",
+      value: "300000", terms: "dup", expiresAt: now + 3600, discountBps: 0, acceptPayment: "barter", discoverable: true,
+      nonce: nonce++, keyCommitment: kComm, ciphertextHash: enc.ciphertextHash,
+    };
+    const dupSig = await seller.signMessage({ message: signingText(dupListing) });
+    assert.equal((await postListing(post("http://localhost/api/circle/listings", { ...dupListing, signature: dupSig }))).status, 409);
+
+    const key2 = `0x${randomBytes(32).toString("hex")}` as Hex;
+    const enc2 = encryptPayload(Buffer.from(codeText, "utf8"), key2);
+    const dupPlain: Listing = { ...dupListing, nonce: nonce++, keyCommitment: keyCommitment(key2), ciphertextHash: enc2.ciphertextHash };
+    const dupPlainSig = await seller.signMessage({ message: signingText(dupPlain) });
+    assert.equal(
+      (await postListing(post("http://localhost/api/circle/listings", { ...dupPlain, signature: dupPlainSig, encryptedCode: enc2, key: key2 }))).status,
+      409,
+    );
+
+    // Buyer confirms -> bundle prepare succeeds.
+    const confirmSig = await buyer.signMessage({ message: verdictText("confirm", id) });
+    assert.equal((await postConfirm(post(`http://localhost/api/circle/deals/${id}/confirm`, { signature: confirmSig }), ctx(id))).status, 200);
+    assert.equal((await postPrepare(post("http://localhost/api/circle/bundles/prepare", { deals: [id] }))).status, 200);
+  }
+
+  // 6) One-time code: missing ciphertext refuses key release; exclusive parallel refute ("code already used") blocks payment & reuse.
+  {
+    const keyMissing = `0x${randomBytes(32).toString("hex")}` as Hex;
+    const encMissing = encryptPayload(Buffer.from("GIFT-MISSING-CT", "utf8"), keyMissing);
+    const noCt = await makeListing({
+      offer: "Gift card without ciphertext upload", assetType: "gift-card-code", assetClass: "C",
+      value: "250000", keyCommitment: keyCommitment(keyMissing), ciphertextHash: encMissing.ciphertextHash,
+    });
+    const accNoCt = await buyer.signMessage({ message: acceptText(noCt.id, buyer.address) });
+    assert.equal((await postAccept(post(`http://localhost/api/circle/listings/${noCt.id}/accept`, { buyer: buyer.address, signature: accNoCt }), ctx(noCt.id))).status, 200);
+    const relNoCt = await postRelease(post(`http://localhost/api/circle/deals/${noCt.id}/release`, await signPayment(BigInt(250_000), BigInt(3))), ctx(noCt.id));
+    assert.equal(relNoCt.status, 409);
+
+    const key = `0x${randomBytes(32).toString("hex")}` as Hex;
+    const enc = encryptPayload(Buffer.from("GIFT-ALREADY-USED-99", "utf8"), key);
+    const { id } = await makeListing(
+      { offer: "Gift card code", assetType: "gift-card-code", assetClass: "C", value: "400000", keyCommitment: keyCommitment(key), ciphertextHash: enc.ciphertextHash },
+      { encryptedCode: { ciphertext: enc.ciphertext, iv: enc.iv, tag: enc.tag }, key },
+    );
+    const accSig = await buyer.signMessage({ message: acceptText(id, buyer.address) });
+    assert.equal((await postAccept(post(`http://localhost/api/circle/listings/${id}/accept`, { buyer: buyer.address, signature: accSig }), ctx(id))).status, 200);
+    assert.equal((await postRelease(post(`http://localhost/api/circle/deals/${id}/release`, await signPayment(BigInt(400_000), BigInt(4))), ctx(id))).status, 200);
+
+    // Parallel refute race: two simultaneous refutes -> exactly one 200 and one 409.
+    const refuteSig = await buyer.signMessage({ message: verdictText("dispute", id) });
+    const [r1, r2] = await Promise.all([
+      postDispute(post(`http://localhost/api/circle/deals/${id}/dispute`, { signature: refuteSig, reason: "code already used" }), ctx(id)),
+      postDispute(post(`http://localhost/api/circle/deals/${id}/dispute`, { signature: refuteSig, reason: "code already used" }), ctx(id)),
+    ]);
+    assert.deepEqual([r1.status, r2.status].sort(), [200, 409]);
+
+    // Confirm cannot withdraw a refuted code; bundles/prepare refuses (409).
+    const confirmSig = await buyer.signMessage({ message: verdictText("confirm", id) });
+    assert.equal((await postConfirm(post(`http://localhost/api/circle/deals/${id}/confirm`, { signature: confirmSig }), ctx(id))).status, 409);
+    assert.equal((await postPrepare(post("http://localhost/api/circle/bundles/prepare", { deals: [id] }))).status, 409);
+  }
+
+  // 7) License / file sale with Merkle root + sealed key + cheating proofs (bad file Merkle proof & bad sealed key).
+  {
+    const fileData = Uint8Array.from(Buffer.from("L0".repeat(128) + "L1".repeat(128) + "L2".repeat(64), "utf8"));
+    const tree = merkleTree(fileData, 256);
+
+    // 7a) Happy path: valid sealed key + matching file -> false cheating proof rejected -> confirm -> bundle prepared.
+    {
+      const key = `0x${randomBytes(32).toString("hex")}` as Hex;
+      const enc = encryptPayload(fileData, key);
+      const { id } = await makeListing({
+        offer: "Dataset license v1", assetType: "dataset", assetClass: "D", value: "600000",
+        fileRoot: tree.root, fileSize: tree.size, chunkSize: 256, keyCommitment: keyCommitment(key), ciphertextHash: enc.ciphertextHash,
+      });
+      const sealPair = generateSealKeypair();
+      const accSig = await buyer.signMessage({ message: acceptText(id, buyer.address, undefined, sealPair.publicKey) });
+      assert.equal(
+        (await postAccept(post(`http://localhost/api/circle/listings/${id}/accept`, { buyer: buyer.address, buyerSealPub: sealPair.publicKey, signature: accSig }), ctx(id))).status,
+        200,
+      );
+      const sealedKey = sealKey(key, sealPair.publicKey);
+      const delivSig = await seller.signMessage({ message: deliveredText(id, "vault://dataset-v1", sealedKey, enc.ciphertextHash) });
+      assert.equal(
+        (await postDelivered(post(`http://localhost/api/circle/deals/${id}/delivered`, {
+          evidence: "vault://dataset-v1", sealedKey, ciphertextHash: enc.ciphertextHash,
+          encryptedFile: { ciphertext: enc.ciphertext, iv: enc.iv, tag: enc.tag }, signature: delivSig,
+        }), ctx(id))).status,
+        200,
+      );
+
+      // Buyer unseals key, decrypts file, and verifies Merkle root; false dispute is rejected (409).
+      const gotKey = unsealKey(sealedKey, sealPair.privateKey);
+      assert.equal(merkleTree(decryptPayload(enc, gotKey), 256).root, tree.root);
+      const dispSig = await buyer.signMessage({ message: verdictText("dispute", id) });
+      assert.equal(
+        (await postDispute(post(`http://localhost/api/circle/deals/${id}/dispute`, {
+          signature: dispSig,
+          proof: { kind: "merkle-mismatch", buyerSealPriv: sealPair.privateKey, chunkIndex: 1, merkleProof: tree.proof(1) },
+        }), ctx(id))).status,
+        409,
+      );
+      const confSig = await buyer.signMessage({ message: verdictText("confirm", id) });
+      assert.equal((await postConfirm(post(`http://localhost/api/circle/deals/${id}/confirm`, { signature: confSig }), ctx(id))).status, 200);
+      assert.equal((await postPrepare(post("http://localhost/api/circle/bundles/prepare", { deals: [id] }))).status, 200);
+    }
+
+    // 7b) Tampered delivered file -> buyer produces Merkle proof of cheating -> deal disputed -> bundles/prepare refuses (nothing paid).
+    {
+      const key = `0x${randomBytes(32).toString("hex")}` as Hex;
+      const tampered = Uint8Array.from(fileData);
+      tampered[300] ^= 0x55;
+      const encBad = encryptPayload(tampered, key);
+      const badTree = merkleTree(tampered, 256);
+      const { id } = await makeListing({
+        offer: "Tampered dataset", assetType: "dataset", assetClass: "D", value: "600000",
+        fileRoot: tree.root, fileSize: tree.size, chunkSize: 256, keyCommitment: keyCommitment(key), ciphertextHash: encBad.ciphertextHash,
+      });
+      const sealPair = generateSealKeypair();
+      const accSig = await buyer.signMessage({ message: acceptText(id, buyer.address, undefined, sealPair.publicKey) });
+      assert.equal(
+        (await postAccept(post(`http://localhost/api/circle/listings/${id}/accept`, { buyer: buyer.address, buyerSealPub: sealPair.publicKey, signature: accSig }), ctx(id))).status,
+        200,
+      );
+      const sealedKey = sealKey(key, sealPair.publicKey);
+      const delivSig = await seller.signMessage({ message: deliveredText(id, "vault://bad-dataset", sealedKey, encBad.ciphertextHash) });
+      assert.equal(
+        (await postDelivered(post(`http://localhost/api/circle/deals/${id}/delivered`, {
+          evidence: "vault://bad-dataset", sealedKey, ciphertextHash: encBad.ciphertextHash,
+          encryptedFile: { ciphertext: encBad.ciphertext, iv: encBad.iv, tag: encBad.tag }, signature: delivSig,
+        }), ctx(id))).status,
+        200,
+      );
+
+      const dispSig = await buyer.signMessage({ message: verdictText("dispute", id) });
+      const dispRes = await json<{ cheatingProved: boolean; reason: string }>(
+        await postDispute(post(`http://localhost/api/circle/deals/${id}/dispute`, {
+          signature: dispSig,
+          proof: {
+            kind: "merkle-mismatch",
+            buyerSealPriv: sealPair.privateKey,
+            chunkIndex: 1,
+            chunk: `0x${Buffer.from(badTree.chunks[1]!).toString("hex")}`,
+            merkleProof: badTree.proof(1),
+          },
+        }), ctx(id)),
+      );
+      assert.equal(dispRes.status, 200);
+      assert.equal(dispRes.data.cheatingProved, true);
+      assert.equal(dispRes.data.reason, "merkle_root_mismatch");
+      assert.equal((await postPrepare(post("http://localhost/api/circle/bundles/prepare", { deals: [id] }))).status, 409);
+    }
+
+    // 7c) Seller seals a different key than keyCommitment -> key-mismatch cheating proof -> deal disputed -> nothing paid.
+    {
+      const key = `0x${randomBytes(32).toString("hex")}` as Hex;
+      const wrongKey = `0x${randomBytes(32).toString("hex")}` as Hex;
+      const enc = encryptPayload(fileData, key);
+      const { id } = await makeListing({
+        offer: "Wrong-key dataset", assetType: "dataset", assetClass: "D", value: "600000",
+        fileRoot: tree.root, fileSize: tree.size, chunkSize: 256, keyCommitment: keyCommitment(key), ciphertextHash: enc.ciphertextHash,
+      });
+      const sealPair = generateSealKeypair();
+      const accSig = await buyer.signMessage({ message: acceptText(id, buyer.address, undefined, sealPair.publicKey) });
+      assert.equal(
+        (await postAccept(post(`http://localhost/api/circle/listings/${id}/accept`, { buyer: buyer.address, buyerSealPub: sealPair.publicKey, signature: accSig }), ctx(id))).status,
+        200,
+      );
+      const wrongSealed = sealKey(wrongKey, sealPair.publicKey);
+      const delivSig = await seller.signMessage({ message: deliveredText(id, "vault://wrong-key", wrongSealed, enc.ciphertextHash) });
+      assert.equal(
+        (await postDelivered(post(`http://localhost/api/circle/deals/${id}/delivered`, {
+          evidence: "vault://wrong-key", sealedKey: wrongSealed, ciphertextHash: enc.ciphertextHash, signature: delivSig,
+        }), ctx(id))).status,
+        200,
+      );
+
+      const dispSig = await buyer.signMessage({ message: verdictText("dispute", id) });
+      const dispRes = await json<{ cheatingProved: boolean; reason: string }>(
+        await postDispute(post(`http://localhost/api/circle/deals/${id}/dispute`, {
+          signature: dispSig,
+          proof: { kind: "key-mismatch", buyerSealPriv: sealPair.privateKey },
+        }), ctx(id)),
+      );
+      assert.equal(dispRes.status, 200);
+      assert.equal(dispRes.data.cheatingProved, true);
+      assert.equal(dispRes.data.reason, "key_commitment_mismatch");
+      assert.equal((await postPrepare(post("http://localhost/api/circle/bundles/prepare", { deals: [id] }))).status, 409);
+    }
   }
 
   console.log("marketplace e2e ok");

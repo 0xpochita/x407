@@ -29,12 +29,17 @@ export type Listing = {
   nonce: number;
   cashbackBps?: number; // paid back to the buyer by the seller
   searchShareBps?: number; // part of the discount that goes to whoever found the match
+  keyCommitment?: Hex; // keccak256(decryptionKey) for encrypted code or sealed file/license delivery
+  ciphertextHash?: Hex; // keccak256(ciphertext) of the encrypted payload
+  fileRoot?: Hex; // Merkle root (0x00 leaf / 0x01 node prefix) of a delivered file/license
+  fileSize?: number; // signed byte length of the delivered file/license
+  chunkSize?: number; // Merkle chunk size in bytes (default 1024)
 };
 export type Signed = Listing & { id: string; signature: string };
 
 const FIELDS = ["seller", "offer", "assetType", "assetClass", "want", "value", "terms", "expiresAt", "discountBps", "acceptPayment", "discoverable", "nonce"] as const;
 // Signed only when present, so listings without them keep the same id.
-const OPTIONAL = ["cashbackBps", "searchShareBps"] as const;
+const OPTIONAL = ["cashbackBps", "searchShareBps", "keyCommitment", "ciphertextHash", "fileRoot", "fileSize", "chunkSize"] as const;
 
 /** Fields in a fixed order, so signer and verifier hash the same bytes. */
 export const canonical = (l: Listing) => JSON.stringify(Object.fromEntries([...FIELDS, ...OPTIONAL.filter((f) => l[f] !== undefined)].map((f) => [f, l[f]])));
@@ -76,10 +81,26 @@ export function parseListing(raw: Record<string, unknown>, now: number): Listing
   if (!kind.ok) throw bad(`${assetType}: ${kind.reason}`);
   const assetClass = one("assetClass", ASSET_CLASSES);
   const discountBps = int("discountBps", 0, 5000);
-  const extra: Pick<Listing, "cashbackBps" | "searchShareBps"> = {};
+  const hex32 = (name: string) => {
+    const v = raw[name];
+    if (typeof v !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(v)) throw bad(`${name} must be a 32-byte hex string`);
+    return v.toLowerCase() as Hex;
+  };
+  const extra: Pick<Listing, "cashbackBps" | "searchShareBps" | "keyCommitment" | "ciphertextHash" | "fileRoot" | "fileSize" | "chunkSize"> = {};
   if (raw.cashbackBps !== undefined) extra.cashbackBps = int("cashbackBps", 0, 5000);
   // The finder is paid out of the discount, never on top of it.
   if (raw.searchShareBps !== undefined) extra.searchShareBps = int("searchShareBps", 0, Math.min(MAX_SEARCH_SHARE_BPS, discountBps));
+  if (raw.keyCommitment !== undefined) extra.keyCommitment = hex32("keyCommitment");
+  if (raw.ciphertextHash !== undefined) extra.ciphertextHash = hex32("ciphertextHash");
+  if (raw.fileRoot !== undefined || raw.fileSize !== undefined) {
+    if (raw.fileRoot === undefined || raw.fileSize === undefined) throw bad("fileRoot and fileSize must both be provided together");
+    extra.fileRoot = hex32("fileRoot");
+    extra.fileSize = int("fileSize", 0, Number.MAX_SAFE_INTEGER);
+  }
+  if (raw.chunkSize !== undefined) {
+    if (extra.fileRoot === undefined) throw bad("chunkSize requires fileRoot and fileSize");
+    extra.chunkSize = int("chunkSize", 1, 1_048_576);
+  }
   return {
     seller,
     offer: text("offer", 80),
