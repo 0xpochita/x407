@@ -307,7 +307,7 @@ export function MarketGrid() {
       )}
 
       <p className="mt-3 text-xs text-muted">
-        {live && circle ? `Read live from x407.offer/want ENS records and /api/circle/listings (${circle.assetTypes.summary.total} asset types in classes A–E). Tick two HTS offers from different teams to propose an atomic barter.` : "Read live from x407.offer and x407.want ENS records. Tick two HTS offers from different teams to propose an atomic barter."}
+        {live && circle ? `Read live from x407.offer/want ENS records and /api/circle/listings (${circle.assetTypes.summary.total} asset types in classes A–E). Tick two HTS offers from different teams to log a barter proposal.` : "Read live from x407.offer and x407.want ENS records. Tick two HTS offers from different teams to log a barter proposal."}
       </p>
 
       {refreshing && shown.length === 0 ? (
@@ -507,18 +507,18 @@ function Signing({ stage, setStage, a, b }: { stage: Stage; setStage: (s: Stage)
   if (stage === "draft")
     return (
       <button onClick={() => setStage("scheduled")} className="h-9 w-full rounded-lg bg-fg text-sm font-medium text-bg hover:brightness-110">
-        Create scheduled transaction
+        Simulate barter signing
       </button>
     );
   if (stage === "executed")
     return (
       <div className="rounded-lg bg-ok-soft px-3 py-2 text-xs text-ok">
-        Executed atomically. All legs settled in one transaction. <TxLink tx="stub-simulated" />
+        Simulated: every leg shown as settled. No transaction was sent. <TxLink tx="stub-simulated" />
       </div>
     );
   return (
     <div className="space-y-2">
-      <div className="text-xs text-muted">ScheduleCreate 0.0.5123777 · expires in 30 min · all legs run together or not at all</div>
+      <div className="text-xs text-muted">Simulated in mock mode · no transaction is created · both parties sign below</div>
       <div className="grid grid-cols-2 gap-2">
         <button disabled={stage !== "scheduled"} onClick={() => setStage("signedA")} className="h-9 rounded-lg border border-line text-sm font-medium hover:bg-surface disabled:border-ok disabled:text-ok">
           {stage === "scheduled" ? `Sign as ${a}` : `${a} signed`}
@@ -664,7 +664,7 @@ function ListingDialog({
                 [
                   ["Price", d ? `${formatUsdUnits(d.price)} mUSD` : c ? `${formatUsdUnits(c.value)} mUSD` : l.priceHbar !== undefined ? <Hbar n={l.priceHbar} /> : "—"],
                   [d ? "Buyer" : c ? "Wants" : "Quantity", d ? shortAddress(d.buyer) : c ? c.want : l.amount !== undefined ? `× ${l.amount}` : l.kind === "service" ? "per call" : "—"],
-                  ["Settles via", (c ?? d) ? classDesc ?? c?.acceptPayment ?? "Circle bundle" : l.kind === "service" ? "x402" : "Scheduled tx"],
+                  ["Settles via", (c ?? d) ? classDesc ?? c?.acceptPayment ?? "Circle bundle" : l.kind === "service" ? "x402" : "Proposal only"],
                 ] as [string, React.ReactNode][]
               ).map(([k, v]) => (
                 <div key={k} className="rounded-xl bg-surface-2 p-3">

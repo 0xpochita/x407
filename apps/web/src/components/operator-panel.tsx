@@ -283,7 +283,7 @@ export function OperatorPanel() {
               );
             })}
           </ul>
-          {closed && <p className="border-t border-line px-4 py-3 text-xs text-muted">GET /credit/bill/:label now answers 402. Repayments are verified on the mirror node before they are marked repaid.</p>}
+          {closed && <p className="border-t border-line px-4 py-3 text-xs text-muted">GET /api/credit/bill/:label now answers 402. Repayments are verified on the mirror node before they are marked repaid.</p>}
         </section>
 
         <section className="rounded-2xl border border-line bg-panel p-4">

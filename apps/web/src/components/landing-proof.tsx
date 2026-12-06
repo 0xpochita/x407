@@ -751,7 +751,7 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
             exact HBAR
           </text>
           <text y="14" textAnchor="middle" className="fill-[#777] text-[10px]">
-            Blocky402 instant
+            via Blocky402
           </text>
         </g>
 
@@ -792,7 +792,7 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
         </button>
         <div className="min-w-0 flex-1 truncate" aria-live="polite">
           <span className="text-[#999]">&gt; [{isCredit ? "01" : "02"}/02] </span>
-          {isCredit ? "x407-credit · settles via barter circle" : "exact HBAR · Blocky402 instant settlement"}
+          {isCredit ? "x407-credit · settles via barter circle" : "exact HBAR · settled through the Blocky402 facilitator"}
         </div>
         <div className="flex items-center gap-2">
           <code className="hidden min-w-0 max-w-full truncate text-[11px] text-[#555] md:inline">curl -i https://x407-live.vercel.app/api/demo/dual</code>

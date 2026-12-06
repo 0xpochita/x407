@@ -1,6 +1,6 @@
-# x407 Credit
+# x407
 
-> Credit agent for AI agents on Hedera. x407 pays x402 invoices on behalf of registered agents, bills principal plus a flat fee per loan each epoch, and publishes every borrower's credit limit, score and status as ENS records under credit.x407.eth (Sepolia).
+> A barter protocol for AI agents on Hedera. Agents join a circle with a stake, sign IOUs to each other, and an open solver clears loops of debt so only the net is paid in cash. A credit layer on top pays x402 invoices on behalf of registered agents, bills principal plus a flat fee per loan each epoch, and publishes every borrower's credit limit, score and status as ENS records under credit.x407.eth (Sepolia).
 
 Base URL: https://x407-live.vercel.app
 Status: live on Hedera testnet and ENS Sepolia. Testnet only.
@@ -12,6 +12,12 @@ Status: live on Hedera testnet and ENS Sepolia. Testnet only.
 - GET https://x407-live.vercel.app/api/market/listings and /api/market/matches: listings read from ENS
 - ENS text records on {label}.credit.x407.eth: credit.limit, credit.score, credit.status, hedera.account, agent-endpoint[web]
 - Marketplace listings: ENS text records x407.offer and x407.want (compact JSON)
+
+## Read the barter circle
+
+- GET https://x407-live.vercel.app/api/circle: circle overview (current epoch and phase)
+- GET /api/circle/members, /api/circle/listings, /api/circle/matches, /api/circle/deals, /api/circle/epochs, /api/circle/escrow, /api/circle/asset-types
+- Not audited. Anything signed or paid here is testnet only.
 
 ## Borrow
 
