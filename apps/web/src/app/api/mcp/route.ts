@@ -13,6 +13,16 @@ import { agents, findAgent } from "@/lib/mock";
 
 const PROTOCOL_VERSION = "2024-11-05";
 
+const READ_TOOLS = [
+  { name: "circle_state", path: "/api/circle", parameter: undefined },
+  { name: "epoch_report", path: "/api/circle/epochs/", parameter: "epoch" },
+  { name: "list_listings", path: "/api/circle/listings", parameter: undefined },
+  { name: "list_matches", path: "/api/circle/matches", parameter: undefined },
+  { name: "get_appraisal", path: "/api/appraisals/", parameter: "id" },
+  { name: "list_escrow_deals", path: "/api/circle/escrow", parameter: undefined },
+] as const;
+const READ_DESCRIPTORS = READ_TOOLS.map(({name, parameter}) => ({ name, description: `Read x407 ${name.replaceAll("_", " ")}.`, inputSchema: { type: "object", properties: parameter ? { [parameter]: { type: "integer", minimum: 1 } } : {}, ...(parameter ? { required: [parameter] } : {}), additionalProperties: false } }));
+
 const TOOLS = [
   {
     name: "check_credit",
@@ -89,6 +99,7 @@ const TOOLS = [
     },
   },
 ] as const;
+const ALL_TOOLS = [...TOOLS, ...READ_DESCRIPTORS];
 
 type JsonRpcRequest = {
   jsonrpc?: string;
@@ -274,7 +285,7 @@ async function handleRpcMessage(msg: JsonRpcRequest, reqUrl: string, borrowerKey
     case "ping":
       return rpcOk(msg.id, {});
     case "tools/list":
-      return rpcOk(msg.id, { tools: TOOLS });
+      return rpcOk(msg.id, { tools: ALL_TOOLS });
     case "tools/call": {
       const params = msg.params ?? {};
       const toolName = typeof params.name === "string" ? params.name : "";
@@ -282,6 +293,18 @@ async function handleRpcMessage(msg: JsonRpcRequest, reqUrl: string, borrowerKey
         params.arguments && typeof params.arguments === "object"
           ? (params.arguments as Record<string, unknown>)
           : {};
+      const read = READ_TOOLS.find((item) => item.name === toolName);
+      if (read) {
+        const value = read.parameter ? args[read.parameter] : undefined;
+        if (read.parameter && (!Number.isSafeInteger(value) || Number(value) < 1)) return rpcOk(msg.id, toolResult({error: `${read.parameter} must be a positive integer`}, true));
+        try {
+          const response = await fetch(new URL(read.path + (read.parameter ? String(value) : ""), reqUrl));
+          const payload = await response.json();
+          return rpcOk(msg.id, toolResult(payload, !response.ok));
+        } catch {
+          return rpcOk(msg.id, toolResult({error: "Read request failed"}, true));
+        }
+      }
       if (toolName === "check_credit") {
         return rpcOk(msg.id, await handleCheckCredit(args));
       }
@@ -304,7 +327,7 @@ export function GET() {
     version: "0.1.0",
     protocolVersion: PROTOCOL_VERSION,
     mode: process.env.X407_DATA === "live" ? "live" : "mock",
-    tools: TOOLS.map((t) => t.name),
+    tools: ALL_TOOLS.map((t) => t.name),
   });
 }
 

@@ -13,12 +13,21 @@ export function circleAddress(): Address {
 }
 export const publicClient = () => createPublicClient({ chain, transport: http(rpc()) });
 
+export function unwrapVoucherPayload(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const outer = raw as Record<string, unknown>;
+  if (!outer.payload || typeof outer.payload !== 'object' || Array.isArray(outer.payload)) return raw;
+  const accepted = outer.accepted as Record<string, unknown> | undefined;
+  if (outer.x402Version !== 2 || !accepted || accepted.scheme !== 'x407-credit' || accepted.network !== 'eip155:296') return raw;
+  return outer.payload;
+}
+
 function input(body: Record<string, unknown>) {
   const r = body.paymentRequirements;
   if (!r || typeof r !== "object" || Array.isArray(r)) throw new EngineError("Invalid payment requirements", 400);
   const req = r as Record<string, unknown>;
   if (req.scheme !== "x407-credit" || req.network !== "eip155:296" || typeof req.amount !== "string" || !/^[1-9]\d{0,77}$/.test(req.amount) || typeof req.payTo !== "string" || !isAddress(req.payTo) || typeof req.asset !== "string" || !isAddress(req.asset)) throw new EngineError("Invalid credit requirements", 400);
-  return { payment: body.paymentPayload, terms: { circle: circleAddress(), seller: req.payTo, token: req.asset, amount: req.amount, resource: "https://x407.invalid/" } };
+  return { payment: unwrapVoucherPayload(body.paymentPayload), terms: { circle: circleAddress(), seller: req.payTo, token: req.asset, amount: req.amount, resource: "https://x407.invalid/" } };
 }
 export async function verifyCredit(body: Record<string, unknown>) {
   const { payment, terms } = input(body);
