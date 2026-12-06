@@ -32,4 +32,14 @@ Status: live on Hedera testnet and ENS Sepolia. Testnet only.
 
 - ENS: agent.credit.x407.eth (ENSIP-25, ENSIP-26)
 - ERC-8004 IdentityRegistry on Hedera testnet: 0x8004A818BFB912233c491871b3d84c89A494BD9e (agent id 353)
-- MCP server: https://x407-live.vercel.app/api/mcp with tools check_credit, request_credit (needs invoiceId and the x-borrower-key header), find_offers
+- MCP console (humans: tool catalog, safe read-only runs, connection snippets): https://x407-live.vercel.app/mcp
+- MCP server (JSON-RPC 2.0 HTTP endpoint for clients): https://x407-live.vercel.app/api/mcp with 9 tools:
+  - check_credit (read-only; input: name)
+  - request_credit (writes/pays; inputs: borrower, invoiceId, paymentRequirements; needs x-borrower-key header in live mode)
+  - find_offers (read-only; optional inputs: kind, token, query)
+  - circle_state (read-only)
+  - epoch_report (read-only; input: epoch)
+  - list_listings (read-only)
+  - list_matches (read-only)
+  - get_appraisal (read-only; input: id)
+  - list_escrow_deals (read-only)

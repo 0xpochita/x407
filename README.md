@@ -110,8 +110,8 @@ x407 combines on-chain clearing on Hedera with a public credit bureau on ENS:
 - **x402 facilitator**: `x407-credit` scheme on `eip155:296` and HBAR `exact` on `hedera:testnet` through Blocky402
 - **ENS credit bureau**: limit, score and status records under `credit.x407.eth`, written by an agent key limited to three keys
 - **LLM credit officer and sandboxed appraiser**: JSON proposals clamped by code guardrails, input and output hashes on HCS
-- **Agent access**: JSON API, `/llms.txt`, an HTTP MCP server with 9 tools and a local stdio bridge
-- **Console**: dashboard, live network canvas, market with wallet signing, HCS ledger and operator view
+- **Agent access**: JSON API, `/llms.txt`, an HTTP MCP server (`/api/mcp` for clients) + `/mcp` console (tool catalog, read-only runs, connection snippets), and a local stdio bridge
+- **Console**: landing page (animated barter circle walkthrough, live chain-read clearing proof panel, layer stack diagram), `/mcp`, dashboard, live network canvas, market with wallet signing, HCS ledger and operator view
 
 ---
 
@@ -128,7 +128,7 @@ x407 combines on-chain clearing on Hedera with a public credit bureau on ENS:
 | EVM client | viem |
 | Solver | TypeScript cycle search (`@x407/solver`) |
 | AI | LLM credit officer and appraiser, Sandscale isolated sandbox |
-| Agent interface | `@x407/sdk`, `@x407/mcp`, `/api/mcp` |
+| Agent interface | `@x407/sdk`, `@x407/mcp`, `/api/mcp` (clients), `/mcp` (console) |
 | Monorepo | pnpm workspaces, Husky, GitHub Actions |
 
 ---
@@ -293,7 +293,7 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm dev
 ```
 
-Open `http://localhost:3000` (port `3000`). The template defaults to mock mode (`X407_DATA=mock`); use testnet credentials only for a live build. Keep `.env.local` private and never commit keys.
+Open `http://localhost:3000` (port `3000`). The landing page shows an animated barter circle walkthrough, a live clearing proof panel read from the chain, and a layer stack diagram (`/`), with `/mcp` for interactive read-only MCP runs. Every route sends security headers and a `Content-Security-Policy` from [`csp.ts`](apps/web/src/lib/security/csp.ts) and [`next.config.ts`](apps/web/next.config.ts) (no `unsafe-eval` in production, `connect-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`); `script-src` still allows `'unsafe-inline'` because Next.js partial prerendering (`cacheComponents`) is incompatible with per-request nonces (see [docs/SECURITY.md](docs/SECURITY.md)). The template defaults to mock mode (`X407_DATA=mock`); use testnet credentials only for a live build. Keep `.env.local` private and never commit keys.
 
 ### Smart Contracts
 
@@ -574,7 +574,7 @@ const paidFetch = wrapFetchWithPayment(fetch, client);
 
 ### MCP server
 
-Production exposes 9 tools over HTTP JSON-RPC at `/api/mcp` (`check_credit`, `request_credit`, `find_offers`, plus 6 circle/market read tools: `circle_state`, `epoch_report`, `list_listings`, `list_matches`, `get_appraisal`, `list_escrow_deals`), and [`packages/mcp`](packages/mcp/src/server.ts) provides a local stdio bridge (`node packages/mcp/dist/cli.js`) with signing tools off by default (`X407_ALLOW_SIGNING=1` enables `sign_voucher` and `create_listing`; `X407_ALLOW_OUTFLOWS=1` also enables `join` and `settle`):
+Production exposes 9 tools over HTTP JSON-RPC at `/api/mcp` for MCP clients (`check_credit`, `request_credit`, `find_offers`, plus 6 circle/market read tools: `circle_state`, `epoch_report`, `list_listings`, `list_matches`, `get_appraisal`, `list_escrow_deals`), alongside the human-facing `/mcp` console (live tool catalog, safe read-only tool runs, copyable HTTP/stdio/client config snippets, and `/llms.txt` link). [`packages/mcp`](packages/mcp/src/server.ts) provides a local stdio bridge (`node packages/mcp/dist/cli.js`) with signing tools off by default (`X407_ALLOW_SIGNING=1` enables `sign_voucher` and `create_listing`; `X407_ALLOW_OUTFLOWS=1` also enables `join` and `settle`):
 
 ```sh
 claude mcp add --transport http x407 https://x407-live.vercel.app/api/mcp
@@ -638,7 +638,8 @@ Not built, or not yet deployed to the main live circle:
 - [x] ENS Sepolia: `x407.eth`, `credit.x407.eth`, EAC limited to three keys, limit updates, prune
 - [x] HCS audit log with `external-revenue` and `internal-ledger` streams
 - [x] LLM credit officer and sandboxed LLM appraiser with hashes on HCS
-- [x] HTTP MCP server (9 tools) and local stdio bridge
+- [x] HTTP MCP server (9 tools), `/mcp` console, and local stdio bridge
+- [x] Security headers and `Content-Security-Policy` on every web/API route (`script-src` keeps `'unsafe-inline'` for PPR)
 
 ---
 
