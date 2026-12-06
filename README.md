@@ -322,7 +322,7 @@ pnpm demo:load    # 18 members, 200 obligations, gas table
 - Stdio MCP server (after `pnpm build`): `node packages/mcp/dist/cli.js`
 - Appraisal verifier: `node scripts/verify-appraisal.mjs <appraisal-id>`
 
-Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
+Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md); builder feedback: [FEEDBACK.md](FEEDBACK.md).
 
 ### Environment Variables
 
