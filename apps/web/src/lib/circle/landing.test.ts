@@ -81,4 +81,46 @@ assert.equal(landingProof(snap({ report: null }))?.report, null);
 assert.equal(landingProof(snap({ report: { ...snap().report!, totals: { ...snap().report!.totals, gross: "0", cleared: "0", clearedRatio: null } } }))?.report?.ratioPct, null);
 assert.equal(landingProof(snap({ overview: null })), null);
 assert.equal(landingProof(undefined), null);
+
+// When both epoch 207 (organic) and epoch 254 (8-member cycles) are present, landingProof defaults to 207 and keeps 254 in reports.
+const pDual = landingProof(
+  snap({
+    epochs: [
+      { epoch: 254, phase: "Final", gross: "99600000", cleared: "88000000", paid: "11600000", slashed: "0", fromReserve: "0", shortfall: "0", remaining: "0", clearedRatio: 0.8835 },
+      { epoch: 207, phase: "Final", gross: "71500000", cleared: "36500000", paid: "35000000", slashed: "0", fromReserve: "0", shortfall: "0", remaining: "0", clearedRatio: 0.5104 },
+    ],
+    report: {
+      epoch: 254,
+      phase: "Final",
+      totals: { gross: "99600000", cleared: "88000000", paid: "11600000", slashed: "0", fromReserve: "0", shortfall: "0", remaining: "0", clearedRatio: 0.8835 },
+      members: [],
+      edges: [],
+      losses: [],
+      cycles: [],
+    },
+    reports: {
+      207: {
+        epoch: 207,
+        phase: "Final",
+        totals: { gross: "71500000", cleared: "36500000", paid: "35000000", slashed: "0", fromReserve: "0", shortfall: "0", remaining: "0", clearedRatio: 0.5104 },
+        members: [],
+        edges: [],
+        losses: [],
+        cycles: [],
+      },
+      254: {
+        epoch: 254,
+        phase: "Final",
+        totals: { gross: "99600000", cleared: "88000000", paid: "11600000", slashed: "0", fromReserve: "0", shortfall: "0", remaining: "0", clearedRatio: 0.8835 },
+        members: [],
+        edges: [],
+        losses: [],
+        cycles: [],
+      },
+    },
+  }),
+)!;
+assert.equal(pDual.report?.epoch, 207);
+assert.equal(pDual.reports[254]?.epoch, 254);
+assert.deepEqual(pDual.clearedEpochs, [254, 207]);
 console.log("landing ok");

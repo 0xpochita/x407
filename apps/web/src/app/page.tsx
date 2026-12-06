@@ -126,7 +126,7 @@ export default function Landing() {
 
       <section id="proof" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-16">
         <h2 className="text-xs tracking-[0.3em] text-[#555]">LIVE PROOF · HEDERA TESTNET</h2>
-        <p className="mt-2 max-w-xl text-sm text-[#555]">Read on-chain when loaded · latest cleared epoch.</p>
+        <p className="mt-2 max-w-xl text-sm text-[#555]">Read on-chain when loaded · epoch 207 by default; switch to see 254.</p>
         <div className="mt-6">
           <Suspense fallback={<LandingProofSkeleton />}>
             <Proof />

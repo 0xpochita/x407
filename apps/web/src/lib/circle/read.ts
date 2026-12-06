@@ -2,6 +2,7 @@
 import { createPublicClient, decodeEventLog, defineChain, http, type Address, type Hex } from "viem";
 import { EngineError } from "../data/engine";
 import { mirror } from "../data/hedera";
+import { retryRead } from "../data/retry";
 import { circleAbi } from "./abi";
 import { activeEpochs, defaultersOf, edgeJson, MEMBER_STATUS, memberLines, pairsOf, PHASES, totalsOf, type CircleEvent, type Edge } from "./views";
 
@@ -163,6 +164,13 @@ export async function circleSnapshot() {
     ep.epochs.find((e) => BigInt(e.cleared) > BigInt(0) || BigInt(e.slashed) > BigInt(0)) ??
     ep.epochs.find((e) => BigInt(e.gross) > BigInt(0)) ??
     ep.epochs[0];
-  const report = pick && pick.epoch > 0 ? await epochReport(String(pick.epoch), events) : null;
-  return { overview: ov, members: mappedMembers, epochs: ep.epochs, report };
+  const need207 = pick?.epoch !== 207 && ep.epochs.some((e) => e.epoch === 207 && BigInt(e.cleared) > BigInt(0));
+  const report = pick && pick.epoch > 0 ? await retryRead(() => epochReport(String(pick.epoch), events), { attempts: 3, delayMs: 450 }) : null;
+  const report207 = need207
+    ? await retryRead(() => epochReport("207", events), { attempts: 3, delayMs: 450 }).catch(() => null)
+    : null;
+  const reports: Record<number, Awaited<ReturnType<typeof epochReport>>> = {};
+  if (report) reports[report.epoch] = report;
+  if (report207) reports[207] = report207;
+  return { overview: ov, members: mappedMembers, epochs: ep.epochs, report, reports };
 }
