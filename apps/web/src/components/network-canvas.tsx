@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { margin, matches } from "@/lib/credit";
-import { findIn } from "@/lib/data/types";
+import { findIn, formatUsdUnits, resolveCircleAgent, shortAddress } from "@/lib/data/types";
 import type { Agent, LedgerEntry } from "@/lib/mock";
 import { useData } from "./data";
 import { EnsLogo, HederaLogo } from "./brand";
@@ -50,11 +50,47 @@ const describe = (e: LedgerEntry, label: string): { icon: IconName; tone: string
 };
 
 export function NetworkCanvas({ selected, layer, onSelect }: { selected: string; layer: Layer; onSelect: (label: string) => void }) {
-  const { agents, ledger, hcsFees, balance, erc8004 } = useData();
+  const { agents, ledger, hcsFees, balance, erc8004, mode, circle } = useData();
   const children = agents.filter((a) => !a.isSelf);
   const W = PAD * 2 + Math.max(0, children.length - 1) * STEP + Math.max(NODE_W, SELF_W);
   const CX = children.length ? PAD + ((children.length - 1) * STEP + NODE_W) / 2 : W / 2;
   const pairs = matches(agents);
+  const self = findIn(agents, "agent")!;
+
+  const anchorOf = (a: Agent) => {
+    if (a.isSelf) return { x: CX, y: SELF_Y + SELF_H };
+    const idx = children.indexOf(a);
+    return idx >= 0 ? { x: mid(idx), y: CHILD_Y + CHILD_H } : null;
+  };
+
+  type CircleArc = { key: string; from: Agent; to: Agent; title: string; detail: string };
+  const circleArcs: CircleArc[] = [];
+  if (mode === "live" && circle) {
+    const pushArc = (key: string, fromAddr: string, toAddr: string, title: string, amount: string) => {
+      const from = resolveCircleAgent(fromAddr, agents, circle.members);
+      const to = resolveCircleAgent(toAddr, agents, circle.members);
+      if (!from || !to || from === to || !anchorOf(from) || !anchorOf(to)) return;
+      circleArcs.push({
+        key,
+        from,
+        to,
+        title,
+        detail: `${from.isSelf ? "x407" : from.label} → ${to.isSelf ? "x407" : to.label} · ${formatUsdUnits(amount)} mUSD`,
+      });
+    };
+    if (circle.matches.length > 0) {
+      circle.matches.forEach((m, mi) =>
+        m.legs.forEach((l, li) => pushArc(`match:${mi}:${li}`, l.debtor, l.creditor, "Barter match", l.amount)),
+      );
+    } else if (circle.report?.cycles.length) {
+      circle.report.cycles.forEach((c, ci) =>
+        c.members.forEach((addr, i) => {
+          const next = c.members[(i + 1) % c.members.length]!;
+          pushArc(`cycle:${ci}:${i}:${shortAddress(addr)}`, addr, next, `Cleared #${circle.report!.epoch}`, c.amount);
+        }),
+      );
+    }
+  }
   const m = margin(ledger, hcsFees);
   const activity = (label: string) => activityOf(ledger, label);
   const wrap = useRef<HTMLDivElement>(null);
@@ -153,8 +189,6 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
     setGrabbing(false);
   };
 
-  const self = findIn(agents, "agent")!;
-
   return (
     <div ref={wrap} className="relative min-h-[420px] min-w-0 flex-1 bg-bg">
       <div
@@ -192,6 +226,13 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
                   const x2 = mid(children.indexOf(p.buyer));
                   const y = CHILD_Y + CHILD_H;
                   return <path key={p.seller.label + p.buyer.label} d={`M${x1} ${y}C${x1} ${y + 130},${x2} ${y + 130},${x2} ${y + 6}`} stroke="var(--accent)" strokeWidth={1.5} strokeDasharray="5 5" fill="none" markerEnd="url(#arrow)" />;
+                })}
+              {layer === "market" &&
+                circleArcs.map((arc) => {
+                  const a1 = anchorOf(arc.from)!;
+                  const a2 = anchorOf(arc.to)!;
+                  const cy = Math.max(a1.y, a2.y) + 120;
+                  return <path key={arc.key} d={`M${a1.x} ${a1.y}C${a1.x} ${cy},${a2.x} ${cy},${a2.x} ${a2.y + 6}`} stroke="var(--accent)" strokeWidth={1.5} strokeDasharray="5 5" fill="none" markerEnd="url(#arrow)" />;
                 })}
             </svg>
 
@@ -260,6 +301,19 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
                   </div>
                 );
               })}
+            {layer === "market" &&
+              circleArcs.map((arc, i) => {
+                const a1 = anchorOf(arc.from)!;
+                const a2 = anchorOf(arc.to)!;
+                const x = (a1.x + a2.x) / 2;
+                const top = CHILD_Y + CHILD_H + (pairs.length ? 36 : 84) + i * 44;
+                return (
+                  <div key={arc.key} className="absolute -translate-x-1/2 rounded-lg border border-accent/40 bg-accent-soft px-2.5 py-1.5 text-center shadow-sm" style={{ left: x, top }}>
+                    <div className="text-[11px] font-medium text-accent">{arc.title}</div>
+                    <div className="font-mono text-[10px] text-muted">{arc.detail}</div>
+                  </div>
+                );
+              })}
           </div>
         </div>
       </div>
@@ -272,7 +326,7 @@ export function NetworkCanvas({ selected, layer, onSelect }: { selected: string;
             </span>
           ) : (
             <span className="flex items-center gap-2">
-              <span className="w-5 border-t border-dashed border-accent" /> offer → want match, read from ENS records
+              <span className="w-5 border-t border-dashed border-accent" /> {mode === "live" && circle ? "offer → want match & live circle clearing" : "offer → want match, read from ENS records"}
             </span>
           )}
         </div>

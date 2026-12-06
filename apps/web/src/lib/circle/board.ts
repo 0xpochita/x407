@@ -1,6 +1,7 @@
 // Server-only: listings, accepts and handovers on HCS (type "offer", reason = the signed entry as JSON).
 import type { Address } from "viem";
 import { dataMode, getAdapters } from "../data/adapters";
+import type { HcsRecord } from "../data/contracts";
 import { EngineError } from "../data/engine";
 import {
   acceptText, agreeText, counterId, counterText, dealsFrom, deliveredText, handoverText, notReady, offChain, signedBy, verdictText,
@@ -14,8 +15,8 @@ const now = () => Math.floor(Date.now() / 1000);
 const live = () => dataMode() === "live";
 const member = (address: Address) => (live() ? isMember(address) : Promise.resolve(true));
 
-export async function board() {
-  const records = await getAdapters().hcs.read();
+export async function board(prefetched?: HcsRecord[]) {
+  const records = prefetched ?? (await getAdapters().hcs.read());
   const listings: Signed[] = [];
   const entries: Entry[] = [];
   for (const r of records) {
@@ -44,14 +45,14 @@ export async function publish(entry: object) {
   return res.sequenceNumber;
 }
 
-export async function listings(assetType: string | null) {
-  const list = (await board()).open.filter((l) => l.discoverable && (!assetType || l.assetType === assetType));
+export async function listings(assetType: string | null, prefetched?: HcsRecord[]) {
+  const list = (await board(prefetched)).open.filter((l) => l.discoverable && (!assetType || l.assetType === assetType));
   return { decimals: 6, listings: list };
 }
 
-export async function matches(finder?: string) {
+export async function matches(finder?: string, prefetched?: HcsRecord[]) {
   if (finder && !/^0x[0-9a-fA-F]{40}$/.test(finder)) throw new EngineError("finder must be an EVM address");
-  const rings = matchListings((await board()).open.filter((l) => l.discoverable));
+  const rings = matchListings((await board(prefetched)).open.filter((l) => l.discoverable));
   return { decimals: 6, matches: rings.map((ring) => ({ size: ring.length, listings: ring.map((l) => l.id), legs: legsOf(ring, finder) })) };
 }
 

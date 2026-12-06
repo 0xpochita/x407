@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { Fragment } from "react";
+import { isOnChainTx } from "@/lib/data/types";
 import { hashscan, type Agent, type Status } from "@/lib/mock";
 import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
@@ -19,6 +20,7 @@ export function Hbar({ n, sign = "" }: { n: number; sign?: string }) {
 }
 
 export const shortTx = (tx: string) => {
+  if (tx.startsWith("0x") && tx.length > 12) return `${tx.slice(0, 6)}…${tx.slice(-4)}`;
   const [acc, ts] = tx.split("@");
   return `${acc}@${ts.slice(0, 6)}…`;
 };
@@ -61,7 +63,7 @@ export function Chip({ children, dot, mono = true }: { children: React.ReactNode
 
 export function TxLink({ tx }: { tx: string }) {
   // Messages without a transaction and stub ids are never shown as on-chain proof.
-  if (!tx.includes("@")) return <span className="font-mono text-[11px] text-muted">{tx ? "stub, not on-chain" : "HCS message"}</span>;
+  if (!isOnChainTx(tx)) return <span className="font-mono text-[11px] text-muted">{tx ? "stub, not on-chain" : "HCS message"}</span>;
   return (
     <a href={hashscan(tx)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-[11px] text-muted underline-offset-2 hover:text-fg hover:underline">
       {shortTx(tx)}

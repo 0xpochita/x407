@@ -1,12 +1,23 @@
 // Server-only entry point: one snapshot for pages and one engine for route handlers.
 import { connection } from "next/server";
+import { ASSET_CATALOG, catalogSummary } from "../circle/asset-catalog";
+import { listings as circleListings, matches as circleMatches } from "../circle/board";
+import { circleSnapshot } from "../circle/read";
 import { agents as mockAgents, avgScoreHistory, decisions, epoch, ERC8004, FEE_PER_LOAN, HCS_TOPIC, hcsFees, ledger, NOW, x407Balance, type Agent, type LedgerEntry } from "../mock";
 import { dataMode, getAdapters } from "./adapters";
 import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
 import { getAgentIdentity, listCreditSubnames } from "./ens";
 import { readRegistrationUri, registryPointsBack, selfIdentity } from "./identity";
 import { borrowersOf, hasBorrowed, CLAIM, liveLoans, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
-import type { Snapshot } from "./types";
+import type { CircleSnapshot, Snapshot } from "./types";
+
+const ASSET_CLASSES = {
+  A: "escrow",
+  B: "revocable lease or derived credential",
+  C: "single secret through the sandboxed broker",
+  D: "own resource or service as an x402 endpoint",
+  E: "obligation in the clearing ledger",
+} as const;
 
 const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
@@ -33,7 +44,7 @@ const mockSnapshot = (): Snapshot => ({
   errors: [],
 });
 
-const SHOWN = new Set(["register", "loan", "repay", "default", "score", "decision", "input"]);
+const SHOWN = new Set(["register", "loan", "repay", "default", "score", "decision", "input", "epoch"]);
 
 export function toLedger(records: HcsRecord[]): LedgerEntry[] {
   const labels = new Map([...borrowersOf(records).values()].map((b) => [b.account, b.label]));
@@ -118,6 +129,23 @@ async function liveSnapshot(): Promise<Snapshot> {
   const scored = agents.filter((x) => !x.isSelf);
   const average = scored.length ? Math.round(scored.reduce((s, x) => s + x.score, 0) / scored.length) : 0;
   const balance = await attempt("balance", () => a.hedera.balanceHbar(), 0);
+  const circleEnabled = Boolean(process.env.X407_CIRCLE_ADDRESS?.trim());
+  const [circleState, boardListings, boardMatches] = await Promise.all([
+    circleEnabled ? attempt("circle protocol", () => circleSnapshot(), null) : Promise.resolve(null),
+    circleEnabled ? attempt("circle listings", () => circleListings(null, records), { decimals: 6, listings: [] }) : Promise.resolve({ decimals: 6, listings: [] }),
+    circleEnabled ? attempt("circle matches", () => circleMatches(undefined, records), { decimals: 6, matches: [] }) : Promise.resolve({ decimals: 6, matches: [] }),
+  ]);
+  const circle: CircleSnapshot | undefined = circleEnabled
+    ? {
+        overview: circleState?.overview ?? null,
+        members: circleState?.members ?? [],
+        epochs: circleState?.epochs ?? [],
+        report: circleState?.report ?? null,
+        listings: boardListings.listings,
+        matches: boardMatches.matches,
+        assetTypes: { summary: catalogSummary(), classes: ASSET_CLASSES, entries: ASSET_CATALOG },
+      }
+    : undefined;
 
   return {
     mode: "live",
@@ -136,6 +164,7 @@ async function liveSnapshot(): Promise<Snapshot> {
     now: new Date().toISOString(),
     hcsTopic: await attempt("HCS topic", () => a.hcs.topicId(), ""),
     erc8004: { ...ERC8004, agentId },
+    ...(circle && { circle }),
     errors,
   };
 }

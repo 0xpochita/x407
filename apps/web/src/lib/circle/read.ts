@@ -91,7 +91,7 @@ export async function overview() {
     token,
     params: { limitBps: params.limitBps, growthBps: params.growthBps, feeBps: params.feeBps, cap: String(params.cap) },
     reserveFund: String(reserve),
-    admission: BigInt(owner) === BigInt(0) ? "open" : "gated",
+    admission: (BigInt(owner) === BigInt(0) ? "open" : "gated") as "open" | "gated",
     members: Number(memberCount),
     genesis: Number(genesis),
     windows: { open: Number(epochLength), clearing: Number(clearingWindow), payment: Number(paymentWindow) },
@@ -122,17 +122,17 @@ export async function vouchers(raw: string | null) {
   return { ...meta, circle: open().address, epoch, vouchers: edges.map(edgeJson) };
 }
 
-export async function epochs() {
-  const events = await circleEvents();
+export async function epochs(prefetched?: CircleEvent[]) {
+  const events = prefetched ?? (await circleEvents());
   const top = await currentEpoch();
   const wanted = [...new Set([top, ...activeEpochs(events)])].filter(Boolean).slice(0, 20);
   const list = await Promise.all(wanted.map(async (epoch) => ({ epoch, phase: await phaseOf(epoch), ...totalsOf(await edgesOf(events, epoch), events, epoch) })));
   return { ...meta, circle: open().address, currentEpoch: top, epochs: list };
 }
 
-export async function epochReport(raw: string) {
+export async function epochReport(raw: string, prefetched?: CircleEvent[]) {
   const epoch = await epochNumber(raw);
-  const events = await circleEvents();
+  const events = prefetched ?? (await circleEvents());
   const [phase, edges] = await Promise.all([phaseOf(epoch), edgesOf(events, epoch)]);
   const { client, base } = open();
   const lines = await Promise.all(
@@ -145,4 +145,24 @@ export async function epochReport(raw: string) {
     .filter((e) => e.name === "CycleCleared" && Number(e.args.epoch) === epoch)
     .map((e) => ({ solver: String(e.args.solver), members: e.args.members as string[], amount: String(e.args.amount), txHash: e.txHash }));
   return { ...meta, circle: open().address, epoch, phase, totals: totalsOf(edges, events, epoch), members: lines, edges: edges.map(edgeJson), losses: losses.filter((l) => l.amount > BigInt(0)).map((l) => ({ ...l, amount: String(l.amount) })), cycles };
+}
+
+/** Combined read for the console snapshot: reuses one event scan and maps member EVM addresses to Hedera account IDs. */
+export async function circleSnapshot() {
+  const [ov, mem, events] = await Promise.all([overview(), members(), circleEvents()]);
+  const [ep, mappedMembers] = await Promise.all([
+    epochs(events),
+    Promise.all(
+      mem.members.map(async (m) => {
+        const found = await mirror<{ account?: string }>(`/api/v1/accounts/${m.address}?transactions=false`).catch(() => null);
+        return { ...m, ...(found?.account && { hederaAccount: found.account }) };
+      }),
+    ),
+  ]);
+  const pick =
+    ep.epochs.find((e) => BigInt(e.cleared) > BigInt(0) || BigInt(e.slashed) > BigInt(0)) ??
+    ep.epochs.find((e) => BigInt(e.gross) > BigInt(0)) ??
+    ep.epochs[0];
+  const report = pick && pick.epoch > 0 ? await epochReport(String(pick.epoch), events) : null;
+  return { overview: ov, members: mappedMembers, epochs: ep.epochs, report };
 }

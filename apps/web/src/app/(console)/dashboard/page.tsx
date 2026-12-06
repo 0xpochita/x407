@@ -60,7 +60,7 @@ function Bar({ value, color }: { value: number; color: string }) {
 
 export default async function DashboardPage() {
   const snapshot = await getSnapshot();
-  const { agents, avgScoreHistory, epoch, hcsFees, ledger } = snapshot;
+  const { agents, avgScoreHistory, epoch, hcsFees, ledger, mode, circle } = snapshot;
   const borrowers = agents.filter((a) => !a.isSelf);
   const active = borrowers.filter((a) => a.status === "active").length;
   const avg = Math.round(borrowers.reduce((s, a) => s + a.score, 0) / (borrowers.length || 1));
@@ -76,7 +76,7 @@ export default async function DashboardPage() {
         <Chip>
           <HederaLogo className="size-3.5 text-fg" /> hedera:testnet
         </Chip>
-        <Chip>epoch {epoch.id}</Chip>
+        <Chip>epoch {epoch.id}{mode === "live" && circle?.overview ? ` · circle #${circle.overview.currentEpoch} (${circle.overview.phase})` : ""}</Chip>
       </PageHead>
 
       <div className="grid gap-3 px-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
