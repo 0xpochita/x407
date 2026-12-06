@@ -39,7 +39,7 @@ export const ASSET_CATALOG: CatalogEntry[] = [
     ["circle-claim", "Claim on another circle", "receivable in another x407 circle", "E", "roadmap"],
   ]),
   ...group("limited revocable access", [
-    ["contract-lease", "Leased contract permission", "rent the right to call selected functions", "B", "supported"],
+    ["contract-lease", "Revocable access lease", "time-limited lease recorded in AccessGrantRegistry; the service checks leaseActive on each request", "B", "demonstrated"],
     ["dao-vote-delegation", "DAO vote delegation", "delegated voting power", "B", "roadmap", "depends on the DAO"],
     ["saas-seat", "Team SaaS seat", "code host org seat, design tool seat", "B", "roadmap", "team plan terms"],
     ["repo-collaborator", "Repository collaborator", "read or triage access", "B", "roadmap"],
