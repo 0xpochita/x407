@@ -74,5 +74,27 @@
       "tx": "0xdf1cced65eef1e95e9f188c8205bbb0f83e0b17e8c5d6e6b488365b5cfa4761b",
       "hashscan": "https://hashscan.io/testnet/transaction/0xdf1cced65eef1e95e9f188c8205bbb0f83e0b17e8c5d6e6b488365b5cfa4761b"
     }
+  },
+  "parityAddons": {
+    "circle": "0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87",
+    "arbiter": "0x4d1ac051662b3a70eeb254810267d33956d83c73",
+    "arbiterNote": "temporary: the borrower account signs rulings for the demo; the target is a timelock",
+    "contracts": {
+      "X407Deals": {
+        "address": "0x4d20c48bb0f7ee622590a402c6139c065b099032",
+        "tx": "0xa83e5ceced8f22aef2cdad2f4694160a534259b221036a20fa192196470f589a",
+        "hashscan": "https://hashscan.io/testnet/contract/0x4d20c48bb0f7ee622590a402c6139c065b099032"
+      },
+      "OwnershipEscrow": {
+        "address": "0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349",
+        "tx": "0xe004638b542473cee1f5b4231ec53479a47ed5d36172078de77e48459c6ad0cb",
+        "hashscan": "https://hashscan.io/testnet/contract/0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349"
+      },
+      "MockOwnable": {
+        "address": "0xecc21dbb4756b1993737037bbdc126bf53ae3bcb",
+        "tx": "0x8b53a4b8e99a7ce5ed5a8b7d3f571c162334f750b2a6637991abe9f143af2c0b",
+        "hashscan": "https://hashscan.io/testnet/contract/0xecc21dbb4756b1993737037bbdc126bf53ae3bcb"
+      }
+    }
   }
 }
