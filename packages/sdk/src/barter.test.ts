@@ -3,11 +3,18 @@ import { hashTypedData } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { CHAIN_ID, PHASES, VOUCHER_TYPES, bundlePartyDigest, bundleTermsHash, circleAbi, decodeVoucherPayment, encodeVoucherPayment, leaseActive, phaseName, signBundleTerms, signVoucher, verifyVoucher, voucherDigest } from "./barter.js";
 import { recoverAddress, type PublicClient } from "viem";
+import { readFileSync } from "node:fs";
 
 const a = privateKeyToAccount(`0x${"01".repeat(32)}`);
 const b = privateKeyToAccount(`0x${"02".repeat(32)}`);
 const circle = "0x1111111111111111111111111111111111111111";
 const v = { epoch: 2n, debtor: a.address, creditor: b.address, cumulative: 1000000n, nonce: 1n };
+test('shared voucher and bundle golden vector', async () => {
+  const f = JSON.parse(readFileSync(new URL('../../contracts/test/fixtures/voucher-bundle.json', import.meta.url),'utf8'));
+  const signature=await signVoucher(circle,v,a);
+  expect(voucherDigest(circle,v)).toBe(f.voucherDigest);
+  expect(bundleTermsHash({epoch:v.epoch,parties:[a.address,b.address],legs:[{debtor:a.address,creditor:b.address,cumulative:v.cumulative,nonce:v.nonce,voucherSignature:signature}],salt:f.salt})).toBe(f.termsHash);
+});
 test("sign and verify a cumulative testnet voucher with exact domain and struct", async () => {
   const sig = await signVoucher(circle, v, a);
   expect(CHAIN_ID).toBe(296);

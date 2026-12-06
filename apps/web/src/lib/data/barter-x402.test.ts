@@ -1,4 +1,14 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { decodeVoucherPayment, voucherDigest, bundleTermsHash } from "@x407/sdk/barter";
+const fixture = JSON.parse(readFileSync(new URL('../../../../../packages/contracts/test/fixtures/voucher-bundle.json',import.meta.url),'utf8'));
+const decoded = decodeVoucherPayment({x402Version:2,scheme:'x407-credit',network:'eip155:296',circle:fixture.circle,signature:`0x${'11'.repeat(65)}`,voucher:{epoch:String(fixture.epoch),debtor:fixture.debtor,creditor:fixture.creditor,cumulative:String(fixture.cumulative),nonce:String(fixture.nonce)}});
+assert.equal(voucherDigest(decoded.circle,decoded.voucher),fixture.voucherDigest);
+assert.equal(bundleTermsHash({epoch:decoded.voucher.epoch,parties:[decoded.voucher.debtor,decoded.voucher.creditor],legs:[{...decoded.voucher,voucherSignature:decoded.signature}],salt:fixture.salt}),fixture.termsHash);
+import { checkedGasLimit } from "./barter-x402";
+assert.equal(checkedGasLimit(100_000n, "500000"), 100_000n);
+assert.throws(() => checkedGasLimit(500_001n, "500000"));
+assert.throws(() => checkedGasLimit(100_000n, "invalid"));
 import { encodeVoucherPayment, signVoucher } from "@x407/sdk/barter";
 import type { Address, Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
