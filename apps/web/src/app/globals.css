@@ -166,3 +166,30 @@ body {
     transform: scale(1.2);
   }
 }
+
+/* Loading skeletons: a quiet block with a slow sweep. Static when the user asks for less motion.
+   In the components layer so Tailwind utilities (absolute, rounded, ...) still win over it. */
+@layer components {
+  .sk {
+    position: relative;
+    overflow: hidden;
+    background: var(--sk-base, color-mix(in srgb, var(--fg) 7%, transparent));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sk::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-100%);
+      background: linear-gradient(90deg, transparent, var(--sk-glow, color-mix(in srgb, var(--fg) 7%, transparent)), transparent);
+      animation: sk-sweep 1.8s ease-in-out infinite;
+    }
+  }
+}
+
+@keyframes sk-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}

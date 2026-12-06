@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { HederaLogo } from "@/components/brand";
 import { ResolveBox } from "@/components/resolve-box";
 import { Avatar, Chip, PageHead, StatusPill, Hbar } from "@/components/ui";
@@ -59,15 +58,8 @@ function Bar({ value, color }: { value: number; color: string }) {
   );
 }
 
-export default function DashboardPage() {
-  return (
-    <Suspense fallback={<p className="p-6 text-sm text-muted">Reading ENS and Hedera…</p>}>
-      <Dashboard />
-    </Suspense>
-  );
-}
-
-async function Dashboard() {
+// The skeleton for this route is loading.tsx.
+export default async function DashboardPage() {
   const snapshot = await getSnapshot();
   const { agents, avgScoreHistory, epoch, hcsFees, ledger, mode, circle } = snapshot;
   const borrowers = agents.filter((a) => !a.isSelf);
