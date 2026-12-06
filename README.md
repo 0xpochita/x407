@@ -56,7 +56,7 @@ Source in [`packages/contracts`](packages/contracts), addresses in [`deployments
 | MockAsset721 | testnet ERC-721 for escrow tests | [`0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea`](https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea) |
 | MockAsset1155 | testnet ERC-1155 for escrow tests | [`0x49f92f966a171980500574219df1b5ac1d76e1fe`](https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe) |
 
-Shown on testnet in epoch 130: an ERC-20 escrow deal paid in cash in the Payment phase (lock [0x5daed49d…7f16](https://hashscan.io/testnet/transaction/0x5daed49da024d3fd9375e2626ba66cfef0a75bf8faf27e3b4b24faa9022f7f16), voucher [0x7f04e13a…cad6](https://hashscan.io/testnet/transaction/0x7f04e13a24490f647eff26473300e9324faa2478a09c956f94ffe02d7968cad6), cash settle [0x223f8341…eeca](https://hashscan.io/testnet/transaction/0x223f8341e1e8988ab41bc537c3810d5a0a3bb2d49291452c193f4880603feeca), release [0x5c350339…bfbf](https://hashscan.io/testnet/transaction/0x5c350339fd7aaee330485b31919498b985a72e237b3423654450f1d0c8c5dfbf); release before payment reverts). HTS token association is not shown. An `X407Bundles` commit was shown in epoch 133 (NFT-for-compute demo below). Not yet demonstrated on testnet: a gated circle with timelock governance (`setParams` through `TimelockController` is covered only by Foundry tests in `GovernanceTest`; running a gated circle on testnet is on the roadmap). See [Roadmap](#roadmap) for what is not built.
+Shown on testnet in epoch 130: an ERC-20 escrow deal paid in cash in the Payment phase (lock [0x5daed49d…7f16](https://hashscan.io/testnet/transaction/0x5daed49da024d3fd9375e2626ba66cfef0a75bf8faf27e3b4b24faa9022f7f16), voucher [0x7f04e13a…cad6](https://hashscan.io/testnet/transaction/0x7f04e13a24490f647eff26473300e9324faa2478a09c956f94ffe02d7968cad6), cash settle [0x223f8341…eeca](https://hashscan.io/testnet/transaction/0x223f8341e1e8988ab41bc537c3810d5a0a3bb2d49291452c193f4880603feeca), release [0x5c350339…bfbf](https://hashscan.io/testnet/transaction/0x5c350339fd7aaee330485b31919498b985a72e237b3423654450f1d0c8c5dfbf); release before payment reverts). HTS token association is not shown. `X407Bundles` commits were shown in epoch 133 (NFT-for-compute demo below) and epoch 134 (a quick barter with discount, finder share and cashback, see [Quick barter](#quick-barter-with-discount-finder-share-and-cashback-testnet)). Not yet demonstrated on testnet: a gated circle with timelock governance (`setParams` through `TimelockController` is covered only by Foundry tests in `GovernanceTest`; running a gated circle on testnet is on the roadmap). See [Roadmap](#roadmap) for what is not built.
 
 ## Evidence
 
@@ -86,8 +86,29 @@ A revocable lease in AccessGrantRegistry, between team-owned accounts: grant #2 
 
 ### ERC-20 escrow and a new member (testnet)
 
-- AssetEscrow with ERC-20 support deployed at `0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440`: [`0x554f8a2c…c3d8`](https://hashscan.io/testnet/transaction/0x554f8a2c10ad3ca1867f9434e2e8c5543a4c01c10f95458b4002e20a4d58c3d8). No ERC-20 deal has run through it yet.
+- AssetEscrow with ERC-20 support deployed at `0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440`: [`0x554f8a2c…c3d8`](https://hashscan.io/testnet/transaction/0x554f8a2c10ad3ca1867f9434e2e8c5543a4c01c10f95458b4002e20a4d58c3d8). An ERC-20 deal ran through it in epoch 130 (see the contracts section above).
 - The `test` account joined the circle: [`0x79f9f38f…d67a`](https://hashscan.io/testnet/transaction/0x79f9f38f3317a24b8742b6901b77b29f338a87e45e9ab8ad1890c2e1d1b9d67a).
+
+### Quick barter with discount, finder share and cashback (testnet)
+
+Epoch 134, between team-owned accounts: seller `0x3521539a…5EF8` (the member of the ERC-20 demo), a new buyer `0x83ebC35c…2eC4` and a new finder `0x69bf5487…27Fd`. The seller listed 300 demo tokens (ERC-20, class A, held by the escrow) for 20 mUSD with a 10% discount, a 5% finder share (paid out of the discount) and 5% cashback; the listing was discoverable (HCS message 46) and the buyer accepted it naming the finder (message 47).
+
+| Amount | Value |
+|---|---|
+| List value | 20 mUSD |
+| Discount (10%) | 2 mUSD, so the price is 18 mUSD |
+| Finder share (5% of the value, taken from the discount) | 1 mUSD, so the buyer's debt to the seller is 18 + 1 = 19 mUSD |
+| Cashback (5% of the price) | 0.9 mUSD from the seller to the buyer |
+
+The three legs were committed in one `X407Bundles` transaction after all three parties signed the terms: buyer → seller 19, seller → finder 1, seller → buyer 0.9 mUSD (HCS message 48).
+
+- Escrow lock (300 tokens, price 19 mUSD, kind ERC20): [`0x240b5171…a900`](https://hashscan.io/testnet/transaction/0x240b5171ead925d6780856004392c819577a0d78abd37ce3b3e1a24aae1ea900)
+- Bundle commit: [`0xea991b78…81e0`](https://hashscan.io/testnet/transaction/0xea991b7840b2245bf82723d112ac4424d519e0705652f4b795fffad750db81e0), terms hash `0xb7c9960c…ead1`.
+- Clearing: the buyer and the seller owe each other, a two-party cycle, so `clearCycle` removed 0.9 mUSD from both edges: [`0xff539b32…70ce`](https://hashscan.io/testnet/transaction/0xff539b3273fa5289a2a2b32af45a6fc10de6feabee4630faee5d78d0757f70ce). Remaining: buyer → seller 18.1, seller → finder 1.
+- Payment phase: the buyer paid 18.1 mUSD to the seller [`0xd4b2a298…cd96`](https://hashscan.io/testnet/transaction/0xd4b2a29809ee8bdacbac39b38f283799bb94b4e3521f793f3623fb2ad290cd96); the seller paid the finder 1 mUSD [`0x46c4d3c3…7512`](https://hashscan.io/testnet/transaction/0x46c4d3c3231079636a858df06bdae714a19430fb29909708e87c7a81209a7512). The escrow reported the deal paid and released the tokens to the buyer: [`0x20098c20…89ff`](https://hashscan.io/testnet/transaction/0x20098c20c6bb5e57982e67262664992b9c71947b912bb80c331a9bde1b6689ff); the buyer holds the 300 tokens and the finder received 1 mUSD.
+- Net: the buyer paid 18.1 mUSD in cash and 0 was settled from stake; the seller received 18.1 mUSD and paid the finder 1.
+
+The listing, accept and bundle preparation went through the live API; the bundle was relayed by the operator endpoint. Not shown: an off-chain delivery (classes B, C and D) in a quick barter, and any outside party; every account is team-owned.
 
 ### Barter demo: NFT (class A) for a sandboxed compute job (class D, a price appraisal run in an isolated sandbox)
 
