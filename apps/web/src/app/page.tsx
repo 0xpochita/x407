@@ -156,9 +156,9 @@ export default function Landing() {
           <Link href="/dashboard" className={outline}>
             Dashboard
           </Link>
-          <a href="/api/mcp" className={outline}>
+          <Link href="/mcp" className={outline}>
             MCP endpoint
-          </a>
+          </Link>
           <a href={README} target="_blank" rel="noreferrer" className={outline}>
             README on GitHub
           </a>
