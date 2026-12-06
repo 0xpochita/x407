@@ -15,7 +15,7 @@ const addr = (n: string) => getAddress(DEPLOY[n]!.address);
 const CIRCLE = addr("X407Circle"), USD = addr("MockUSD"), ESCROW = addr("AssetEscrow"), TOKEN = addr("MockAssetToken"), BUNDLES = addr("X407Bundles");
 const chain = defineChain({ id: 296, name: "Hedera testnet", nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 }, rpcUrls: { default: { http: ["https://testnet.hashio.io/api"] } } });
 const pub = createPublicClient({ chain, transport: http() });
-const U = 1_000_000n;
+const U = BigInt(1_000_000);
 const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
 
 const hedera = JSON.parse(readFileSync(`${SEC}/hedera-testnet.json`, "utf8"));
@@ -48,7 +48,7 @@ async function tx(label: string, account: ReturnType<typeof privateKeyToAccount>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const base: any = { address: req.address, abi, functionName: req.functionName, args: req.args ?? [], account };
   const gas = await pub.estimateContractGas(base).catch(() => null);
-  const hash = await w.writeContract({ ...base, chain, gas: gas ? (gas * 12n) / 10n : undefined });
+  const hash = await w.writeContract({ ...base, chain, gas: gas ? (gas * BigInt(12)) / BigInt(10) : undefined });
   const r = await pub.waitForTransactionReceipt({ hash });
   console.log(`${label} | est.gas ${gas ?? "n/a"} | ${r.status === "success" ? "success" : "FAILED"} ${hash} gasUsed ${r.gasUsed}`);
   if (r.status !== "success") throw new Error(`${label} failed`);
@@ -57,7 +57,7 @@ async function tx(label: string, account: ReturnType<typeof privateKeyToAccount>
 async function send(label: string, to: Address, value: bigint) {
   const w = wallet(funder);
   const gas = await pub.estimateGas({ account: funder, to, value });
-  const hash = await w.sendTransaction({ to, value, chain, gas: (gas * 12n) / 10n });
+  const hash = await w.sendTransaction({ to, value, chain, gas: (gas * BigInt(12)) / BigInt(10) });
   const r = await pub.waitForTransactionReceipt({ hash });
   console.log(`${label} | est.gas ${gas} | ${r.status === "success" ? "success" : "FAILED"} ${hash}`);
   if (r.status !== "success") throw new Error(`${label} failed`);
@@ -77,25 +77,25 @@ const state = () => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8"))
 async function setup() {
   console.log(`seller ${seller.address}\nbuyer  ${buyer.address}\nfinder ${finder.address}`);
   for (const [name, who] of [["buyer", buyer], ["finder", finder]] as const) {
-    if ((await pub.getBalance({ address: who.address })) < 1_000_000_000_000_000_000n) await send(`TEST sends 3 HBAR to ${name}`, who.address, 3_000_000_000_000_000_000n);
+    if ((await pub.getBalance({ address: who.address })) < BigInt(1_000_000_000_000_000_000)) await send(`TEST sends 3 HBAR to ${name}`, who.address, BigInt(3_000_000_000_000_000_000));
     if ((await pub.readContract({ address: CIRCLE, abi, functionName: "statusOf", args: [who.address] })) === 0) {
-      await tx(`${name} mUSD faucet`, who, { address: USD, functionName: "faucet", args: [who.address, 200n * U] });
-      await tx(`${name} approves circle`, who, { address: USD, functionName: "approve", args: [CIRCLE, 1000n * U] });
-      await tx(`${name} joins circle (stake ${name === "buyer" ? 100 : 50} mUSD)`, who, { address: CIRCLE, functionName: "join", args: [(name === "buyer" ? 100n : 50n) * U] });
+      await tx(`${name} mUSD faucet`, who, { address: USD, functionName: "faucet", args: [who.address, BigInt(200) * U] });
+      await tx(`${name} approves circle`, who, { address: USD, functionName: "approve", args: [CIRCLE, BigInt(1000) * U] });
+      await tx(`${name} joins circle (stake ${name === "buyer" ? 100 : 50} mUSD)`, who, { address: CIRCLE, functionName: "join", args: [(name === "buyer" ? BigInt(100) : BigInt(50)) * U] });
     }
   }
   // the seller pays the finder in cash, and needs gas for the lock
-  if ((await pub.getBalance({ address: seller.address })) < 1_500_000_000_000_000_000n) await send("TEST tops up the seller with 2 HBAR", seller.address, 2_000_000_000_000_000_000n);
-  await tx("seller approves escrow for the tokens", seller, { address: TOKEN, functionName: "approve", args: [ESCROW, 300n * 10n ** 18n] });
-  await tx("buyer approves circle for payment", buyer, { address: USD, functionName: "approve", args: [CIRCLE, 1000n * U] });
-  await tx("seller approves circle for payment", seller, { address: USD, functionName: "approve", args: [CIRCLE, 1000n * U] });
-  await tx("seller mUSD faucet (to pay the finder)", seller, { address: USD, functionName: "faucet", args: [seller.address, 20n * U] });
+  if ((await pub.getBalance({ address: seller.address })) < BigInt(1_500_000_000_000_000_000)) await send("TEST tops up the seller with 2 HBAR", seller.address, BigInt(2_000_000_000_000_000_000));
+  await tx("seller approves escrow for the tokens", seller, { address: TOKEN, functionName: "approve", args: [ESCROW, BigInt(300) * BigInt(10) ** BigInt(18)] });
+  await tx("buyer approves circle for payment", buyer, { address: USD, functionName: "approve", args: [CIRCLE, BigInt(1000) * U] });
+  await tx("seller approves circle for payment", seller, { address: USD, functionName: "approve", args: [CIRCLE, BigInt(1000) * U] });
+  await tx("seller mUSD faucet (to pay the finder)", seller, { address: USD, functionName: "faucet", args: [seller.address, BigInt(20) * U] });
 }
 
 async function listing() {
   const now = Math.floor(Date.now() / 1000);
   const l: Listing = {
-    seller: seller.address, offer: "300 demo tokens (ERC-20) held in escrow", assetType: "fungible-token", assetClass: "A", want: "credit", value: String(20n * U),
+    seller: seller.address, offer: "300 demo tokens (ERC-20) held in escrow", assetType: "fungible-token", assetClass: "A", want: "credit", value: String(BigInt(20) * U),
     terms: "Quick barter demo: 10% discount, 5% of the value to the finder, 5% cashback", expiresAt: now + 3600, discountBps: 1000, acceptPayment: "credit", discoverable: true,
     nonce: now, cashbackBps: 500, searchShareBps: 500,
   };
@@ -124,7 +124,7 @@ async function trade() {
   }
   const start = await startOf(epoch);
   console.log("epoch", epoch);
-  await tx("seller locks 300 tokens for the buyer at 19 mUSD (ERC-20 escrow)", seller, { address: ESCROW, functionName: "lockAsset", args: [buyer.address, TOKEN, 2, 0n, 300n * 10n ** 18n, 19n * U, BigInt(epoch)] });
+  await tx("seller locks 300 tokens for the buyer at 19 mUSD (ERC-20 escrow)", seller, { address: ESCROW, functionName: "lockAsset", args: [buyer.address, TOKEN, 2, BigInt(0), BigInt(300) * BigInt(10) ** BigInt(18), BigInt(19) * U, BigInt(epoch)] });
   const dealId = await pub.readContract({ address: ESCROW, abi, functionName: "dealCount" });
   const prep = await api("/api/circle/bundles/prepare", { deals: [id] });
   if (prep.epoch !== epoch) throw new Error(`prepared for epoch ${prep.epoch}, expected ${epoch}`);
