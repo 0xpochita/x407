@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { FacilitatorGuard } from './facilitator-guard';
+const g=new FacilitatorGuard(3,1000,3000);
+assert.equal(g.take('a',0),true);g.result('a',false,0);
+assert.equal(g.take('a',1),true);g.result('a',false,1);
+assert.equal(g.take('a',2),true);g.result('a',false,2);
+assert.equal(g.take('a',1002),false);
+assert.equal(g.take('b',1002),true);
+assert.equal(g.take('a',3003),true);g.result('a',true,3003);
+console.log('facilitator guard ok');

@@ -1,4 +1,4 @@
-import { checkCircleVoucher, circleAbi, registerVoucher, type Voucher } from "@x407/sdk/barter";
+import { checkCircleVoucher, circleAbi, type Voucher } from "@x407/sdk/barter";
 import { createPublicClient, createWalletClient, defineChain, http, isAddress, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { parseKey } from "./hedera";
@@ -14,6 +14,11 @@ export function circleAddress(): Address {
 export const publicClient = () => createPublicClient({ chain, transport: http(rpc()) });
 
 const inFlight = new Set<string>();
+export function checkedGasLimit(estimated: bigint, configured = process.env.X407_SETTLE_GAS_LIMIT): bigint {
+  const cap = configured === undefined ? 500_000n : /^[1-9]\d*$/.test(configured) ? BigInt(configured) : 0n;
+  if (cap < 21_000n || cap > 2_000_000n || estimated <= 0n || estimated > cap) throw new EngineError("Settlement gas exceeds configured cap", 503);
+  return estimated;
+}
 const voucherId = (circle: Address, v: Voucher) =>
   `${circle.toLowerCase()}:${v.epoch}:${v.debtor.toLowerCase()}:${v.creditor.toLowerCase()}:${v.cumulative}:${v.nonce}`;
 
@@ -72,7 +77,10 @@ export async function settleCredit(body: Record<string, unknown>, deps: CreditDe
     const wallet = createWalletClient({ account, chain, transport: http(rpc()) });
     client ??= publicClient();
     register = async (circle, voucher, signature) => {
-      const hash = await registerVoucher(wallet, circle, voucher, signature);
+      const args = [voucher, signature] as const;
+      const estimated = await client!.estimateContractGas({ account, address: circle, abi: circleAbi, functionName: "registerVoucher", args });
+      const gas = checkedGasLimit(estimated);
+      const hash = await wallet.writeContract({ address: circle, abi: circleAbi, functionName: "registerVoucher", args, gas });
       const receipt = await client!.waitForTransactionReceipt({ hash });
       return { hash, ok: receipt.status === "success" };
     };
