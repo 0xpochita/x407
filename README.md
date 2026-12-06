@@ -44,7 +44,7 @@ Credit limit = `min(cap, stake × limitBps / 10 000 + settledHistory × growthBp
 
 ## Contracts (Hedera testnet, chain 296)
 
-Source in [`packages/contracts`](packages/contracts), addresses in [`deployments/hedera-testnet.json`](packages/contracts/deployments/hedera-testnet.json), ABIs in [`abi/`](packages/contracts/abi). EIP-712 domain: name `X407`, version `1`, chainId 296, verifying contract = the circle. The Foundry suite has 91 tests (`forge test` in `packages/contracts`).
+Source in [`packages/contracts`](packages/contracts), addresses in [`deployments/hedera-testnet.json`](packages/contracts/deployments/hedera-testnet.json), ABIs in [`abi/`](packages/contracts/abi). EIP-712 domain: name `X407`, version `1`, chainId 296, verifying contract = the circle. The Foundry suite has 144 tests (`forge test` in `packages/contracts`).
 
 | Contract | Role | Address |
 |---|---|---|
@@ -54,6 +54,10 @@ Source in [`packages/contracts`](packages/contracts), addresses in [`deployments
 | AssetEscrowV1 | first escrow (ERC-721 and ERC-1155 only), kept | [`0xe52be08df1614275e20c38ec52ac56cb9cd357d3`](https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3) |
 | X407Bundles | atomic multi-party barter: all parties sign the terms hash, legs are registered as vouchers together | [`0xa87a7a0287f87b75d6f6411c276367d10db2698f`](https://hashscan.io/testnet/contract/0xa87a7a0287f87b75d6f6411c276367d10db2698f) |
 | AccessGrantRegistry | grants of access classes A to D (other classes rejected); class B leases lapse by themselves | [`0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821`](https://hashscan.io/testnet/contract/0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821) |
+| X407Deals | bonded off-chain deals (classes B, C, D): seller posts bond, buyer disputes in window, arbiter rules (capped at bond) | [`0x4d20c48bb0f7ee622590a402c6139c065b099032`](https://hashscan.io/testnet/contract/0x4d20c48bb0f7ee622590a402c6139c065b099032) |
+| OwnershipEscrow | escrow of single-step OpenZeppelin `Ownable` ownership: released when paid in the circle, or returned after expiry | [`0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349`](https://hashscan.io/testnet/contract/0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349) |
+| MockOwnable | demo `Ownable` target used for the OwnershipEscrow testnet run | [`0xecc21dbb4756b1993737037bbdc126bf53ae3bcb`](https://hashscan.io/testnet/contract/0xecc21dbb4756b1993737037bbdc126bf53ae3bcb) |
+| X407CircleV2 | separate circle contract with opt-in `setAutoSettle(true)` from free stake | implemented and tested (`AutoSettle.t.sol`), **not deployed** (live `0xa9bd…0f87` unchanged) |
 | MockAsset721 | testnet ERC-721 for escrow tests | [`0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea`](https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea) |
 | MockAsset1155 | testnet ERC-1155 for escrow tests | [`0x49f92f966a171980500574219df1b5ac1d76e1fe`](https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe) |
 
@@ -158,22 +162,66 @@ Borrowers and provider in this run were builder-owned test accounts, so every me
 - Forced default of the `test` borrower (HCS message 14), then its name was removed: [prune](https://sepolia.etherscan.io/tx/0xf3b59817c578632191715d5b7534662e98931dcd115ab1c7c5d29009f2d5bc66). Its next request was refused (message 15).
 - Operator approval threshold (limit above 10 HBAR): verified in tests, not triggered live.
 
+### Bonded deals and ownership escrow (testnet)
+
+Deployed against the live circle (`0xa9bd…0f87` unchanged): `X407Deals` ([`0x4d20c48b…9032`](https://hashscan.io/testnet/contract/0x4d20c48bb0f7ee622590a402c6139c065b099032), deploy [`0xa83e5cec…589a`](https://hashscan.io/testnet/transaction/0xa83e5ceced8f22aef2cdad2f4694160a534259b221036a20fa192196470f589a)), `OwnershipEscrow` ([`0x2f9a3cd9…6349`](https://hashscan.io/testnet/contract/0x2f9a3cd99491fd608ba1cbbef2d91a72e07c6349), deploy [`0xe004638b…d0cb`](https://hashscan.io/testnet/transaction/0xe004638b542473cee1f5b4231ec53479a47ed5d36172078de77e48459c6ad0cb)), and `MockOwnable` ([`0xecc21dbb…3bcb`](https://hashscan.io/testnet/contract/0xecc21dbb4756b1993737037bbdc126bf53ae3bcb), deploy [`0x8b53a4b8…2c0b`](https://hashscan.io/testnet/transaction/0x8b53a4b8e99a7ce5ed5a8b7d3f571c162334f750b2a6637991abe9f143af2c0b)).
+
+- **Bonded deal, refund ruling (on testnet):** open with a 10 mUSD bond ([`0x95df3852…0f41`](https://hashscan.io/testnet/transaction/0x95df3852d60eedd82350e7feba8899f5bc1a673a88bb06352b77c42ad5160f41)), delivered ([`0x655adf03…6c3e`](https://hashscan.io/testnet/transaction/0x655adf030ab4d355f196c5cf3364cc19b461f72163c5d465cfed6442b9106c3e)), buyer dispute ([`0x2f677c10…280b`](https://hashscan.io/testnet/transaction/0x2f677c107d6bb14a35c9b8ac563a1bdd5f4d3ad039c8dc9e809a2eb3df5f280b)), and arbiter ruling refunding 10 mUSD to the buyer ([`0x37685940…e107`](https://hashscan.io/testnet/transaction/0x37685940bb588028bf3ae01e9c8d988c1a3dae6ba6ca113df6e66f1778d0e107)). Honest note: for this demo the arbiter is the team borrower account `0x4d1aC051…3C73` (demonstrating the mechanism, not neutral arbitration).
+- **Bonded deal, release without dispute (on testnet):** open with a 5 mUSD bond ([`0x0261951b…9dfd`](https://hashscan.io/testnet/transaction/0x0261951b719349c60c188639d9935a05b833a9d7c4501f5fcfb9091663c69dfd)), delivered ([`0x5ff25821…689d`](https://hashscan.io/testnet/transaction/0x5ff2582197d9df66651999298918352ee3afd138afef830b79d2c76b08cf689d)), and released by a third party after the 5-minute window ([`0x77b4fee9…db7f`](https://hashscan.io/testnet/transaction/0x77b4fee9ab48effaafd997b2f0e4c29b5a5ce97e2b97bbbc73409c517020db7f)).
+- **Ownership escrow, epoch 166 (on testnet):** announce for 10 mUSD ([`0x1a089425…6796`](https://hashscan.io/testnet/transaction/0x1a089425551ef66a1f1ba0ef201cd9114f8a4576f8d7daac07334f50f6b36796)), `transferOwnership` to `OwnershipEscrow` ([`0xd0901463…8276`](https://hashscan.io/testnet/transaction/0xd09014638491e2d681b56ecbe11897de65539cd1d6c277c2a3df9fe4d0078276)), lock ([`0x9d9e25da…75e5`](https://hashscan.io/testnet/transaction/0x9d9e25dad2e1cd137678c285d6bb2a9c6358cecd7298fd0e902a35648e5875e5)), buyer 10 mUSD voucher ([`0xde8688b1…8c3d`](https://hashscan.io/testnet/transaction/0xde8688b1febf43cd784110dbf893cb574801b591101d4a61cf3cd8cbee0b8c3d)), cash `settle` ([`0x3f7293a1…fb53`](https://hashscan.io/testnet/transaction/0x3f7293a151bfc5a3082a50cd76d3563090cb51bc0fd837483c86cec06a89fb53)), `complete` ([`0x2493f9ab…6d79`](https://hashscan.io/testnet/transaction/0x2493f9abda2fec1e1a355af2d87a4538ea897247b01579efb48ead768a0b6d79)), and new owner calling `bump` ([`0xab39ba89…bcad`](https://hashscan.io/testnet/transaction/0xab39ba893a60a5283ded096297aa0d56d88fe9ff8e4f518f4be995a4d712bcad)). Supports single-step OpenZeppelin `Ownable` only.
+- **Not demonstrated on testnet:** `X407CircleV2` opt-in `setAutoSettle(true)` (`AutoSettle.t.sol` — implemented and tested, not deployed), `cancelExpired`, and `expireDispute` (Foundry tests only).
+
+### Encrypted one-time codes and verifiable license delivery (mock E2E + unit tests)
+
+Implemented and tested in [`digital-delivery.ts`](apps/web/src/lib/circle/digital-delivery.ts), [`board.ts`](apps/web/src/lib/circle/board.ts), [`digital-delivery.test.ts`](apps/web/src/lib/circle/digital-delivery.test.ts), and [`marketplace.test.ts`](apps/web/src/app/api/circle/marketplace.test.ts) (mock-mode E2E + unit tests; **not run on testnet**):
+
+- **Encrypted one-time codes (`gift-card-code`, `license-key`, `beta-invite` stay `supported` in the catalog):** listings commit `ciphertextHash` and `keyCommitment`, `/api/circle/deals/[id]/release` gates decryption key release on a verified voucher, concurrent refutes (`"code already used"`) are exclusive, and listing `DELETE` / takedown is blocked once accepted or key-released.
+- **Verifiable file/license delivery:** domain-separated Merkle roots (`0x00` leaf / `0x01` node), X25519 key sealing (`sealKey` / `unsealKey`), and `verifyFileCheatingProof` (`key-mismatch` and `merkle-mismatch` dispute proofs).
+
+### Local simulation (`pnpm demo:local`) and scheduled epoch keeper
+
+- **One-command local demo (`local simulation`):** [`packages/demo/src/main.ts`](packages/demo/src/main.ts) (`pnpm demo:local`) boots local `anvil` (chainId 296), deploys the real `Deploy.s.sol` contracts, funds 4 agents, locks an NFT in `AssetEscrow`, runs the real solver, and settles cash in ~90 s (85 mUSD gross, 60 mUSD cleared, 25 mUSD paid in cash; uses anvil test mnemonic, not Hedera testnet).
+- **Scheduled epoch keeper:** [`/api/cron/epoch`](apps/web/src/app/api/cron/epoch/route.ts) and [`.github/workflows/epoch-keeper.yml`](.github/workflows/epoch-keeper.yml) trigger `runEpochCron` every 5 minutes (closed with HTTP `503`/`401` unless `CRON_SECRET` and `X407_CRON_ENABLED` are set, and capped per run by `X407_CRON_BUDGET_HBAR`).
+
 ## Roadmap
 
 Not built, and not claimed anywhere above:
 
 - Real USDC (HTS token 0.0.429274) instead of MockUSD as stake and settlement token.
 - Vault injection for the class C broker: its upstream secret still comes from the server's environment, so the operator can read it.
-- A dispute arbiter: off-chain delivery has a confirm-or-dispute window, but a dispute only holds the deal and nobody decides it.
+- Neutral decentralized dispute arbitration and on-chain off-chain delivery gates inside `X407Circle`: `X407Deals` adds on-chain bonded deals with arbiter ruling (demonstrated on testnet with a single team arbiter address), while off-chain board deals in `board.ts` still hold disputes unless backed by `X407Deals`.
 - Decay of an inactive member's limit.
 - Reactivation of a suspended member.
-- Contract-level enforcement of the off-chain delivery gate (today the server checks it before relaying a bundle).
+- Deploying `X407CircleV2` (opt-in auto-settle is implemented and tested in Foundry, not deployed).
 
 ## Credit layer
 
 ### x402 credit
 
-`GET /api/x402/supported` advertises two kinds: scheme `x407-credit` on `eip155:296`, and `exact` HBAR on `hedera:testnet` for non-members. Credit requests carry a circle voucher: `POST /api/x402/verify` checks it, `GET /api/x402/headroom?address=…` shows the remaining credit, and `POST /api/x402/settle` is operator-only. The seller must compare the terms with its own offer; public verification does not establish the seller's intent.
+`GET /api/x402/supported` advertises two kinds: scheme `x407-credit` on `eip155:296`, and `exact` HBAR on `hedera:testnet` for non-members. Credit requests carry a circle voucher: `POST /api/x402/verify` checks it (and rejects concurrent in-flight duplicates with HTTP `409`), `GET /api/x402/headroom?address=…` shows the remaining credit, and `POST /api/x402/settle` is operator-only. The seller must compare the terms with its own offer; public verification does not establish the seller's intent.
+
+For `@x402/fetch` clients ([`packages/sdk/src/x402.ts`](packages/sdk/src/x402.ts), pinned `@x402/core` `2.33.0`, unit-tested in [`x402.test.ts`](packages/sdk/src/x402.test.ts), **not yet tested live**):
+
+```ts
+import { wrapFetchWithPayment } from "@x402/fetch";
+import { X407PaymentClient } from "@x407/sdk/x402";
+
+const client = new X407PaymentClient({
+  signer,
+  circle,
+  exact: callerExactSchemeClient, // opt-in fallback supplied by the caller
+  exactNetwork: "hedera:testnet",
+});
+const paidFetch = wrapFetchWithPayment(fetch, client);
+```
+
+### MCP server
+
+Production exposes 9 tools over HTTP JSON-RPC at `/api/mcp` (`check_credit`, `request_credit`, `find_offers`, plus 6 circle/market read tools: `circle_state`, `epoch_report`, `list_listings`, `list_matches`, `get_appraisal`, `list_escrow_deals`):
+
+```sh
+claude mcp add --transport http x407 https://x407-live.vercel.app/api/mcp
+```
 
 ### ENS credit bureau
 
@@ -214,7 +262,7 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm dev
 ```
 
-Open `http://localhost:3000`. The template defaults to mock mode; use testnet credentials only for a live build. Keep `.env.local` private and never commit keys. Check with `pnpm lint`, `pnpm build` and `pnpm --filter @x407/web test`. Contracts: `cd packages/contracts && ./install-libs.sh && forge test`. Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
+Open `http://localhost:3000`. The template defaults to mock mode; use testnet credentials only for a live build. Keep `.env.local` private and never commit keys. Check with `pnpm lint`, `pnpm build`, `pnpm check:claims`, `pnpm check:links`, `pnpm --filter @x407/web test`, and `pnpm demo:local` (local anvil simulation). Contracts: `cd packages/contracts && ./install-libs.sh && forge test`. Packages: [`@x407/sdk`](packages/sdk/README.md), [`@x407/solver`](packages/solver/README.md), [ring agents](apps/agents/README.md); onboarding: [docs/JOIN.md](docs/JOIN.md).
 
 ### Environment variables
 
