@@ -386,6 +386,7 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
   const record = c ? JSON.stringify(c, null, 2) : it ? `x407.${it.side} = ${JSON.stringify(it.listing)}` : "";
   const others = it ? counterparts(itemsOf(snapshot), it, snapshot) : [];
   const classDesc = c ? snapshot.circle?.assetTypes.classes[c.assetClass] : undefined;
+  const member = c ? snapshot.circle?.members.find((m) => m.address.toLowerCase() === c.seller.toLowerCase()) : undefined;
 
   const copy = async () => {
     try {
@@ -444,8 +445,9 @@ function ListingDialog({ it, onClose, onOpen, picked, onPick }: { it: Item | nul
               <Avatar agent={a} size={36} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{a.name}</div>
+                {/* STATUS market-circle-limit-unit: DIPERBAIKI 2026-12-06 | unit LOLOS (views.test.ts) | E2E BELUM */}
                 <div className="text-xs text-muted">
-                  limit {c ? `${a.limit} mUSD` : <Hbar n={a.limit} />} · {c ? `payment ${c.acceptPayment}` : `score ${a.score}`} · {a.hederaAccount}
+                  limit {c && member ? `${formatUsdUnits(member.creditLimit)} mUSD` : <Hbar n={a.limit} />} · {c ? `payment ${c.acceptPayment}` : `score ${a.score}`} · {a.hederaAccount}
                 </div>
               </div>
               <StatusPill status={a.status} test={a.isTest} />

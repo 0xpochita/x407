@@ -9,7 +9,7 @@ import { tinybarToHbar, type CreditRecord, type HcsRecord } from "./contracts";
 import { getAgentIdentity, listCreditSubnames } from "./ens";
 import { readRegistrationUri, registryPointsBack, selfIdentity } from "./identity";
 import { borrowersOf, hasBorrowed, CLAIM, liveLoans, CONSERVE_FEE, createEngine, epochsOf, openDebt, PARENT, pendingDecisions, type Engine } from "./engine";
-import type { CircleSnapshot, Snapshot } from "./types";
+import { formatUsdUnits, type CircleSnapshot, type Snapshot } from "./types";
 
 const ASSET_CLASSES = {
   A: "escrow",
@@ -44,7 +44,16 @@ const mockSnapshot = (): Snapshot => ({
   errors: [],
 });
 
-const SHOWN = new Set(["register", "loan", "repay", "default", "score", "decision", "input", "epoch"]);
+// STATUS ledger-hcs-types: DIPERBAIKI 2026-12-06 | unit LOLOS (views.test.ts) | E2E BELUM
+const SHOWN = new Set(["register", "loan", "repay", "default", "score", "decision", "input", "epoch", "appraisal", "access"]);
+
+const reasonOf = (r: HcsRecord) => {
+  if (r.type === "register" || r.type === "loan") return undefined;
+  if (r.type === "access" && r.access) {
+    return `Grant #${r.access.grantId} (class ${r.access.class}) · ${r.access.path} · ${formatUsdUnits(r.access.amount)} mUSD (${r.access.upstreamStatus})`;
+  }
+  return [r.reason, r.proposal?.reason].filter(Boolean).join(" · ") || undefined;
+};
 
 export function toLedger(records: HcsRecord[]): LedgerEntry[] {
   const labels = new Map([...borrowersOf(records).values()].map((b) => [b.account, b.label]));
@@ -61,9 +70,9 @@ export function toLedger(records: HcsRecord[]): LedgerEntry[] {
       amount: tinybarToHbar(r.amountTinybar ?? 0),
       // Fee counts as earned only on "repay".
       fee: r.type === "repay" ? tinybarToHbar(r.feeTinybar ?? 0) : undefined,
-      txId: r.txId ?? "",
+      txId: r.txId ?? r.access?.settleTx ?? "",
       ts: r.ts,
-      reason: r.type === "register" || r.type === "loan" ? undefined : [r.reason, r.proposal?.reason].filter(Boolean).join(" · ") || undefined,
+      reason: reasonOf(r),
       origin: r.origin,
     }));
 }
