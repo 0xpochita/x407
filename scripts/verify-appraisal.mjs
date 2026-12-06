@@ -1,12 +1,25 @@
 #!/usr/bin/env node
 // Verifies an HCS appraisal record by recomputing hashes from stored data and printing PASS/FAIL per check.
+// Sandscale run receipt (provider record, Firecracker microVM); not a TEE, no hardware attestation.
 // Usage: node scripts/verify-appraisal.mjs <appraisal-id> [proof-file.json]
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { APPRAISE_LLM_SANDBOX_PROGRAM } from "../apps/web/src/lib/sandbox/llm-sandbox-program.mjs";
 
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+export const EXPECTED_LLM_PROGRAM_HASH = sha256(Buffer.from(APPRAISE_LLM_SANDBOX_PROGRAM, "utf8"));
+
+function findReceiptFile(spans, targetPath) {
+  let matched = null;
+  for (const span of spans) {
+    for (const file of span?.files || []) {
+      if (file?.path === targetPath) matched = file;
+    }
+  }
+  return matched;
+}
 
 export function verifyAppraisalBundle(hcsRecord, proofData) {
   const checks = [];
@@ -95,6 +108,73 @@ export function verifyAppraisalBundle(hcsRecord, proofData) {
     );
   }
 
+  // 7) Sandscale run receipt (provider record, Firecracker microVM; not a TEE, no hardware attestation)
+  if (proofData.receipt === undefined) {
+    checks.push({ name: "receipt", ok: true, info: true, detail: "none (older run)" });
+  } else if (proofData.receipt === null) {
+    const detail =
+      ap.isolation === "sandscale"
+        ? "none (Sandscale trace unavailable; not a TEE, no hardware attestation)"
+        : "none (not isolated)";
+    checks.push({ name: "receipt", ok: true, info: true, detail });
+  } else if (typeof proofData.receipt !== "object" || Array.isArray(proofData.receipt)) {
+    add("receipt", false, "invalid receipt payload");
+  } else {
+    const receipt = proofData.receipt;
+    const spans = Array.isArray(receipt.spans) ? receipt.spans : [];
+    const auditIdsOk = spans.length > 0 && spans.every((s) => typeof s?.auditEntryId === "string" && s.auditEntryId.length > 0);
+    add(
+      "receiptRuntime",
+      Boolean(receipt.traceId && receipt.runtime && auditIdsOk),
+      `traceId=${receipt.traceId || "missing"} runtime=${receipt.runtime || "missing"} isolation=${receipt.isolation || "missing"} region=${receipt.region || "unknown"} workerId=${receipt.workerId || "unknown"} spans=${spans.length} — Sandscale run receipt (provider record, Firecracker microVM); not a TEE, no hardware attestation; re-check via traceId/auditEntryId`,
+    );
+
+    const cmdSpan =
+      spans.find((s) => s?.kind === "command" && s?.runId === sb.runId) ??
+      spans.find((s) => s?.kind === "command" && s?.runId) ??
+      spans.find((s) => s?.runId);
+    const runOk = Boolean(
+      sb.runId &&
+        cmdSpan?.runId &&
+        cmdSpan.runId === sb.runId &&
+        (cmdSpan.exitCode === undefined || cmdSpan.exitCode === 0),
+    );
+    add(
+      "receiptRunId",
+      runOk,
+      `expected=${sb.runId || "missing"} receiptRunId=${cmdSpan?.runId || "missing"} exitCode=${cmdSpan?.exitCode ?? "unknown"} auditEntryId=${cmdSpan?.auditEntryId || "missing"}`,
+    );
+
+    const inputFile = findReceiptFile(spans, "/workspace/input.json");
+    const expectedSandboxInputHash =
+      ap.mode === "llm"
+        ? typeof proofData.requestB64 === "string"
+          ? sha256(Buffer.from(JSON.stringify({ requestBytesB64: proofData.requestB64 }), "utf8"))
+          : ""
+        : sb.inputHash || "";
+    const sandboxInputMatch = !proofData.sandboxInputHash || proofData.sandboxInputHash === expectedSandboxInputHash;
+    add(
+      "receiptInputHash",
+      Boolean(inputFile?.sha256 && expectedSandboxInputHash && inputFile.sha256 === expectedSandboxInputHash && sandboxInputMatch),
+      `expected=${expectedSandboxInputHash || "missing"} receiptFileSha256=${inputFile?.sha256 || "missing"} sandboxInputMatch=${sandboxInputMatch} path=/workspace/input.json`,
+    );
+
+    const programFile = findReceiptFile(spans, "/workspace/program.js");
+    const recordedProgramHash = proofData.programHash ?? sb.programHash ?? "";
+    const repoProgramHash = ap.mode === "llm" ? EXPECTED_LLM_PROGRAM_HASH : recordedProgramHash;
+    add(
+      "receiptProgramHash",
+      Boolean(
+        programFile?.sha256 &&
+          recordedProgramHash &&
+          repoProgramHash &&
+          programFile.sha256 === recordedProgramHash &&
+          recordedProgramHash === repoProgramHash,
+      ),
+      `repo=${ap.mode === "llm" ? EXPECTED_LLM_PROGRAM_HASH : "n/a"} programHash=${recordedProgramHash || "missing"} receiptFileSha256=${programFile?.sha256 || "missing"} path=/workspace/program.js`,
+    );
+  }
+
   return { ok: checks.every((c) => c.ok), checks };
 }
 
@@ -180,7 +260,11 @@ async function main() {
 
   const result = verifyAppraisalBundle(hcsRecord, proofData);
   for (const c of result.checks) {
-    console.log(`${c.ok ? "PASS" : "FAIL"} ${c.name}: ${c.detail}`);
+    if (c.info) {
+      console.log(`${c.name}: ${c.detail}`);
+    } else {
+      console.log(`${c.ok ? "PASS" : "FAIL"} ${c.name}: ${c.detail}`);
+    }
   }
   console.log(`OVERALL: ${result.ok ? "PASS" : "FAIL"} (appraisal #${id}, isolation=${hcsRecord?.appraisal?.isolation ?? "unknown"})`);
   process.exit(result.ok ? 0 : 1);
