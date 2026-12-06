@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "build": "tsc -p tsconfig.json", "lint": "pnpm --filter @x407/sdk build && pnpm --filter @x407/solver build && tsc --noEmit -p tsconfig.json", "start": "node dist/main.js", "start:swarm": "node dist/swarm.js", "start:load": "node dist/load.js", "ring:testnet": "node dist/live-ring.js", "ring:multi": "node dist/ring-multi.js", "epoch:real": "node dist/epoch-real.js", "test": "node dist/main.js" },
+  "scripts": { "build": "tsc -p tsconfig.json", "lint": "pnpm --filter @x407/sdk build && pnpm --filter @x407/solver build && tsc --noEmit -p tsconfig.json", "start": "node dist/main.js", "start:swarm": "node dist/swarm.js", "start:load": "node dist/load.js", "ring:testnet": "node dist/live-ring.js", "ring:multi": "node dist/ring-multi.js", "epoch:real": "node dist/epoch-real.js", "test": "node dist/main.js && bun src/phase.test.ts" },
   "dependencies": { "@x407/sdk": "workspace:*", "@x407/solver": "workspace:*", "viem": "^2.58.10" },
   "devDependencies": { "@types/node": "^20.0.0", "typescript": "^5.0.0" }
 }
