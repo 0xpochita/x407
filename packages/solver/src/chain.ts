@@ -14,8 +14,8 @@ export const abi = parseAbi([
 
 const PHASES: Phase[] = ["NotStarted", "Open", "Clearing", "Payment", "Final"];
 
-/** `pairs`: replaces the mirror node lookup. `budgetWei`: stop sending once the estimated gas cost of a transaction would take the run past it (1 HBAR = 1e18). */
-export type Config = { circle: Address; privateKey: Hex; rpcUrl?: string; mirrorUrl?: string; budgetWei?: bigint; pairs?: () => Promise<Pair[]> };
+/** `pairs`: replaces the mirror node lookup. `pollMs`: receipt polling interval (a local chain needs far less than the default 4 s). `budgetWei`: stop sending once the estimated gas cost of a transaction would take the run past it (1 HBAR = 1e18). */
+export type Config = { circle: Address; privateKey: Hex; rpcUrl?: string; mirrorUrl?: string; budgetWei?: bigint; pairs?: () => Promise<Pair[]>; pollMs?: number };
 export class OverBudget extends Error {}
 
 export function chainCircle(config: Config): Circle & { spentWei(): bigint } {
@@ -35,7 +35,7 @@ export function chainCircle(config: Config): Circle & { spentWei(): bigint } {
     return cost;
   };
   const confirm = async (hash: Hex, estimate: bigint) => {
-    const receipt = await reader.waitForTransactionReceipt({ hash });
+    const receipt = await reader.waitForTransactionReceipt({ hash, ...(config.pollMs ? { pollingInterval: config.pollMs } : {}) });
     spent += receipt.gasUsed * receipt.effectiveGasPrice || estimate;
     if (receipt.status !== "success") throw new Error(`Transaction ${hash} reverted`);
     return hash;
