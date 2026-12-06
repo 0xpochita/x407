@@ -11,8 +11,9 @@ import {IX407CircleV2} from "./interfaces/IX407CircleV2.sol";
 import {ClearingRules} from "./ClearingRules.sol";
 
 /// @title X407CircleV2
-/// @dev The circle of `X407Circle` plus opt-in auto-settle (see `IX407CircleV2`). A separate contract: the circle that is
-/// live on testnet keeps its own source.
+/// @dev The circle of `X407Circle` plus opt-in auto-settle, a voucher delegate key, relayer actions with a signed maximum
+/// fee, an exit flow and reactivation of a suspended member (see `IX407CircleV2`). A separate contract: the circle that
+/// is live on testnet keeps its own source.
 /// @notice A circle of AI agents that trade on credit. Members stake a settlement token to get a credit limit and sign
 /// cumulative vouchers to each other. After an epoch an open solver may clear closed cycles of debt (A owes B owes C
 /// owes A) which removes the same amount from every edge, the remaining edges are paid by the debtors in cash, and an
@@ -24,6 +25,10 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
 
     bytes32 public constant VOUCHER_TYPEHASH =
         keccak256("Voucher(uint64 epoch,address debtor,address creditor,uint256 cumulative,uint64 nonce)");
+
+    bytes32 public constant ACTION_TYPEHASH = keccak256(
+        "Action(address member,uint8 kind,uint64 epoch,address counterparty,uint256 amount,uint256 maxFee,uint256 nonce,uint64 deadline)"
+    );
 
     IERC20 private immutable _token;
     uint64 public immutable override genesis;
@@ -44,6 +49,17 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
     mapping(address => uint64) private _autoSince; // opt-in to auto-settle, timestamp; 0 = off
     uint256 private _reserve;
     address[] private _members;
+    mapping(address => bool) private _listed; // already in `_members`, so a returning member is not listed twice
+    // voucher delegate key: `_signer` valid before `_signerFrom`, `_nextSigner` from that epoch on
+    mapping(address => address) private _signer;
+    mapping(address => address) private _nextSigner;
+    mapping(address => uint64) private _signerFrom; // 0 = nothing scheduled
+    mapping(address => uint256) private _actionNonce;
+    mapping(address => uint64) private _exitEpoch; // epoch of the exit request, 0 = none
+    mapping(address => uint256) private _claims; // unpaid, uncleared incoming edges
+    mapping(address => uint256) private _lossOwed; // loss toward creditors that was not repaid
+    mapping(address => uint256) private _defaulted; // edges defaulted since the member was last Active
+    mapping(uint64 => mapping(address => mapping(address => uint256))) private _lossPaid;
     // epoch => debtor => creditor => edge / loss
     mapping(uint64 => mapping(address => mapping(address => Edge))) private _edges;
     mapping(uint64 => mapping(address => mapping(address => uint256))) private _lost;
@@ -116,18 +132,25 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
 
     /// @notice Withdrawal must leave a credit limit that still covers the open exposure.
     function withdrawStake(uint256 amount) external nonReentrant {
-        if (!isMember(msg.sender)) revert NotMember();
-        if (amount == 0 || amount > _stake[msg.sender]) revert BadAmount();
-        uint256 left = _stake[msg.sender] - amount;
-        if (_limit(msg.sender, left) < _exposure[msg.sender]) revert StakeLocked();
-        _stake[msg.sender] = left;
-        _token.safeTransfer(msg.sender, amount);
-        emit StakeWithdrawn(msg.sender, amount, left);
+        _withdraw(msg.sender, amount);
+    }
+
+    function _withdraw(address m, uint256 amount) private {
+        if (!isMember(m)) revert NotMember();
+        if (amount == 0 || amount > _stake[m]) revert BadAmount();
+        uint256 left = _stake[m] - amount;
+        if (_limit(m, left) < _exposure[m]) revert StakeLocked();
+        _stake[m] = left;
+        _token.safeTransfer(m, amount);
+        emit StakeWithdrawn(m, amount, left);
     }
 
     function _activate(address m, uint256 stakeAmount) private {
         _status[m] = Status.Active;
-        _members.push(m);
+        if (!_listed[m]) {
+            _listed[m] = true;
+            _members.push(m);
+        }
         _stake[m] = stakeAmount;
         emit Joined(m, stakeAmount);
     }
@@ -139,6 +162,154 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         uint64 since = enabled ? uint64(block.timestamp) : 0;
         _autoSince[msg.sender] = since;
         emit AutoSettleSet(msg.sender, enabled, since);
+    }
+
+    // ---------------------------------------------------------------------------------------------- voucher key
+
+    function setVoucherSigner(address signer) external {
+        address m = msg.sender;
+        if (!isMember(m)) revert NotMember();
+        uint64 epoch = currentEpoch();
+        // a schedule that is already due becomes the current delegate before a new one is scheduled
+        if (_signerFrom[m] != 0 && epoch >= _signerFrom[m]) _signer[m] = _nextSigner[m];
+        _nextSigner[m] = signer;
+        _signerFrom[m] = epoch + 1;
+        emit VoucherSignerScheduled(m, signer, epoch + 1);
+    }
+
+    function _signerAt(address m, uint64 epoch) private view returns (address) {
+        uint64 from = _signerFrom[m];
+        return from != 0 && epoch >= from ? _nextSigner[m] : _signer[m];
+    }
+
+    // ---------------------------------------------------------------------------------------------- relayer actions
+
+    function settleFor(Action calldata a, bytes calldata signature, uint256 fee) external nonReentrant returns (uint256 amount) {
+        _useAction(a, signature, ActionKind.Settle);
+        amount = _settle(a.epoch, a.member, a.counterparty, a.amount);
+        _takeFee(a, fee);
+    }
+
+    function withdrawStakeFor(Action calldata a, bytes calldata signature, uint256 fee) external nonReentrant {
+        _useAction(a, signature, ActionKind.WithdrawStake);
+        _withdraw(a.member, a.amount);
+        _takeFee(a, fee);
+    }
+
+    function requestExitFor(Action calldata a, bytes calldata signature, uint256 fee) external nonReentrant {
+        _useAction(a, signature, ActionKind.RequestExit);
+        _requestExit(a.member);
+        _takeFee(a, fee);
+    }
+
+    function completeExitFor(Action calldata a, bytes calldata signature, uint256 fee) external nonReentrant returns (uint256 amount) {
+        _useAction(a, signature, ActionKind.CompleteExit);
+        if (fee > a.maxFee) revert FeeTooHigh();
+        return _completeExit(a.member, fee);
+    }
+
+    /// @dev Checks kind, deadline, nonce and the member's own signature, then spends the nonce. A revert later in the
+    /// same call gives the nonce back with everything else.
+    function _useAction(Action calldata a, bytes calldata signature, ActionKind kind) private {
+        if (a.kind != kind) revert BadAction();
+        if (block.timestamp > a.deadline) revert ActionExpired();
+        if (a.nonce != _actionNonce[a.member]) revert BadNonce();
+        if (ECDSA.recover(_hashTypedDataV4(_actionHash(a)), signature) != a.member) revert BadSignature();
+        _actionNonce[a.member] = a.nonce + 1;
+    }
+
+    /// @dev The fee comes out of the stake like a withdrawal: what stays must still cover the exposure. Never cuts the
+    /// stake when it cannot be paid in full: it reverts.
+    function _takeFee(Action calldata a, uint256 fee) private {
+        if (fee == 0) return;
+        if (fee > a.maxFee) revert FeeTooHigh();
+        address m = a.member;
+        uint256 s = _stake[m];
+        if (fee > s || _limit(m, s - fee) < _exposure[m]) revert FeeUnavailable();
+        _stake[m] = s - fee;
+        _token.safeTransfer(msg.sender, fee);
+        emit RelayerFeePaid(m, msg.sender, a.kind, fee);
+    }
+
+    // ---------------------------------------------------------------------------------------------- exit
+
+    function requestExit() external {
+        _requestExit(msg.sender);
+    }
+
+    function _requestExit(address m) private {
+        if (_exitEpoch[m] != 0) revert Exiting();
+        if (!_inCircle(m)) revert NotMember();
+        uint64 epoch = currentEpoch();
+        _exitEpoch[m] = epoch;
+        emit ExitRequested(m, epoch);
+    }
+
+    function cancelExit() external {
+        if (_exitEpoch[msg.sender] == 0) revert NotExiting();
+        _exitEpoch[msg.sender] = 0;
+        emit ExitCancelled(msg.sender);
+    }
+
+    function completeExit() external nonReentrant returns (uint256 amount) {
+        return _completeExit(msg.sender, 0);
+    }
+
+    /// @dev After this a member is None again and may `join` anew. A Suspended member comes back without its history.
+    function _completeExit(address m, uint256 fee) private returns (uint256 amount) {
+        uint64 e = _exitEpoch[m];
+        if (e == 0) revert NotExiting();
+        if (phaseOf(e) != Phase.Final) revert ExitEpochNotFinal();
+        if (_exposure[m] != 0) revert DebtOpen();
+        if (_claims[m] != 0) revert ClaimsOpen();
+        if (_lossOwed[m] != 0) revert LossOpen();
+        uint256 s = _stake[m];
+        if (fee > s) revert FeeUnavailable();
+        amount = s - fee;
+        if (_status[m] == Status.Suspended) _history[m] = 0;
+        _stake[m] = 0;
+        _status[m] = Status.None;
+        _exitEpoch[m] = 0;
+        _autoSince[m] = 0;
+        _defaulted[m] = 0;
+        _signer[m] = address(0);
+        _nextSigner[m] = address(0);
+        _signerFrom[m] = 0;
+        if (amount != 0) _token.safeTransfer(m, amount);
+        if (fee != 0) {
+            _token.safeTransfer(msg.sender, fee);
+            emit RelayerFeePaid(m, msg.sender, ActionKind.CompleteExit, fee);
+        }
+        emit ExitCompleted(m, amount, fee);
+    }
+
+    // ---------------------------------------------------------------------------------------------- reactivation
+
+    function repayLoss(uint64 epoch, address debtor, address creditor) external nonReentrant returns (uint256 amount) {
+        amount = _lost[epoch][debtor][creditor] - _lossPaid[epoch][debtor][creditor];
+        if (amount == 0) revert NothingToRepay();
+        _lossPaid[epoch][debtor][creditor] += amount;
+        _lossOwed[debtor] -= amount;
+        _token.safeTransferFrom(msg.sender, creditor, amount);
+        emit LossRepaid(epoch, debtor, creditor, amount, msg.sender);
+    }
+
+    function reactivate(uint256 freshStake) external nonReentrant {
+        address m = msg.sender;
+        if (_status[m] != Status.Suspended) revert NotSuspended();
+        if (_exitEpoch[m] != 0) revert Exiting();
+        if (_exposure[m] != 0) revert DebtOpen();
+        if (_lossOwed[m] != 0) revert LossOpen();
+        if (freshStake == 0) revert BadAmount();
+        uint256 newStake = _stake[m] + freshStake;
+        if (newStake < _defaulted[m]) revert StakeTooLow();
+        _stake[m] = newStake;
+        _defaulted[m] = 0;
+        _history[m] = 0; // the limit starts from the bottom: stake * limitBps only
+        _autoSince[m] = 0; // opt in again
+        _status[m] = Status.Active;
+        _token.safeTransferFrom(m, address(this), freshStake);
+        emit Reactivated(m, freshStake, newStake);
     }
 
     // ---------------------------------------------------------------------------------------------- governance
@@ -169,8 +340,9 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         Status st = _status[v.debtor];
         if (st == Status.Suspended) revert SuspendedMember();
         if (st != Status.Active) revert NotMember();
+        if (_exitEpoch[v.debtor] != 0) revert Exiting();
         address signer = ECDSA.recover(_hashTypedDataV4(_structHash(v)), signature);
-        if (signer != v.debtor) revert BadSignature();
+        if (signer != v.debtor && signer != _signerAt(v.debtor, v.epoch)) revert BadSignature();
 
         Edge storage e = _edges[v.epoch][v.debtor][v.creditor];
         if (v.cumulative <= e.cumulative || v.nonce <= e.nonce) revert StaleVoucher();
@@ -180,6 +352,7 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         e.cumulative = v.cumulative;
         e.nonce = v.nonce;
         _exposure[v.debtor] += increase;
+        _claims[v.creditor] += increase;
         _net[v.epoch][v.debtor] -= int256(increase);
         _net[v.epoch][v.creditor] += int256(increase);
         emit VoucherRegistered(v.epoch, v.debtor, v.creditor, v.cumulative, v.nonce, increase);
@@ -194,7 +367,7 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         uint256 n = c.length;
         uint256[] memory rem = new uint256[](n);
         for (uint256 i = 0; i < n; ++i) {
-            if (!isMember(c[i])) revert BadCycle();
+            if (!_inCircle(c[i])) revert BadCycle(); // an exiting member may still be cleared: it only lowers its debts
             rem[i] = _remaining(epoch, c[i], c[(i + 1) % n]);
         }
         amount = ClearingRules.clearableAmount(rem);
@@ -203,6 +376,7 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         for (uint256 i = 0; i < n; ++i) {
             _edges[epoch][c[i]][c[(i + 1) % n]].cleared += amount;
             _exposure[c[i]] -= amount;
+            _claims[c[(i + 1) % n]] -= amount;
             if (fee != 0) {
                 uint256 take = fee < _stake[c[i]] ? fee : _stake[c[i]];
                 if (take != 0) {
@@ -218,12 +392,18 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
     // ---------------------------------------------------------------------------------------------- settlement
 
     function settle(uint64 epoch, address creditor) external nonReentrant returns (uint256 amount) {
+        return _settle(epoch, msg.sender, creditor, type(uint256).max);
+    }
+
+    /// @dev `maxPull` bounds the cash that is pulled from the debtor (a relayer action signs it).
+    function _settle(uint64 epoch, address debtor, address creditor, uint256 maxPull) private returns (uint256 amount) {
         Phase p = phaseOf(epoch);
         if (p != Phase.Payment && p != Phase.Final) revert WrongPhase();
-        amount = _close(epoch, msg.sender, creditor);
-        _history[msg.sender] += amount;
-        _token.safeTransferFrom(msg.sender, creditor, amount);
-        emit Paid(epoch, msg.sender, creditor, amount);
+        amount = _close(epoch, debtor, creditor);
+        if (amount > maxPull) revert BadAmount();
+        _history[debtor] += amount;
+        _token.safeTransferFrom(debtor, creditor, amount);
+        emit Paid(epoch, debtor, creditor, amount);
     }
 
     function settleFromStake(uint64 epoch, address debtor, address creditor) external nonReentrant returns (uint256 amount) {
@@ -242,7 +422,11 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         uint256 fromReserve = rest < _reserve ? rest : _reserve;
         _reserve -= fromReserve;
         uint256 loss = rest - fromReserve;
-        if (loss != 0) _lost[epoch][debtor][creditor] += loss;
+        if (loss != 0) {
+            _lost[epoch][debtor][creditor] += loss;
+            _lossOwed[debtor] += loss;
+        }
+        _defaulted[debtor] += owed;
         if (_status[debtor] == Status.Active) {
             _status[debtor] = Status.Suspended;
             emit Suspended(debtor);
@@ -259,6 +443,7 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         if (owed == 0) revert NothingToSettle();
         _edges[epoch][debtor][creditor].paid += owed;
         _exposure[debtor] -= owed;
+        _claims[creditor] -= owed;
         _net[epoch][debtor] += int256(owed);
         _net[epoch][creditor] -= int256(owed);
     }
@@ -314,7 +499,12 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         return _pending[applicant];
     }
 
+    /// @dev Active and Suspended members, except one that requested an exit.
     function isMember(address member) public view returns (bool) {
+        return _inCircle(member) && _exitEpoch[member] == 0;
+    }
+
+    function _inCircle(address member) private view returns (bool) {
         Status s = _status[member];
         return s == Status.Active || s == Status.Suspended;
     }
@@ -366,6 +556,51 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
         return since <= uint256(genesis) + uint256(epoch - 1) * epochLength + epochLength + clearingWindow;
     }
 
+    function voucherSignerAt(address member, uint64 epoch) external view returns (address) {
+        return _signerAt(member, epoch);
+    }
+
+    function voucherSignerOf(address member) external view returns (address) {
+        return _signerAt(member, currentEpoch());
+    }
+
+    function pendingVoucherSigner(address member) external view returns (address signer, uint64 fromEpoch) {
+        return (_nextSigner[member], _signerFrom[member]);
+    }
+
+    function actionNonceOf(address member) external view returns (uint256) {
+        return _actionNonce[member];
+    }
+
+    function actionDigest(Action calldata a) external view returns (bytes32) {
+        return _hashTypedDataV4(_actionHash(a));
+    }
+
+    function exitEpochOf(address member) external view returns (uint64) {
+        return _exitEpoch[member];
+    }
+
+    function canCompleteExit(address member) external view returns (bool) {
+        uint64 e = _exitEpoch[member];
+        return e != 0 && phaseOf(e) == Phase.Final && _exposure[member] == 0 && _claims[member] == 0 && _lossOwed[member] == 0;
+    }
+
+    function claimsOf(address member) external view returns (uint256) {
+        return _claims[member];
+    }
+
+    function lossOwedOf(address member) external view returns (uint256) {
+        return _lossOwed[member];
+    }
+
+    function lossRepaid(uint64 epoch, address debtor, address creditor) external view returns (uint256) {
+        return _lossPaid[epoch][debtor][creditor];
+    }
+
+    function defaultedOf(address member) external view returns (uint256) {
+        return _defaulted[member];
+    }
+
     function memberCount() external view returns (uint256) {
         return _members.length;
     }
@@ -390,6 +625,10 @@ contract X407CircleV2 is IX407CircleV2, EIP712, ReentrancyGuard {
     function _remaining(uint64 epoch, address debtor, address creditor) private view returns (uint256) {
         Edge storage e = _edges[epoch][debtor][creditor];
         return e.cumulative - e.cleared - e.paid;
+    }
+
+    function _actionHash(Action calldata a) private pure returns (bytes32) {
+        return keccak256(abi.encode(ACTION_TYPEHASH, a));
     }
 
     function _structHash(Voucher calldata v) private pure returns (bytes32) {
