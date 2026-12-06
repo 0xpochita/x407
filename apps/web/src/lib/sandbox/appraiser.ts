@@ -1,17 +1,19 @@
 // BX price appraiser: validates the request, runs rule or LLM-assisted mode, enforces schema + rule band clamping,
-// and records hashes (including rubricHash, model, inputHash, llmRequestHash, llmResponseHash, outputHash) on HCS.
-// No hardware attestation or TEE claim; LLM output is advice only.
+// and records hashes (including rubricHash, model, inputHash, llmRequestHash, llmResponseHash, outputHash)
+// plus an optional Sandscale run receipt on HCS.
+// Sandscale run receipt (provider record, Firecracker microVM); not a TEE, no hardware attestation. LLM output is advice only.
 import { gunzipSync, gzipSync } from "node:zlib";
 import { dataMode, getAdapters } from "../data/adapters";
 import type { HcsAdapter, HcsRecord } from "../data/contracts";
 import { epochsOf, EngineError } from "../data/engine";
 import {
-  APPRAISAL_LLM_HOST, APPRAISAL_LLM_URL, APPRAISAL_RUBRIC, DEFAULT_LLM_MODEL, RUBRIC_HASH,
-  appraiseLlmSandbox, buildLlmRequestBytes, combineWithRule, parseLlmProposal, sha256Hex,
+  APPRAISAL_LLM_HOST, APPRAISAL_LLM_URL, APPRAISAL_RUBRIC, APPRAISE_LLM_SANDBOX_PROGRAM,
+  DEFAULT_LLM_MODEL, LLM_SANDBOX_PROGRAM_HASH, RUBRIC_HASH,
+  buildLlmRequestBytes, combineWithRule, parseLlmProposal, sha256Hex,
   type SandboxLlmOutput,
 } from "./appraise-llm";
 import { appraiseRule, type Appraisal, type AppraisalInput } from "./appraise-rule";
-import { ensureAllowlistHost, programFor, runIsolated, type IsolationOptions, type SandboxRun } from "./runner";
+import { ensureAllowlistHost, programFor, runIsolated, type IsolationOptions, type SandboxRun, type SandscaleReceipt } from "./runner";
 
 export type ParsedAppraisalInput = AppraisalInput & { mode?: "rule" | "llm" };
 
@@ -22,6 +24,9 @@ export type AppraisalProofData = {
   requestB64: string;
   responseB64: string;
   output: Appraisal;
+  programHash?: string;
+  sandboxInputHash?: string;
+  receipt?: SandscaleReceipt | null;
 };
 
 export type AppraisalResult = Appraisal & {
@@ -37,8 +42,10 @@ export type AppraisalResult = Appraisal & {
   llmRequestHash?: string;
   llmResponseHash?: string;
   outputHash?: string;
+  programHash?: string;
   sandboxId?: string;
   runId?: string;
+  receipt?: SandscaleReceipt | null;
   txId?: string;
   proofData?: AppraisalProofData;
 };
@@ -50,7 +57,15 @@ export type AppraiseDeps = {
   llmApiKey?: string;
   ensureAllowlist?: (host: string) => Promise<{ allowed: boolean; reason?: string }>;
   runSandbox?: (program: string, input: unknown, opts?: IsolationOptions) => Promise<SandboxRun>;
-  callLlm?: (requestBytes: Buffer) => Promise<{ responseBytes: Buffer; isolation?: "sandscale" | "not isolated"; sandboxId?: string; runId?: string }>;
+  callLlm?: (requestBytes: Buffer) => Promise<{
+    responseBytes: Buffer;
+    isolation?: "sandscale" | "not isolated";
+    sandboxId?: string;
+    runId?: string;
+    programHash?: string;
+    sandboxInputHash?: string;
+    receipt?: SandscaleReceipt | null;
+  }>;
 };
 
 const appraisalProofs = new Map<number, AppraisalProofData>();
@@ -182,7 +197,17 @@ async function appraiseRuleMode(input: AppraisalInput, deps: AppraiseDeps): Prom
     reason: result.reason.slice(0, 300),
     ts: new Date().toISOString(),
   });
-  return { ...result, id: res.sequenceNumber, mode: "rule", adviceOnly: true, isolation: run.isolation, ...sandbox, txId: res.txId };
+  return {
+    ...result,
+    id: res.sequenceNumber,
+    mode: "rule",
+    adviceOnly: true,
+    isolation: run.isolation,
+    ...sandbox,
+    ...(run.programHash ? { programHash: run.programHash } : {}),
+    ...(run.receipt !== undefined ? { receipt: run.receipt } : {}),
+    txId: res.txId,
+  };
 }
 
 async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promise<AppraisalResult> {
@@ -200,6 +225,9 @@ async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promi
   let isolationReason: string | undefined;
   let sandboxId = "server";
   let runId = "not-isolated";
+  let programHash: string | undefined;
+  let sandboxInputHash: string | undefined;
+  let receipt: SandscaleReceipt | null | undefined;
 
   if (deps.callLlm) {
     const mocked = await deps.callLlm(requestBytes);
@@ -207,6 +235,9 @@ async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promi
     isolation = mocked.isolation ?? "not isolated";
     sandboxId = mocked.sandboxId ?? (isolation === "sandscale" ? "sb-mock" : "server");
     runId = mocked.runId ?? (isolation === "sandscale" ? "run-mock" : "not-isolated");
+    programHash = mocked.programHash;
+    sandboxInputHash = mocked.sandboxInputHash;
+    receipt = mocked.receipt;
   } else {
     const apiKey = deps.llmApiKey ?? process.env.LLM_API_KEY;
     if (!apiKey) throw new EngineError("LLM_API_KEY is not configured", 503);
@@ -217,7 +248,7 @@ async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promi
       if (allow.allowed) {
         try {
           const run = await (deps.runSandbox ?? runIsolated)(
-            programFor(appraiseLlmSandbox),
+            APPRAISE_LLM_SANDBOX_PROGRAM,
             { requestBytesB64: requestBytes.toString("base64") },
             { network: "allowlist", env: { LLM_API_KEY: apiKey } },
           );
@@ -226,6 +257,9 @@ async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promi
           isolation = "sandscale";
           sandboxId = run.sandboxId;
           runId = run.runId;
+          programHash = run.programHash ?? LLM_SANDBOX_PROGRAM_HASH;
+          sandboxInputHash = run.inputHash;
+          receipt = run.receipt ?? null;
           ranInSandbox = true;
         } catch (e) {
           isolationReason = `Sandscale allowlist execution failed (${e instanceof Error ? e.message : String(e)}); ran on server (not isolated)`;
@@ -260,6 +294,9 @@ async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promi
     requestB64: requestBytes.toString("base64"),
     responseB64: responseBytes!.toString("base64"),
     output: appraisal,
+    ...(programHash ? { programHash } : {}),
+    ...(sandboxInputHash ? { sandboxInputHash } : {}),
+    ...(receipt !== undefined ? { receipt } : {}),
   };
 
   let id: number | null = null;
@@ -310,8 +347,10 @@ async function appraiseLlmMode(input: AppraisalInput, deps: AppraiseDeps): Promi
     llmRequestHash,
     llmResponseHash,
     outputHash,
+    ...(programHash ? { programHash } : {}),
     sandboxId,
     runId,
+    ...(receipt !== undefined ? { receipt } : {}),
     ...(txId && { txId }),
     proofData,
   };
