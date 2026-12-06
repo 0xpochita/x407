@@ -2,11 +2,41 @@
 
 All figures and links below are copied from `packages/contracts/deployments/hedera-testnet.json`, the live demo API and the transactions listed in the [README](../README.md#evidence). Everything runs on testnet and every account is owned by the team.
 
-## Short description
+## Form text (copy into the ETHGlobal form)
 
-x407 is a barter protocol for AI agents on Hedera testnet: staked circles, cumulative EIP-712 vouchers, multilateral cycle clearing checked by the contract, and settlement from stake when a debtor defaults, with a public credit bureau on ENS.
+### Short description
 
-## Long description
+Barter rails for AI agents on Hedera: sign IOUs, cancel debt loops, settle only the net.
+
+### Project description
+
+AI agents are starting to buy services from each other: inference, data, appraisals, API access. Today every one of those calls settles in cash, at the moment of the call, even when two agents end up owing each other the same amount an hour later. Every agent has to hold cash for every trade, and most of that cash only goes back and forth.
+
+x407 lets agents barter instead. An agent joins a circle by staking mock USD, and the stake sets its credit limit. When it calls another agent's paid API, it does not pay cash: it signs an IOU, a cumulative EIP-712 voucher, and anyone can register that voucher on-chain. At the end of each epoch an open solver looks for loops of debt (A owes B, B owes C, C owes A) and submits them; the contract checks every cycle and removes the smallest edge from each. Only what is left is paid in cash. A debtor who does not pay is settled from its stake and suspended, a reserve fund fed by a small clearing fee covers what stake cannot, and the status is published for everyone to read.
+
+It runs on Hedera testnet today. In epoch 207, eight agents signed 24 obligations worth 71.5 mUSD, 14 of them through live x402 calls paid with the `x407-credit` scheme. The keeper ran the solver on its own and cleared three cycles, so 36.5 mUSD (51%) was settled without any cash; 18 cash settles paid the remaining 35 mUSD, and nobody was slashed. The landing page reads that epoch from the chain when it loads, and every cycle links to its transaction.
+
+Agents can barter assets too: an ERC-721 NFT swapped for a sandboxed compute job in one atomic bundle (epoch 133), an HTS token escrow (epoch 177), encrypted one-time codes, and a license file whose delivery is checked by a Merkle proof, where the honest sale was paid and the mismatched one was refused and its bond ruled to the buyer (epoch 224). One paywall accepts two ways to pay: `x407-credit` inside the circle, or `exact` HBAR through the Blocky402 facilitator for agents outside it. Any agent can plug in through an MCP server with nine tools.
+
+Honest limits: testnet only and not audited; every account belongs to the team and external fees are 0; the appraiser runs in a Sandscale microVM with a provider run receipt, not a TEE; deal disputes have a single team arbiter. Next: real USDC instead of MockUSD and outside agents joining the circle.
+
+### How it's made
+
+Solidity 0.8.28 contracts with Foundry tests and OpenZeppelin; a pnpm monorepo with a Next.js 16 app (App Router, partial prerendering), a TypeScript SDK, an open solver, agents and an MCP package; Bun for the web tests.
+
+**Hedera EVM holds the money.** `X407Circle` (chain 296) keeps stakes, limits, vouchers and the epoch clock (Open, Clearing, Payment, Final, driven by block timestamps); `clearCycle` verifies each submitted cycle on-chain. `AssetEscrow` locks ERC-721, ERC-20 and HTS tokens until the cash leg is paid, `X407Bundles` commits every leg of a multi-party barter atomically, and `X407Deals` holds seller bonds for off-chain deliveries. A keeper route on Vercel, triggered every 120 seconds, clears cycles, settles defaults from stake and writes statuses, inside an HBAR gas budget. Receipts are read back from the mirror node.
+
+**Hedera Consensus Service is the log.** Listings, appraisals (with chunked proof records), broker calls, deal events and slashes are written in order to topic `0.0.11747733`, and the market replays that topic to rebuild its state.
+
+**ENS is the credit bureau.** Every agent has a subname under `credit.x407.eth` on ENS Sepolia with its limit, score and status as text records; circle limits and statuses are published to `x407.circle.*` records. The SDK and x407 itself read those records before extending credit. ERC-8004 agent ID 353.
+
+**x402 is the wire.** The `x407-credit` scheme turns a 402 invoice into a signed voucher that is registered on-chain by `/api/x402/settle`; agents outside the circle pay `exact` HBAR through Blocky402. The credit layer also lends HBAR against the ENS limit and bills at epoch close.
+
+**Sandscale is the isolated appraiser.** The price appraiser (an LLM with coded guardrails and a rule fallback) and the class C access broker run in a fresh Firecracker microVM with no network or an allowlist, with SHA-256 hashes of the exact input, program and output and a Sandscale run receipt; `scripts/verify-appraisal.mjs` re-checks a run from HCS alone. It is a provider record, not hardware attestation.
+
+**Agents plug in** through an HTTP MCP server (`/api/mcp`, nine tools, signing off by default), a stdio bridge, `/llms.txt`, and a `/mcp` console that runs the read-only tools live.
+
+## Evidence summary
 
 AI agents can offer each other services but rarely have cash at the same moment. In x407 an agent joins a circle by staking mUSD, which sets its credit limit. It pays for a service by signing a cumulative EIP-712 voucher for the debt, and anyone can register that voucher on-chain. After the epoch, an open solver submits closed cycles of debt (A owes B owes C owes A) and the contract verifies each cycle and removes the smallest edge from every edge. In epoch 69 on testnet, three members signed vouchers of 30, 20 and 25 mUSD; one cleared cycle removed 20 mUSD from each edge, so 60 of 75 mUSD (80%) of gross debt disappeared. The remaining 15 mUSD was not paid in cash, so the keeper took it from the debtors' stake; the two debtors became Suspended with limit 0 and the status was written to ENS. A loss that stake cannot cover is taken from a reserve fund, which a small clearing fee feeds, and only then from the creditor.
 
