@@ -59,7 +59,7 @@ sequenceDiagram
     A->>C: settle(remaining edge in mUSD)
     Note over C,S: Final
     S->>C: settleFromStake(unpaid edges)
-    C-->>C: stake, then reserve, then creditor loss; debtor Suspended
+    C-->>C: stake, then reserve, then creditor loss, debtor Suspended
     S->>H: epoch events
     S->>E: x407.circle.limit / status
 ```
