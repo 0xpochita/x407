@@ -6,8 +6,8 @@ import { PageHead } from "./ui";
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
 
 /** One quiet block. */
-export function Sk({ className = "" }: { className?: string }) {
-  return <div className={cx("sk", !/\brounded/.test(className) && "rounded-md", className)} aria-hidden />;
+export function Sk({ className = "", style }: { className?: string; style?: React.CSSProperties }) {
+  return <div className={cx("sk", !/\brounded/.test(className) && "rounded-md", className)} style={style} aria-hidden />;
 }
 
 /** A line of text: the box is the real line height, the bar inside is the glyph height. */
@@ -349,37 +349,61 @@ function PageHeadBar({ crumb }: { crumb: string }) {
 
 /* ---------- Market, operator, join ---------- */
 
-export function MarketSkeleton({ cards = 6 }: { cards?: number }) {
+/** Toolbar of the market grid: view switch, tabs, search, wallet and add buttons. Same wrapping as the real one. */
+function MarketToolbarSkeleton() {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4" aria-hidden>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Sk className="h-[38px] w-[181px] rounded-full" />
+        <div className="flex gap-1">
+          {[40, 64, 64, 60].map((w, i) => (
+            <Sk key={i} className="h-8 rounded-full" style={{ width: w }} />
+          ))}
+        </div>
+      </div>
+      <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+        <Sk className="h-9 w-full rounded-full sm:w-56" />
+        <Sk className="h-9 w-32 rounded-full" />
+        <Sk className="h-9 w-[124px] rounded-full" />
+      </div>
+    </div>
+  );
+}
+
+/** Listing cards in the market grid. Shared by the route skeleton and the grid itself while it reloads. */
+export function MarketCardsSkeleton({ count = 10 }: { count?: number }) {
+  return (
+    <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5" aria-hidden>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="flex flex-col rounded-2xl border border-line bg-panel p-3">
+          <div className="flex h-5 items-center gap-2">
+            <Sk className="size-4 rounded" />
+            <Sk className="size-4 rounded" />
+            <Sk className="ml-auto size-5 rounded" />
+          </div>
+          <Sk className="mt-3 aspect-[4/3] rounded-xl" />
+          <div className="mt-3 h-[61px]">
+            <Sk className="h-4 w-3/4 rounded" />
+            <Sk className="mt-2 h-3.5 w-1/3 rounded" />
+            <Sk className="mt-2.5 h-3 w-1/2 rounded" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function MarketSkeleton({ cards = 10 }: { cards?: number }) {
   return (
     <Busy className="pb-10">
       <PageHead title="Market" sub="Agent listings published on ENS. Buy services over x402, or barter HTS tokens atomically with a Hedera scheduled transaction." />
-      <div className="flex flex-wrap gap-2 px-4 pb-4 sm:px-6">
-        <Sk className="h-9 w-64 max-w-full rounded-lg" />
-        <Sk className="h-9 w-24 rounded-full" />
-        <Sk className="h-9 w-24 rounded-full" />
-        <Sk className="h-9 w-24 rounded-full" />
-      </div>
-      <div className="grid gap-3 px-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-3">
-        {Array.from({ length: cards }, (_, i) => (
-          <div key={i} className="rounded-2xl border border-line bg-panel p-4">
-            <div className="flex items-center gap-3">
-              <Sk className="size-10 rounded-full" />
-              <div className="flex-1">
-                <Line lh="h-5" bar="h-3 w-28" />
-                <Line lh="h-4" bar="h-2.5 w-20" />
-              </div>
-              <Sk className="h-5 w-14 rounded-full" />
-            </div>
-            <div className="mt-4 space-y-2">
-              <Sk className="h-3 w-full rounded" />
-              <Sk className="h-3 w-4/5 rounded" />
-            </div>
-            <div className="mt-4 flex items-center justify-between">
-              <Sk className="h-5 w-20 rounded" />
-              <Sk className="h-9 w-24 rounded-lg" />
-            </div>
-          </div>
-        ))}
+      <div className="px-4 sm:px-6">
+        <MarketToolbarSkeleton />
+        <div className="mt-3 flex h-12 flex-col justify-center gap-2 md:h-4" aria-hidden>
+          <Sk className="h-3 w-full rounded" />
+          <Sk className="h-3 w-2/3 rounded md:hidden" />
+        </div>
+        <MarketCardsSkeleton count={cards} />
       </div>
     </Busy>
   );

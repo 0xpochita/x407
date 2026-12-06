@@ -13,6 +13,7 @@ import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
 import { BundleSignBar, CircleDealActions, CircleListingActions, connectOrSwitchWallet, CreateListingDialog, injectedProvider, type WalletState } from "./market-wallet";
 import { MarketRecordView } from "./market-record";
+import { MarketCardsSkeleton } from "./skeleton";
 import { Avatar, hbar, StatusPill, TxLink, Hbar } from "./ui";
 
 type Item = { id: string; side: "offer" | "want" | "deal"; agent: Agent; listing: Listing; circle?: CircleListing; deal?: CircleDeal };
@@ -142,6 +143,7 @@ export function MarketGrid() {
   const [createOpen, setCreateOpen] = useState(false);
   const [wallet, setWallet] = useState<WalletState>(null);
   const [walletErr, setWalletErr] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -188,6 +190,7 @@ export function MarketGrid() {
   }, [live]);
 
   const refreshCircle = async () => {
+    setRefreshing(true);
     try {
       const [ovRes, memRes, listRes, matchRes, dealRes] = await Promise.all([
         fetch("/api/circle").then((r) => (r.ok ? r.json() : null)),
@@ -211,6 +214,8 @@ export function MarketGrid() {
       });
     } catch {
       // Keep existing state on transient refresh errors.
+    } finally {
+      setRefreshing(false);
     }
     router.refresh();
   };
@@ -249,7 +254,7 @@ export function MarketGrid() {
   return (
     <div className="px-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="flex rounded-full border border-line bg-panel p-0.5 text-sm">
             {(["list", "grid"] as const).map((v) => (
               <button key={v} onClick={() => setView(v)} aria-pressed={view === v} className={`rounded-full px-3.5 py-1.5 font-medium transition ${view === v ? "bg-surface" : "text-muted hover:text-fg"}`}>
@@ -265,8 +270,8 @@ export function MarketGrid() {
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <label className="flex h-9 w-56 items-center gap-2 rounded-full border border-line bg-panel px-3.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className="flex h-9 w-full items-center gap-2 rounded-full sm:w-56 border border-line bg-panel px-3.5">
             <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search listings" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" aria-label="Search listings" />
             <kbd className="rounded-md border border-line px-1.5 text-[10px] text-muted">⌘K</kbd>
           </label>
@@ -305,8 +310,10 @@ export function MarketGrid() {
         {live && circle ? `Read live from x407.offer/want ENS records and /api/circle/listings (${circle.assetTypes.summary.total} asset types in classes A–E). Tick two HTS offers from different teams to propose an atomic barter.` : "Read live from x407.offer and x407.want ENS records. Tick two HTS offers from different teams to propose an atomic barter."}
       </p>
 
-      {view === "grid" ? (
-        <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+      {refreshing && shown.length === 0 ? (
+        <MarketCardsSkeleton />
+      ) : view === "grid" ? (
+        <div aria-busy={refreshing} className={`mt-4 grid grid-cols-2 gap-4 transition-opacity md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 ${refreshing ? "opacity-60" : ""}`}>
           {shown.map((it) => (
             <Card
               key={it.id}
