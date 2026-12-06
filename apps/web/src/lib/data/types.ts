@@ -118,6 +118,8 @@ export type CircleSnapshot = {
   members: CircleMember[];
   epochs: CircleEpochSummary[];
   report: CircleEpochReport | null;
+  /** Preloaded epoch reports keyed by epoch number (e.g. featured organic epoch 207 alongside latest cleared). */
+  reports?: Record<number, CircleEpochReport>;
   listings: CircleListing[];
   matches: CircleMatch[];
   deals?: CircleDeal[];

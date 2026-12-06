@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
-import type { LandingEdge, LandingMember, LandingProof } from "@/lib/circle/landing";
+import { landingReport, type LandingEdge, type LandingMember, type LandingProof, type LandingReport } from "@/lib/circle/landing";
+import type { CircleEpochReport } from "@/lib/data/types";
 import { hashscan } from "@/lib/mock";
 import { HederaLogo } from "./brand";
 import { Icon } from "./icons";
@@ -78,9 +79,9 @@ type RingEdgeGeom = LandingEdge & {
   pillText: string;
 };
 
-function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edges: RingEdgeGeom[] } {
+function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edges: RingEdgeGeom[]; vw: number; vh: number; cx: number; cy: number; large: boolean } {
   const r = proof.report;
-  if (!r) return { nodes: [], edges: [] };
+  if (!r) return { nodes: [], edges: [], vw: 520, vh: 388, cx: 260, cy: 176, large: false };
 
   const memberByAddr = new Map<string, LandingMember>();
   for (const m of proof.members.chips) {
@@ -141,10 +142,13 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
     pushAddr(e.creditor);
   }
 
-  const cx = 260;
-  const cy = 176;
   const n = Math.max(orderedAddrs.length, 1);
-  const radius = n === 2 ? 124 : n <= 3 ? 102 : n === 5 ? 122 : 114;
+  const large = n >= 6;
+  const vw = large ? 640 : 520;
+  const vh = large ? 480 : 388;
+  const cx = large ? 320 : 260;
+  const cy = large ? 228 : 176;
+  const radius = n === 2 ? 124 : n <= 3 ? 102 : n === 5 ? 122 : large ? 152 : 114;
 
   const nodes: RingNode[] = orderedAddrs.map((addr, i) => {
     const angle = n === 2 ? (i === 0 ? Math.PI : 0) : (i / n) * Math.PI * 2 - Math.PI / 2;
@@ -160,7 +164,7 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
   });
 
   const nodeMap = new Map(nodes.map((node) => [node.address.toLowerCase(), node]));
-  const nodePad = 30;
+  const nodePad = large ? 25 : 30;
 
   const geomEdges: RingEdgeGeom[] = edges
     .map((e, idx) => {
@@ -186,7 +190,7 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
         ny = oy / oLen;
       }
 
-      const curve = n === 2 ? 132 : n >= 4 ? 18 : 24;
+      const curve = n === 2 ? 132 : large ? 14 : n >= 4 ? 18 : 24;
       const ctrlX = mx + nx * curve;
       const ctrlY = my + ny * curve;
 
@@ -205,17 +209,20 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
       const qx = 0.25 * sx + 0.5 * ctrlX + 0.25 * ex;
       const qy = 0.25 * sy + 0.5 * ctrlY + 0.25 * ey;
       // Offset the static edge pill far enough along the outward normal so the moving black pill and node boxes never overlap it.
-      const baseOffset = n === 5 && ny > 0.75 ? 64 : n === 2 ? 32 : 30;
-      const offset = Math.max(
-        baseOffset,
-        Math.min(68 / Math.max(Math.abs(nx), 0.01), (n === 5 && ny > 0.75 ? 64 : 32) / Math.max(Math.abs(ny), 0.01)),
-      );
+      const baseOffset = large ? (ny > 0.65 ? 58 : 48) : n === 5 && ny > 0.75 ? 64 : n === 2 ? 32 : 30;
+      const offset = large
+        ? baseOffset
+        : Math.max(
+            baseOffset,
+            Math.min(68 / Math.max(Math.abs(nx), 0.01), (n === 5 && ny > 0.75 ? 64 : 32) / Math.max(Math.abs(ny), 0.01)),
+          );
       const lx = qx + nx * offset;
       const ly = qy + ny * offset;
 
       const clearedPct = e.cumulativeNum > 0 ? Math.max(0, Math.min(100, (e.clearedNum / e.cumulativeNum) * 100)) : 0;
       const fullyCleared = e.cashNum <= 0 && e.remainingNum <= 0 && e.clearedNum > 0;
       const pillText = `${activeCycle ? activeCycle.amount : e.cleared} clr`;
+      const padX = large ? 42 : 54;
 
       return {
         ...e,
@@ -223,8 +230,8 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
         d: `M${sx.toFixed(1)} ${sy.toFixed(1)} Q${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`,
         qx,
         qy,
-        lx: Math.max(54, Math.min(466, lx)),
-        ly: Math.max(22, Math.min(362, ly)),
+        lx: Math.max(padX, Math.min(vw - padX, lx)),
+        ly: Math.max(22, Math.min(vh - (large ? 22 : 26), ly)),
         clearedPct,
         fullyCleared,
         pillText,
@@ -232,7 +239,7 @@ function buildRing(proof: LandingProof, cycleIdx = 0): { nodes: RingNode[]; edge
     })
     .filter((x): x is RingEdgeGeom => x !== null);
 
-  return { nodes, edges: geomEdges };
+  return { nodes, edges: geomEdges, vw, vh, cx, cy, large };
 }
 
 function RingGraph({ proof }: { proof: LandingProof }) {
@@ -246,7 +253,7 @@ function RingGraph({ proof }: { proof: LandingProof }) {
 
   const safeCycle = cycleCount ? cursor.cycle % cycleCount : 0;
   const activeCycle = r.cycles[safeCycle];
-  const { nodes, edges } = buildRing(proof, safeCycle);
+  const { nodes, edges, vw, vh, cx, cy, large } = buildRing(proof, safeCycle);
   const safeIdx = edges.length ? cursor.edge % edges.length : 0;
   const current = edges[safeIdx];
 
@@ -338,7 +345,7 @@ function RingGraph({ proof }: { proof: LandingProof }) {
 
       {edges.length > 0 ? (
         <>
-          <svg viewBox="0 0 520 388" className="block h-auto w-full" role="img" aria-label={`Epoch ${r.epoch} cleared barter cycle ring`}>
+          <svg viewBox={`0 0 ${vw} ${vh}`} className="block h-auto w-full" role="img" aria-label={`Epoch ${r.epoch} cleared barter cycle ring`}>
             <defs>
               <pattern id={`${uid}-grid`} width="16" height="16" patternUnits="userSpaceOnUse">
                 <circle cx="1" cy="1" r="0.8" fill="#111" opacity="0.12" />
@@ -351,15 +358,15 @@ function RingGraph({ proof }: { proof: LandingProof }) {
               </marker>
             </defs>
 
-            <rect width="520" height="388" fill={`url(#${uid}-grid)`} />
+            <rect width={vw} height={vh} fill={`url(#${uid}-grid)`} />
 
             {/* Subtle cycle summary watermark at ring center */}
-            <g transform="translate(260 176)">
+            <g transform={`translate(${cx} ${cy})`}>
               <circle r="60" fill="#fff" fillOpacity="0.9" stroke="#111" strokeOpacity="0.22" strokeDasharray="3 3" />
-              <text y="-6" textAnchor="middle" className="fill-[#0a7d3e] text-[16.5px] font-semibold sm:text-[13.5px]">
+              <text y="-6" textAnchor="middle" className={`fill-[#0a7d3e] font-semibold ${large ? "text-[19px] sm:text-[13.5px]" : "text-[16.5px] sm:text-[13.5px]"}`}>
                 {cycleCount > 1 && activeCycle ? `C${safeCycle + 1} · ${activeCycle.size}-node` : r.ratioPct === null ? "0%" : `${r.ratioPct}%`}
               </text>
-              <text y="14" textAnchor="middle" className="fill-[#555] text-[15.5px] sm:text-[10.5px]">
+              <text y="14" textAnchor="middle" className={`fill-[#555] ${large ? "text-[17.5px] sm:text-[10.5px]" : "text-[15.5px] sm:text-[10.5px]"}`}>
                 {cycleCount > 1 && activeCycle ? `${activeCycle.cleared} mUSD` : `${r.cleared} mUSD`}
               </text>
             </g>
@@ -406,8 +413,10 @@ function RingGraph({ proof }: { proof: LandingProof }) {
 
             {edges.map((e, i) => {
               const on = i === safeIdx;
-              const label = e.cashNum > 0 ? `${e.cleared}+${e.cash}` : `${e.cleared}`;
-              const w = Math.max(58, label.length * 10.5 + 22);
+              const pillLabel = large && on ? e.pillText : e.cashNum > 0 ? `${e.cleared}+${e.cash}` : `${e.cleared}`;
+              const w = large && on
+                ? Math.max(62, pillLabel.length * 10 + 20)
+                : Math.max(large ? 50 : 58, pillLabel.length * 10.5 + (large ? 18 : 22));
               return (
                 <g
                   key={`lbl-${safeCycle}-${e.debtor}-${e.creditor}-${i}`}
@@ -416,15 +425,29 @@ function RingGraph({ proof }: { proof: LandingProof }) {
                   onClick={() => setCursor({ cycle: safeCycle, edge: i })}
                   onMouseEnter={() => setCursor({ cycle: safeCycle, edge: i })}
                 >
-                  <rect x={-w / 2} y="-14" width={w} height="27" rx="3" fill="#fff" stroke="#111" strokeOpacity={on ? 0.95 : 0.25} strokeWidth={on ? 1.4 : 1} />
-                  {e.cashNum > 0 ? (
-                    <text y="5" textAnchor="middle" className="text-[16px] font-semibold sm:text-[11.5px]">
+                  <rect
+                    x={-w / 2}
+                    y="-14"
+                    width={w}
+                    height="27"
+                    rx="3"
+                    fill={large && on ? "#111" : "#fff"}
+                    stroke="#111"
+                    strokeOpacity={on ? 0.95 : 0.25}
+                    strokeWidth={on ? 1.4 : 1}
+                  />
+                  {large && on ? (
+                    <text y="5" textAnchor="middle" className="fill-[#ededed] text-[17px] font-semibold sm:text-[10.5px]">
+                      {pillLabel}
+                    </text>
+                  ) : e.cashNum > 0 ? (
+                    <text y="5" textAnchor="middle" className={`${large ? "text-[18.5px] sm:text-[11.5px]" : "text-[16px] sm:text-[11.5px]"} font-semibold`}>
                       <tspan fill="#0a7d3e">{e.cleared}</tspan>
                       <tspan fill="#888">+</tspan>
                       <tspan fill="#111">{e.cash}</tspan>
                     </text>
                   ) : (
-                    <text y="5" textAnchor="middle" className="fill-[#0a7d3e] text-[16px] font-semibold sm:text-[11.5px]">
+                    <text y="5" textAnchor="middle" className={`fill-[#0a7d3e] ${large ? "text-[18.5px] sm:text-[11.5px]" : "text-[16px] sm:text-[11.5px]"} font-semibold`}>
                       {e.cleared}
                     </text>
                   )}
@@ -434,35 +457,52 @@ function RingGraph({ proof }: { proof: LandingProof }) {
 
             {nodes.map((node) => {
               const on = current && (current.debtor.toLowerCase() === node.address.toLowerCase() || current.creditor.toLowerCase() === node.address.toLowerCase());
-              const tag = node.label ?? node.address.slice(0, 6);
+              const tag = node.label ?? (large && node.address.startsWith("0x") ? node.address.slice(2, 6) : node.address.slice(0, 6));
               const sub = node.status ? node.status.toLowerCase() : "member";
               return (
                 <g key={node.address} transform={`translate(${node.x.toFixed(1)} ${node.y.toFixed(1)})`}>
-                  {on && <circle r="31" fill="none" stroke="#111" strokeOpacity="0.35" className="node-pulse" />}
-                  <circle r="24" fill="#fff" stroke="#111" strokeOpacity={on ? 1 : 0.3} strokeWidth={on ? 1.6 : 1} />
-                  <foreignObject x="-12" y="-12" width="24" height="24">
-                    <div className="grid size-6 place-items-center">
-                      <MemberAvatar address={node.address} label={node.label} suspended={node.status === "Suspended"} size={22} />
+                  {on && <circle r={large ? 27 : 31} fill="none" stroke="#111" strokeOpacity="0.35" className="node-pulse" />}
+                  <circle r={large ? 21 : 24} fill="#fff" stroke="#111" strokeOpacity={on ? 1 : 0.3} strokeWidth={on ? 1.6 : 1} />
+                  <foreignObject x={large ? -10 : -12} y={large ? -10 : -12} width={large ? 20 : 24} height={large ? 20 : 24}>
+                    <div className={large ? "grid size-5 place-items-center" : "grid size-6 place-items-center"}>
+                      <MemberAvatar address={node.address} label={node.label} suspended={node.status === "Suspended"} size={large ? 18 : 22} />
                     </div>
                   </foreignObject>
-                  <rect x="-44" y="26" width="88" height="36" rx="3" fill="#fff" fillOpacity="0.94" stroke="#111" strokeOpacity={on ? 0.45 : 0.15} strokeWidth="0.8" />
-                  <text y="42" textAnchor="middle" className="fill-[#111] text-[16.5px] font-semibold sm:text-[11.5px]">
+                  <rect
+                    x={large ? -34 : -44}
+                    y={large ? 23 : 26}
+                    width={large ? 68 : 88}
+                    height={large ? 32 : 36}
+                    rx="3"
+                    fill="#fff"
+                    fillOpacity="0.94"
+                    stroke="#111"
+                    strokeOpacity={on ? 0.45 : 0.15}
+                    strokeWidth="0.8"
+                  />
+                  <text y={large ? 37 : 42} textAnchor="middle" className={`fill-[#111] font-semibold ${large ? "text-[19.5px] sm:text-[11px]" : "text-[16.5px] sm:text-[11.5px]"}`}>
                     {tag}
                   </text>
-                  <text y="57" textAnchor="middle" className="fill-[#777] text-[15.5px] sm:text-[10px]">
+                  <text y={large ? 50 : 57} textAnchor="middle" className={`fill-[#777] ${large ? "text-[17.5px] sm:text-[9.5px]" : "text-[15.5px] sm:text-[10px]"}`}>
                     {sub}
                   </text>
                 </g>
               );
             })}
 
-            {/* Moving black token pill along active edge */}
+            {/* Moving token marker along active edge (compact dot on dense rings so node boxes never collide) */}
             {current && (
               <g ref={packetRef} transform={`translate(${current.qx.toFixed(1)} ${current.qy.toFixed(1)})`}>
-                <rect x={-packetW / 2} y="-12" width={packetW} height="24" rx="3" fill="#111" />
-                <text y="5" textAnchor="middle" className="fill-[#ededed] text-[15.5px] sm:text-[10.5px]">
-                  {current.pillText}
-                </text>
+                {large ? (
+                  <circle r="5" fill="#111" stroke="#fff" strokeWidth="1.6" />
+                ) : (
+                  <>
+                    <rect x={-packetW / 2} y="-12" width={packetW} height="24" rx="3" fill="#111" />
+                    <text y="5" textAnchor="middle" className="fill-[#ededed] text-[15.5px] sm:text-[10.5px]">
+                      {current.pillText}
+                    </text>
+                  </>
+                )}
               </g>
             )}
           </svg>
@@ -841,6 +881,14 @@ export function PaywallFlow({ className = "" }: { className?: string }) {
 
 /** Live visual proof of the Hedera barter circle. Falls back cleanly to public JSON endpoints if the read fails. */
 export function LandingProofPanel({ proof, mode }: { proof: LandingProof | null; mode?: "mock" | "live" }) {
+  const [reports, setReports] = useState<Record<number, LandingReport>>(() => {
+    const init: Record<number, LandingReport> = { ...(proof?.reports ?? {}) };
+    if (proof?.report && !init[proof.report.epoch]) init[proof.report.epoch] = proof.report;
+    return init;
+  });
+  const [selectedEpoch, setSelectedEpoch] = useState<number>(() => proof?.report?.epoch ?? 0);
+  const [loadingEpoch, setLoadingEpoch] = useState<number | null>(null);
+
   if (!proof) {
     return (
       <div className="border border-dashed border-[#111]/40 bg-white/40 p-6">
@@ -862,12 +910,42 @@ export function LandingProofPanel({ proof, mode }: { proof: LandingProof | null;
     );
   }
 
-  const r = proof.report;
+  const r = reports[selectedEpoch] ?? proof.report;
+  const activeProof: LandingProof = { ...proof, report: r };
+  const epochTabs: { epoch: number; label: string }[] = [];
+  const has207 = Boolean(reports[207] || proof.clearedEpochs?.includes(207));
+  const has254 = Boolean(reports[254] || proof.clearedEpochs?.includes(254));
+  const latestCleared = proof.clearedEpochs?.[0];
+  if (has207) epochTabs.push({ epoch: 207, label: "E207 · organic" });
+  if (has254) epochTabs.push({ epoch: 254, label: "E254 · 8-member cycles" });
+  if (latestCleared && latestCleared !== 207 && latestCleared !== 254) {
+    epochTabs.push({ epoch: latestCleared, label: `E${latestCleared} · latest` });
+  }
+
+  const pickEpoch = async (ep: number) => {
+    setSelectedEpoch(ep);
+    if (reports[ep]) return;
+    setLoadingEpoch(ep);
+    try {
+      const res = await fetch(`/api/circle/epochs/${ep}`, { cache: "no-store" });
+      if (!res.ok && res.status !== 207) return;
+      const raw = (await res.json()) as CircleEpochReport;
+      const parsed = landingReport(raw, proof.members.chips, proof.decimals);
+      setReports((prev) => ({ ...prev, [ep]: parsed }));
+    } catch {
+      // Keep current report if fetch fails.
+    } finally {
+      setLoadingEpoch((cur) => (cur === ep ? null : cur));
+    }
+  };
+
   const cycle = r?.cycles[0];
   const circleUrl = `https://hashscan.io/testnet/contract/${proof.circle}`;
   const pct = r?.ratioPct ?? 0;
   const grossNum = r?.grossNum ?? 0;
   const cashBarPct = r && grossNum > 0 ? Math.max(0, Math.min(100 - pct, (r.paidNum / grossNum) * 100)) : 0;
+  const shortCashMobile = cashBarPct > 0 && cashBarPct < 24;
+  const shortCashDesktop = cashBarPct > 0 && cashBarPct < 10;
 
   return (
     <div className="space-y-4">
@@ -882,6 +960,26 @@ export function LandingProofPanel({ proof, mode }: { proof: LandingProof | null;
               <span className="border border-[#111]/20 bg-[#ededed] px-1.5 py-0.5 text-[10px] text-[#555]">
                 now E{proof.now.epoch} · {proof.now.phase}
               </span>
+              {epochTabs.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Select proof epoch">
+                  {epochTabs.map((t) => {
+                    const on = t.epoch === r.epoch;
+                    return (
+                      <button
+                        type="button"
+                        key={t.epoch}
+                        onClick={() => void pickEpoch(t.epoch)}
+                        className={`border px-2 py-0.5 text-[11px] tabular-nums transition ${
+                          on ? "border-[#111] bg-[#111] text-[#ededed]" : "border-[#111]/25 bg-white/80 hover:border-[#111]"
+                        }`}
+                      >
+                        {t.label}
+                        {loadingEpoch === t.epoch ? "…" : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -963,10 +1061,15 @@ export function LandingProofPanel({ proof, mode }: { proof: LandingProof | null;
                   style={{ width: `${cashBarPct}%` }}
                   className="flex h-full items-center justify-end bg-[#111] px-2.5 text-[11px] font-semibold text-[#ededed] transition-[width] duration-500 motion-reduce:transition-none"
                 >
-                  <span className="truncate">CASH {r.paid}</span>
+                  <span className={`truncate ${shortCashDesktop ? "hidden" : shortCashMobile ? "hidden sm:inline" : ""}`}>CASH {r.paid}</span>
                 </div>
               )}
             </div>
+            {(shortCashMobile || shortCashDesktop) && (
+              <div className={`mt-1.5 flex justify-end ${shortCashDesktop ? "" : "sm:hidden"}`}>
+                <span className="bg-[#111] px-2 py-0.5 text-[10px] font-semibold text-[#ededed] tabular-nums">CASH {r.paid}</span>
+              </div>
+            )}
 
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#555]">
               <span>
@@ -990,13 +1093,13 @@ export function LandingProofPanel({ proof, mode }: { proof: LandingProof | null;
 
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         {r ? (
-          <RingGraph proof={proof} />
+          <RingGraph key={r.epoch} proof={activeProof} />
         ) : (
           <div className="grid min-h-[220px] place-items-center border border-dashed border-[#111]/30 bg-white/40 p-6 text-xs text-[#555]">
             Waiting for cleared cycle data.
           </div>
         )}
-        <MembersCard proof={proof} />
+        <MembersCard proof={activeProof} />
       </div>
     </div>
   );

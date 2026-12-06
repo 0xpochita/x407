@@ -1,7 +1,7 @@
 // Pure view model of the live circle for the landing page. Everything comes from the snapshot the console already reads
 // (on-chain state through the circle contract and the mirror node); nothing here is a fixed number.
 import type { Agent } from "../mock";
-import { formatUsdUnits, resolveCircleAgent, shortAddress, type CircleSnapshot } from "../data/types";
+import { formatUsdUnits, resolveCircleAgent, shortAddress, type CircleEpochReport, type CircleSnapshot } from "../data/types";
 
 export type LandingMember = {
   address: string;
@@ -28,8 +28,25 @@ export type LandingEdge = {
   remainingNum: number;
 };
 
+export type LandingReport = {
+  epoch: number;
+  phase: string;
+  gross: string;
+  cleared: string;
+  paid: string;
+  slashed: string;
+  remaining: string;
+  grossNum: number;
+  clearedNum: number;
+  paidNum: number;
+  ratioPct: number | null;
+  edges: LandingEdge[];
+  cycles: { tx: string; size: number; amount: string; cleared: string; solver: string; members: string[] }[];
+};
+
 export type LandingProof = {
   circle: string;
+  decimals: number;
   members: { total: number; active: number; suspended: number; rows: LandingMember[]; chips: LandingMember[] };
   now: { epoch: number; phase: string };
   windows: { open: number; clearing: number; payment: number };
@@ -37,22 +54,12 @@ export type LandingProof = {
   limitPct: number;
   growthPct: number;
   reserve: string;
-  /** The most recent epoch whose cycles were cleared (or, failing that, that carries debt). null while the circle has no signed debt. */
-  report: null | {
-    epoch: number;
-    phase: string;
-    gross: string;
-    cleared: string;
-    paid: string;
-    slashed: string;
-    remaining: string;
-    grossNum: number;
-    clearedNum: number;
-    paidNum: number;
-    ratioPct: number | null;
-    edges: LandingEdge[];
-    cycles: { tx: string; size: number; amount: string; cleared: string; solver: string; members: string[] }[];
-  };
+  /** Cleared epochs in descending order from the circle summary. */
+  clearedEpochs: number[];
+  /** Preloaded epoch reports keyed by epoch number. */
+  reports: Record<number, LandingReport>;
+  /** Default epoch report (207 organic when present, otherwise the most recent cleared or debt-bearing epoch). */
+  report: null | LandingReport;
 };
 
 const ROWS = 5;
@@ -61,12 +68,58 @@ const toNum = (raw: string | number | bigint, decimals: number) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** Convert a raw CircleEpochReport (from snapshot or /api/circle/epochs/<N>) into the landing view model. */
+export function landingReport(r: CircleEpochReport, chips: LandingMember[], decimals = 6): LandingReport {
+  const labelOf = new Map<string, string>();
+  for (const m of chips) {
+    if (m.label) labelOf.set(m.address.toLowerCase(), m.label);
+  }
+  const shortOf = (addr: string) => labelOf.get(addr.toLowerCase()) ?? shortAddress(addr);
+
+  const edges: LandingEdge[] = r.edges.map((e) => ({
+    debtor: e.debtor,
+    debtorShort: shortOf(e.debtor),
+    creditor: e.creditor,
+    creditorShort: shortOf(e.creditor),
+    cumulative: formatUsdUnits(e.cumulative, decimals),
+    cleared: formatUsdUnits(e.cleared, decimals),
+    cash: formatUsdUnits(e.paid, decimals),
+    remaining: formatUsdUnits(e.remaining, decimals),
+    cumulativeNum: toNum(e.cumulative, decimals),
+    clearedNum: toNum(e.cleared, decimals),
+    cashNum: toNum(e.paid, decimals),
+    remainingNum: toNum(e.remaining, decimals),
+  }));
+
+  return {
+    epoch: r.epoch,
+    phase: r.phase,
+    gross: formatUsdUnits(r.totals.gross, decimals),
+    cleared: formatUsdUnits(r.totals.cleared, decimals),
+    paid: formatUsdUnits(r.totals.paid, decimals),
+    slashed: formatUsdUnits(r.totals.slashed, decimals),
+    remaining: formatUsdUnits(r.totals.remaining, decimals),
+    grossNum: toNum(r.totals.gross, decimals),
+    clearedNum: toNum(r.totals.cleared, decimals),
+    paidNum: toNum(r.totals.paid, decimals),
+    ratioPct: r.totals.clearedRatio === null ? null : Math.round(r.totals.clearedRatio * 1000) / 10,
+    edges,
+    cycles: r.cycles.map((c) => ({
+      tx: c.txHash,
+      size: c.members.length,
+      amount: formatUsdUnits(c.amount, decimals),
+      cleared: formatUsdUnits(BigInt(c.amount) * BigInt(c.members.length), decimals),
+      solver: shortAddress(c.solver),
+      members: c.members,
+    })),
+  };
+}
+
 /** null when the circle is not read (mock mode, or the read failed): the page then shows its static explanation only. */
 export function landingProof(circle?: CircleSnapshot, agents: Agent[] = []): LandingProof | null {
   const o = circle?.overview;
   if (!circle || !o) return null;
   const mem = circle.members;
-  const r = circle.report;
   const rank = (s: string) => (s === "Active" ? 0 : s === "Suspended" ? 2 : 1);
   const allMembers: LandingMember[] = [...mem]
     .filter((m) => m.status !== "None")
@@ -84,36 +137,21 @@ export function landingProof(circle?: CircleSnapshot, agents: Agent[] = []): Lan
       };
     });
 
-  const labelOf = new Map<string, string>();
-  for (const m of allMembers) {
-    if (m.label) labelOf.set(m.address.toLowerCase(), m.label);
+  const reports: Record<number, LandingReport> = {};
+  if (circle.reports) {
+    for (const [k, raw] of Object.entries(circle.reports)) {
+      if (raw) reports[Number(k)] = landingReport(raw, allMembers, o.decimals);
+    }
   }
-  const shortOf = (addr: string) => labelOf.get(addr.toLowerCase()) ?? shortAddress(addr);
-
-  const rawEdges = r?.edges ?? [];
-  const edges: LandingEdge[] = rawEdges.map((e) => {
-    const cumNum = toNum(e.cumulative, o.decimals);
-    const clrNum = toNum(e.cleared, o.decimals);
-    const cashNum = toNum(e.paid, o.decimals);
-    const remNum = toNum(e.remaining, o.decimals);
-    return {
-      debtor: e.debtor,
-      debtorShort: shortOf(e.debtor),
-      creditor: e.creditor,
-      creditorShort: shortOf(e.creditor),
-      cumulative: formatUsdUnits(e.cumulative, o.decimals),
-      cleared: formatUsdUnits(e.cleared, o.decimals),
-      cash: formatUsdUnits(e.paid, o.decimals),
-      remaining: formatUsdUnits(e.remaining, o.decimals),
-      cumulativeNum: cumNum,
-      clearedNum: clrNum,
-      cashNum,
-      remainingNum: remNum,
-    };
-  });
+  if (circle.report && !reports[circle.report.epoch]) {
+    reports[circle.report.epoch] = landingReport(circle.report, allMembers, o.decimals);
+  }
+  const defaultReport = reports[207] ?? (circle.report ? reports[circle.report.epoch] ?? landingReport(circle.report, allMembers, o.decimals) : null);
+  const clearedEpochs = circle.epochs.filter((e) => BigInt(e.cleared) > BigInt(0)).map((e) => e.epoch);
 
   return {
     circle: o.circle,
+    decimals: o.decimals,
     members: {
       total: mem.length || o.members,
       active: mem.filter((m) => m.status === "Active").length,
@@ -126,27 +164,8 @@ export function landingProof(circle?: CircleSnapshot, agents: Agent[] = []): Lan
     limitPct: o.params.limitBps / 100,
     growthPct: o.params.growthBps / 100,
     reserve: formatUsdUnits(o.reserveFund, o.decimals),
-    report: r && {
-      epoch: r.epoch,
-      phase: r.phase,
-      gross: formatUsdUnits(r.totals.gross, o.decimals),
-      cleared: formatUsdUnits(r.totals.cleared, o.decimals),
-      paid: formatUsdUnits(r.totals.paid, o.decimals),
-      slashed: formatUsdUnits(r.totals.slashed, o.decimals),
-      remaining: formatUsdUnits(r.totals.remaining, o.decimals),
-      grossNum: toNum(r.totals.gross, o.decimals),
-      clearedNum: toNum(r.totals.cleared, o.decimals),
-      paidNum: toNum(r.totals.paid, o.decimals),
-      ratioPct: r.totals.clearedRatio === null ? null : Math.round(r.totals.clearedRatio * 1000) / 10,
-      edges,
-      cycles: r.cycles.map((c) => ({
-        tx: c.txHash,
-        size: c.members.length,
-        amount: formatUsdUnits(c.amount, o.decimals),
-        cleared: formatUsdUnits(BigInt(c.amount) * BigInt(c.members.length), o.decimals),
-        solver: shortAddress(c.solver),
-        members: c.members,
-      })),
-    },
+    clearedEpochs,
+    reports,
+    report: defaultReport,
   };
 }

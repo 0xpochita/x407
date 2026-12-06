@@ -167,6 +167,7 @@ async function liveSnapshot(): Promise<Snapshot> {
         members: circleState?.members ?? [],
         epochs: circleState?.epochs ?? [],
         report: circleState?.report ?? null,
+        ...(circleState?.reports && { reports: circleState.reports }),
         listings: boardListings.listings,
         matches: boardMatches.matches,
         deals: boardDeals.deals,
