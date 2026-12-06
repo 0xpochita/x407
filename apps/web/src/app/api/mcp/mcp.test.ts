@@ -11,7 +11,7 @@ try {
   const info = (await getRes.json()) as { name: string; tools: string[]; mode: string };
   assert.equal(info.name, "x407-credit-mcp");
   assert.equal(info.mode, "mock");
-  assert.deepEqual(info.tools, ["check_credit", "request_credit", "find_offers"]);
+  assert.deepEqual(info.tools, ["check_credit", "request_credit", "find_offers", "circle_state", "epoch_report", "list_listings", "list_matches", "get_appraisal", "list_escrow_deals"]);
 
   // 2. initialize
   const initRes = await POST(
@@ -33,7 +33,20 @@ try {
     }),
   );
   const listJson = (await listRes.json()) as { result: { tools: Array<{ name: string }> } };
-  assert.equal(listJson.result.tools.length, 3);
+  assert.equal(listJson.result.tools.length, 9);
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (input) => {
+      assert.equal(String(input), "http://localhost:3000/api/circle/epochs/133");
+      return Response.json({ epoch: 133, remaining: "0" });
+    };
+    const res = await POST(new Request("http://localhost:3000/api/mcp", { method: "POST", body: JSON.stringify({jsonrpc:"2.0",id:8,method:"tools/call",params:{name:"epoch_report",arguments:{epoch:133}}}) }));
+    const json = await res.json();
+    assert.equal(JSON.parse(json.result.content[0].text).epoch, 133);
+    const invalid = await POST(new Request("http://localhost:3000/api/mcp", { method: "POST", body: JSON.stringify({jsonrpc:"2.0",id:9,method:"tools/call",params:{name:"epoch_report",arguments:{epoch:"../private"}}}) }));
+    assert.equal((await invalid.json()).result.isError, true);
+  } finally { globalThis.fetch = originalFetch; }
 
   // 4. check_credit
   const checkRes = await POST(

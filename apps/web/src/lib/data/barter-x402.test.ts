@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { POST as settle } from "../../app/api/x402/settle/route";
 import { GET as supported } from "../../app/api/x402/supported/route";
+import { unwrapVoucherPayload } from "./barter-x402";
+
+const legacy = {x402Version:2,scheme:'x407-credit',network:'eip155:296',voucher:{}};
+assert.equal(unwrapVoucherPayload(legacy), legacy);
+assert.equal(unwrapVoucherPayload({x402Version:2,accepted:{scheme:'x407-credit',network:'eip155:296'},payload:legacy}), legacy);
+const invalidOuter = {x402Version:2,accepted:{scheme:'exact',network:'eip155:296'},payload:legacy};
+assert.equal(unwrapVoucherPayload(invalidOuter), invalidOuter);
 
 const saved = process.env.OPERATOR_TOKEN;
 try {
