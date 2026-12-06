@@ -34,11 +34,17 @@ The credit bureau lives on ENS Sepolia under `x407.eth` and `credit.x407.eth`: b
 
 ## Technology
 
-Solidity 0.8.28 with Foundry (195 tests) and OpenZeppelin; Next.js and TypeScript with pnpm; Hedera testnet (EVM, HTS, HCS, mirror node) and Blocky402; ENS Sepolia; x402 (`@x402/fetch`, 9-tool HTTP MCP server + stdio `packages/mcp`); Sandscale sandbox; an LLM-backed credit officer and Sandscale LLM price appraiser (`claude-sonnet-5-5`) with labeled rule fallbacks and verifiable HCS hashes.
+Solidity 0.8.28 with Foundry (195 tests) and OpenZeppelin; Next.js and TypeScript with pnpm; Hedera testnet (EVM, HTS, HCS, mirror node) and Blocky402; ENS Sepolia; x402 (`@x402/fetch`, `/mcp` console + 9-tool HTTP MCP server + stdio `packages/mcp`); Sandscale sandbox; an LLM-backed credit officer and Sandscale LLM price appraiser (`claude-sonnet-5-5`) with labeled rule fallbacks and verifiable HCS hashes.
 
 ## Links and disclosures
 
-- Live demo: <https://x407-live.vercel.app>
+- Live demo: <https://x407-live.vercel.app> (landing with animated barter circle, live clearing proof panel, and layer stack diagram)
+- MCP console: <https://x407-live.vercel.app/mcp> (live 9-tool catalog, read-only runs, and connection snippets; `/api/mcp` for JSON-RPC clients)
+- Demo flow screens:
+  - `/`: animated barter circle walkthrough (`JOIN → SIGN → CLEAR → SETTLE → PROVE`), live chain-read clearing proof panel, and animated layer stack.
+  - `/mcp`: run read-only tools (`circle_state`, `epoch_report` 187, `check_credit` `nimbus`), inspect all 9 tool schemas, and copy HTTP/stdio snippets.
+  - `/market`: EIP-1193 wallet signing UI with client-side headroom and bundle leg checks.
+  - `/api/circle/epochs/187`: live 207 report showing keeper-cleared 5-member ring (`7.5` of `13` mUSD cleared).
 - Circle API: <https://x407-live.vercel.app/api/circle>
 - Repository, video and the written disclosure for the form: the team adds the final public URLs when they exist.
 - Demo script: [VIDEO-SCRIPT.md](VIDEO-SCRIPT.md).
