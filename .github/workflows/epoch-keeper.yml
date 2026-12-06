@@ -1,12 +1,10 @@
 name: Epoch keeper
 
-# Calls /api/cron/epoch every 5 minutes. Off until the repository variable X407_CRON_ENABLED is "true" and the secrets
-# X407_APP_URL and CRON_SECRET exist (the same CRON_SECRET must be set on the deployment). Vercel's Hobby plan only allows daily
-# cron jobs, so this workflow is the scheduler. GitHub does not guarantee schedule events: they can be delayed by minutes or
-# skipped under load, and the busiest minutes are the top of the hour. "Run workflow" (workflow_dispatch) is the manual test.
-# The minute offset is chosen for the main circle (epochLength 300 s, genesis 1796491700, so epochs start at second 200 of
-# every 5 minutes): a tick at minute 4, 9, 14 ... lands 40 s into the Clearing window, which is open for 180 s, so a delay of up
-# to about 140 s still falls inside it. Anything slower misses the solver step of that epoch (the keeper step has no deadline).
+# Self-redispatching keeper loop (~5h40m per run, under GitHub's 6h limit) calling /api/cron/epoch every 120 s.
+# Off until repository variable X407_CRON_ENABLED is "true" and secrets X407_APP_URL and CRON_SECRET exist.
+# Vercel's Hobby plan only allows daily cron jobs, so this public-repo workflow is the primary scheduler (no new account);
+# schedule ("4-59/5 * * * *") remains as a backup starter in case a run stops without re-dispatching.
+# The minute offset targets the main circle (epochLength 300 s, Clearing window 180 s).
 on:
   schedule:
     - cron: "4-59/5 * * * *"
@@ -14,8 +12,9 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
-# Never two keepers at once; a queued tick is dropped in favour of the newest one.
+# Never two keepers at once; a queued tick waits and exits immediately if another run is already in_progress.
 concurrency:
   group: epoch-keeper
   cancel-in-progress: false
@@ -24,10 +23,81 @@ jobs:
   run:
     if: vars.X407_CRON_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
-      - run: scripts/cron-epoch.sh
+
+      - name: Guard against overlapping runs
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          active=$(gh run list --workflow epoch-keeper.yml --status in_progress --json databaseId --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID})] | length" 2>/dev/null || echo 0)
+          if [ "${active:-0}" -gt 0 ]; then
+            echo "Another epoch-keeper run is active (${active}); exiting cleanly."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run epoch keeper loop (~5h40m)
+        if: steps.guard.outputs.skip != 'true'
+        timeout-minutes: 345
+        continue-on-error: true
         env:
           X407_APP_URL: ${{ secrets.X407_APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          end_ts=$(( $(date -u +%s) + 20400 ))
+          while [ "$(date -u +%s)" -lt "$end_ts" ]; do
+            tick_start=$(date -u +%s)
+            ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+            rc=0
+            out=$(timeout 105 scripts/cron-epoch.sh 2>&1) || rc=$?
+            printf '%s' "$out" | TICK_RC="$rc" TICK_TS="$ts" node -e '
+              const fs = require("node:fs");
+              const raw = fs.readFileSync(0, "utf8");
+              const rc = Number(process.env.TICK_RC || "0");
+              const ts = process.env.TICK_TS || "";
+              const lines = raw.trimEnd().split("\n");
+              const last = lines[lines.length - 1] || "";
+              const m = last.match(/^HTTP (\d+)$/);
+              const code = m ? m[1] : "err";
+              const body = (m ? lines.slice(0, -1) : lines).join("\n").trim();
+              let summary = "";
+              try {
+                const j = JSON.parse(body);
+                if (j.skipped) summary = `skipped=${JSON.stringify(j.skipped)}`;
+                else if (j.error) summary = `error=${JSON.stringify(String(j.error).slice(0, 120))}`;
+                else {
+                  const acts = Array.isArray(j.actions)
+                    ? j.actions.map((a) => `${a?.kind || "unknown"}:${a?.epoch ?? ""}${a?.txHash ? ":" + String(a.txHash).slice(0, 10) : ""}`)
+                    : [];
+                  summary = `epoch=${j.epoch ?? "?"} actions=${JSON.stringify(acts)} spentHbar=${j.spentHbar ?? "?"}`;
+                }
+              } catch {
+                summary = rc === 124 ? "timeout=105s" : `rc=${rc}`;
+              }
+              console.log(`[${ts}] HTTP ${code} ${summary}`);
+            ' || echo "[${ts}] HTTP err rc=${rc}"
+            elapsed=$(( $(date -u +%s) - tick_start ))
+            sleep_s=$(( 120 - elapsed ))
+            now=$(date -u +%s)
+            if [ "$now" -ge "$end_ts" ]; then
+              break
+            fi
+            if [ "$sleep_s" -gt 0 ]; then
+              rem=$(( end_ts - now ))
+              if [ "$sleep_s" -gt "$rem" ]; then
+                sleep_s="$rem"
+              fi
+              sleep "$sleep_s"
+            fi
+          done
+
+      - name: Re-dispatch epoch keeper
+        if: ${{ !cancelled() && steps.guard.outputs.skip != 'true' }}
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run epoch-keeper.yml --ref main

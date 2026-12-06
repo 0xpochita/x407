@@ -45,6 +45,8 @@ const clearing = fake("Clearing", graph);
 const done = await runOnce(clearing.circle);
 assert.ok(done.length > 0 && done.every((a) => a.kind === "clear"));
 assert.equal(bestCycle([...clearing.left].map(([k, amount]) => ({ from: k.split("|")[0]!, to: k.split("|")[1]!, amount }))), null);
+// idempotent: a second pass after clearing returns [] and performs no transactions
+assert.deepEqual(await runOnce(clearing.circle), []);
 
 // an epoch older than minEpoch is left alone (the pairs of the fake circle are in epoch 1)
 assert.deepEqual(await runOnce(fake("Clearing", graph).circle, { minEpoch: 2 }), []);
@@ -52,6 +54,34 @@ for (const phase of ["Open", "Payment"] as const) assert.deepEqual(await runOnce
 
 const final = fake("Final", [d("A", "B", 2), d("B", "C", 0)]);
 assert.deepEqual((await runOnce(final.circle)).map((a) => a.kind), ["slash"]);
+// idempotent: a second pass after slashing returns [] and does not double-slash
+assert.deepEqual(await runOnce(final.circle), []);
+
+// concurrent keepers racing on the same shared state cannot double-clear or double-slash
+const raceState = new Map<string, bigint>([["A|B", BigInt(4)], ["B|A", BigInt(4)]]);
+const raceCircle = (phase: Phase): Circle => ({
+  pairs: async () => [{ epoch: 1, debtor: "A", creditor: "B" }, { epoch: 1, debtor: "B", creditor: "A" }],
+  phaseOf: async () => phase,
+  remaining: async (p) => raceState.get(`${p.debtor}|${p.creditor}`)!,
+  clearCycle: async (_epoch, members) => {
+    const keys = members.map((m, i) => `${m}|${members[(i + 1) % members.length]}`);
+    const min = keys.map((k) => raceState.get(k)!).reduce((a, b) => (a < b ? a : b));
+    if (min === BigInt(0)) throw new Error("EmptyEdge");
+    for (const k of keys) raceState.set(k, raceState.get(k)! - min);
+    return "0xclear";
+  },
+  settleFromStake: async (p) => {
+    const k = `${p.debtor}|${p.creditor}`;
+    if (raceState.get(k)! === BigInt(0)) throw new Error("NothingToSettle");
+    raceState.set(k, BigInt(0));
+    return "0xslash";
+  },
+});
+const [r1, r2] = await Promise.all([runOnce(raceCircle("Clearing")), runOnce(raceCircle("Clearing"))]);
+assert.equal([...r1, ...r2].filter((a) => a.kind === "clear").length, 1);
+assert.equal(raceState.get("A|B"), BigInt(0));
+assert.equal(raceState.get("B|A"), BigInt(0));
+assert.deepEqual(await runOnce(raceCircle("Clearing")), []);
 
 const broken = fake("Clearing", graph);
 broken.circle.clearCycle = async () => Promise.reject(new Error("WrongPhase\ntrace"));
