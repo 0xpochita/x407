@@ -1,6 +1,14 @@
 {
   "network": "hedera-testnet",
   "chainId": 296,
+  "exactFallback": {
+    "payerAccount": "0.0.11759712",
+    "paymentTxId": "0.0.7162784@1796547423.872385601",
+    "provider": "0.0.11747708",
+    "amountHbar": "0.1",
+    "resource": "/api/demo/dual",
+    "date": "2026-12-06"
+  },
   "eip712": {
     "name": "X407",
     "version": "1"
