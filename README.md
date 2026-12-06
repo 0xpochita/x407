@@ -43,19 +43,20 @@ Credit limit = `min(cap, stake × limitBps / 10 000 + settledHistory × growthBp
 
 ## Contracts (Hedera testnet, chain 296)
 
-Source in [`packages/contracts`](packages/contracts), addresses in [`deployments/hedera-testnet.json`](packages/contracts/deployments/hedera-testnet.json), ABIs in [`abi/`](packages/contracts/abi). EIP-712 domain: name `X407`, version `1`, chainId 296, verifying contract = the circle. The Foundry suite has 83 tests (`forge test` in `packages/contracts`).
+Source in [`packages/contracts`](packages/contracts), addresses in [`deployments/hedera-testnet.json`](packages/contracts/deployments/hedera-testnet.json), ABIs in [`abi/`](packages/contracts/abi). EIP-712 domain: name `X407`, version `1`, chainId 296, verifying contract = the circle. The Foundry suite has 91 tests (`forge test` in `packages/contracts`).
 
 | Contract | Role | Address |
 |---|---|---|
 | X407Circle | stake, vouchers, cycle clearing, settlement, loss waterfall | [`0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87`](https://hashscan.io/testnet/contract/0xa9bd7a378cbe88c040136c8df5b1d5a9de060f87) |
 | MockUSD (mUSD, 6 decimals) | testnet stake and settlement token with an open faucet | [`0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b`](https://hashscan.io/testnet/contract/0x6d23a2735ee17db79b5b0e0a6ed9df0292e8724b) |
-| AssetEscrow | access class A: ERC-721/1155 locked for a named buyer, released when the circle edge is paid | [`0xe52be08df1614275e20c38ec52ac56cb9cd357d3`](https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3) |
+| AssetEscrow | access class A: ERC-721, ERC-1155 and ERC-20 (HTS tokens through their ERC-20 interface) locked for a named buyer, released when the circle edge is paid | [`0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440`](https://hashscan.io/testnet/contract/0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440) |
+| AssetEscrowV1 | first escrow (ERC-721 and ERC-1155 only), kept | [`0xe52be08df1614275e20c38ec52ac56cb9cd357d3`](https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3) |
 | X407Bundles | atomic multi-party barter: all parties sign the terms hash, legs are registered as vouchers together | [`0xa87a7a0287f87b75d6f6411c276367d10db2698f`](https://hashscan.io/testnet/contract/0xa87a7a0287f87b75d6f6411c276367d10db2698f) |
 | AccessGrantRegistry | grants of access classes A to D (other classes rejected); class B leases lapse by themselves | [`0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821`](https://hashscan.io/testnet/contract/0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821) |
 | MockAsset721 | testnet ERC-721 for escrow tests | [`0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea`](https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea) |
 | MockAsset1155 | testnet ERC-1155 for escrow tests | [`0x49f92f966a171980500574219df1b5ac1d76e1fe`](https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe) |
 
-Not implemented (roadmap): decay of an inactive member's limit, reactivation of a suspended member, hand-over of off-chain assets on-chain, residuals across chains. Not yet demonstrated on testnet: an escrow deal, an `X407Bundles` commit, and a governance change through a timelock (all three are covered by Foundry tests only).
+Not yet demonstrated on testnet: an escrow deal, an `X407Bundles` commit, a cash payment in the Payment phase, and a governance change through a timelock (covered by Foundry tests only; the first three are the NFT-for-compute demo below). See [Roadmap](#roadmap) for what is not built.
 
 ## Evidence
 
@@ -78,6 +79,28 @@ Three members (the x407, borrower and provider accounts, all team-owned) joined 
 Grant #1 (class C) was registered in the access registry: [`0xb8be364a…230a`](https://hashscan.io/testnet/transaction/0xb8be364a87abb0770742a8565eb6cbba9f70df5f4514e42a1e5ce68d0b45230a). Its terms are public at [`/api/broker/grants/1/terms`](https://x407-live.vercel.app/api/broker/grants/1/terms), and the broker answers an unpaid call with 402 and the `x407-credit` scheme. In the paid run, the borrower paid 1 mUSD per call with an `x407-credit` voucher to the grantor in epoch 92; the broker made the upstream call inside the sandbox (HTTP 200, run `ef1ec1aa-5e5a-48a6-b3cd-ea207b851c0a`) and registered the voucher on-chain only after it succeeded: [`0x8fe43656…fa1e`](https://hashscan.io/testnet/transaction/0x8fe43656ccd5be4954c3067a893e71a90404aac895fb3f32b8103566bb8dfa1e) (call record: HCS message 35, type `access`).
 
 The sandbox is an isolated sandbox with hashed inputs and outputs. It is not a TEE and gives no attestation. The broker currently takes the upstream secret from the server's environment (`secretSource` is `server-env`); injecting it from the sandbox vault waits for a second admin permission and is not yet demonstrated.
+
+### Class B lease (testnet)
+
+A revocable lease in AccessGrantRegistry, between team-owned accounts: grant #2 registered [`0x5a38aa0a…804b`](https://hashscan.io/testnet/transaction/0x5a38aa0a38884ee6c99573ad9f52f05d052bb5f572bdf7f94eb1aea52e42804b); lease to the borrower [`0xe2ffdfe0…1a27`](https://hashscan.io/testnet/transaction/0xe2ffdfe0b333be6227f9a995b95ee1deb12f2e214fffe6f116b5f645fead1a27) (`leaseActive` true); revoked [`0xac891b4d…4250`](https://hashscan.io/testnet/transaction/0xac891b4da857f8684892f57d8efa024641a4f39f11e575417a21e59a7d274250) (`leaseActive` false). The registry records and revokes the lease; a service has to check `leaseActive` on each request to enforce it, and a secret already disclosed cannot be recalled.
+
+### ERC-20 escrow and a new member (testnet)
+
+- AssetEscrow with ERC-20 support deployed at `0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440`: [`0x554f8a2c…c3d8`](https://hashscan.io/testnet/transaction/0x554f8a2c10ad3ca1867f9434e2e8c5543a4c01c10f95458b4002e20a4d58c3d8). No ERC-20 deal has run through it yet.
+- The `test` account joined the circle: [`0x79f9f38f…d67a`](https://hashscan.io/testnet/transaction/0x79f9f38f3317a24b8742b6901b77b29f338a87e45e9ab8ad1890c2e1d1b9d67a).
+
+### Barter demo: NFT (class A) for a sandboxed compute job (class D, a price appraisal run in an isolated sandbox)
+
+_Placeholder, filled in after the live run. Nothing below is a claim until a transaction hash is listed._
+
+- Listings and counter-offer: _pending_
+- NFT locked in escrow: _pending_
+- Bundle commit (`X407Bundles`): _pending_
+- Cycle clearing and amount: _pending_
+- Cash settlement of the remainder in the Payment phase: _pending_
+- Compute job delivered (appraisal HCS record and sandbox run) and escrow release: _pending_
+- ENS status update: _pending_
+- Epoch report: `/api/circle/epochs/<n>`: _pending_
 
 ### Price appraiser
 
@@ -104,6 +127,17 @@ Borrowers and provider in this run were builder-owned test accounts, so every me
 - The AI credit officer proposed 4; conserve mode capped the raise at 10%, so the ENS limit moved from 3 to 3.3 and score from 50 to 55: [ENS update](https://sepolia.etherscan.io/tx/0xdca59db56227ce18d23c55d78864e3d12c3c9ed593e5dd4a85f89d5def19cc00) (HCS messages 12 and 13).
 - Forced default of the `test` borrower (HCS message 14), then its name was removed: [prune](https://sepolia.etherscan.io/tx/0xf3b59817c578632191715d5b7534662e98931dcd115ab1c7c5d29009f2d5bc66). Its next request was refused (message 15).
 - Operator approval threshold (limit above 10 HBAR): verified in tests, not triggered live.
+
+## Roadmap
+
+Not built, and not claimed anywhere above:
+
+- Real USDC (HTS token 0.0.429274) instead of MockUSD as stake and settlement token.
+- Vault injection for the class C broker: its upstream secret still comes from the server's environment, so the operator can read it.
+- A dispute arbiter: off-chain delivery has a confirm-or-dispute window, but a dispute only holds the deal and nobody decides it.
+- Decay of an inactive member's limit.
+- Reactivation of a suspended member.
+- Contract-level enforcement of the off-chain delivery gate (today the server checks it before relaying a bundle).
 
 ## Credit layer
 
