@@ -47,4 +47,18 @@ for (const legs of [saleLegs(sale, "900000", "B"), saleLegs(sale, "900000", "B",
 assert.equal(saleLegs(sale, "900000", "B", "F", 100)[1]!.amount, "10000");
 
 assert.equal(open([item("A", "gpu", "data"), item("A", "gpu", "data"), item("B", "x", "y", { expiresAt: now })], now).length, 1);
+
+// one-time code and file/license commitments are signed when present and fit HCS
+const h = `0x${"a".repeat(64)}` as const;
+assert.throws(() => parseListing({ ...base, fileRoot: h, signature }, now), /fileSize/);
+assert.throws(() => parseListing({ ...base, fileSize: 100, signature }, now), /fileRoot/);
+assert.throws(() => parseListing({ ...base, chunkSize: 512, signature }, now), /requires fileRoot/);
+const fileListing: Listing = { ...base, offer: "dataset license", assetType: "dataset", assetClass: "D", want: "circle-credit", terms: "signed file root", fileRoot: h, fileSize: 2048, chunkSize: 512, keyCommitment: h, ciphertextHash: h };
+const fileSig = await account.signMessage({ message: signingText(fileListing) });
+const parsedFile = parseListing({ ...fileListing, signature: fileSig }, now);
+assert.equal(parsedFile.fileSize, 2048);
+assert.equal(await signedBySeller(parsedFile), true);
+assert.equal(await signedBySeller({ ...parsedFile, fileSize: 2049 }), false);
+encodeHcs({ v: 1, type: "offer", stream: "internal-ledger", epoch: 999999, reason: JSON.stringify({ ...fileListing, id: listingId(fileListing), signature: fileSig }), ts: new Date().toISOString() });
+
 console.log("listings ok");

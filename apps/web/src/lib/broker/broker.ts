@@ -3,9 +3,10 @@
 // Settlement happens only after the provider answered with success. Each call is logged on HCS.
 import { isAddress, isAddressEqual, keccak256, parseAbi, toHex, type Address } from "viem";
 import { dataMode, getAdapters } from "../data/adapters";
+import type { HcsAdapter } from "../data/contracts";
 import { circleAddress, publicClient, settleCredit, verifyCredit } from "../data/barter-x402";
 import { epochsOf, EngineError } from "../data/engine";
-import { programFor, runIsolated, type IsolationOptions } from "../sandbox/runner";
+import { programFor, runIsolated, type IsolationOptions, type SandboxRun } from "../sandbox/runner";
 import { proxyCall, type ProxyOutput } from "./proxy-program";
 
 export type GrantTerms = {
@@ -76,33 +77,66 @@ function secretSource(g: GrantTerms): { opts: IsolationOptions; source: "vault" 
   return { opts: { network: "allowlist", env: { UPSTREAM_SECRET: value } }, source: "server-env" };
 }
 
-export async function brokerCall(req: Request, grantId: number, segments: string[]): Promise<Response> {
-  if (dataMode() !== "live") throw new EngineError("The access broker runs in live mode only", 503);
-  const grant = loadGrants().find((g) => g.grantId === grantId);
+const inFlightVouchers = new Set<string>();
+const reservedQuota = new Map<string, number>();
+
+function voucherKey(payload: unknown): string {
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    const outer = payload as Record<string, unknown>;
+    const p = outer.payload && typeof outer.payload === "object" && !Array.isArray(outer.payload)
+      ? (outer.payload as Record<string, unknown>)
+      : outer;
+    const v = p.voucher as Record<string, unknown> | undefined;
+    const circle = p.circle ?? outer.circle;
+    if (typeof circle === "string" && v && typeof v === "object") {
+      return `${circle.toLowerCase()}:${String(v.epoch)}:${String(v.debtor).toLowerCase()}:${String(v.creditor).toLowerCase()}:${String(v.cumulative)}:${String(v.nonce)}`;
+    }
+  }
+  return keccak256(toHex(JSON.stringify(payload ?? null)));
+}
+
+export type BrokerDeps = {
+  mode?: "live" | "mock";
+  grants?: GrantTerms[];
+  checkGrant?: (g: GrantTerms) => Promise<void>;
+  token?: () => Promise<Address>;
+  hcs?: HcsAdapter;
+  verify?: (b: Record<string, unknown>) => Promise<{ isValid: boolean; invalidReason?: string }>;
+  settle?: (b: Record<string, unknown>) => Promise<{ success: boolean; transaction?: string; errorReason?: string }>;
+  run?: (program: string, input: unknown, opts: IsolationOptions) => Promise<SandboxRun>;
+  secret?: (g: GrantTerms) => { opts: IsolationOptions; source: "vault" | "server-env" };
+};
+
+export async function brokerCall(req: Request, grantId: number, segments: string[], deps: BrokerDeps = {}): Promise<Response> {
+  if ((deps.mode ?? dataMode()) !== "live") throw new EngineError("The access broker runs in live mode only", 503);
+  const grant = (deps.grants ?? loadGrants()).find((g) => g.grantId === grantId);
   if (!grant) throw new EngineError("Unknown grant", 404);
   const method = req.method === "POST" ? "POST" : "GET";
   const { path, url } = resolveUrl(grant, segments, new URL(req.url).search);
-  await checkGrantOnChain(grant);
+  await (deps.checkGrant ?? checkGrantOnChain)(grant);
 
-  const { hcs } = getAdapters();
+  const hcs = deps.hcs ?? getAdapters().hcs;
   const records = await hcs.read();
   const epoch = epochsOf(records).current;
+  const qKey = `${grant.grantId}:${epoch}`;
   const used = records.filter((r) => r.type === "access" && r.access?.grantId === grant.grantId && r.epoch === epoch).length;
-  if (used >= grant.quotaPerEpoch) throw new EngineError("Grant quota for this epoch is used up", 429);
 
   const requirements = {
     scheme: "x407-credit",
     network: "eip155:296",
     amount: grant.pricePerCall,
     payTo: grant.grantor,
-    asset: await tokenAddress(),
+    asset: await (deps.token ?? tokenAddress)(),
     resource: url,
     maxTimeoutSeconds: 120,
     extra: { grantId: grant.grantId, class: "C", termsHash: termsHash(grant) },
   };
   const required = { x402Version: 2, error: "payment required", accepts: [requirements] };
   const header = req.headers.get("payment-signature") ?? req.headers.get("x-payment");
-  if (!header) return Response.json(required, { status: 402, headers: { "PAYMENT-REQUIRED": b64(required) } });
+  if (!header) {
+    if (used + (reservedQuota.get(qKey) ?? 0) >= grant.quotaPerEpoch) throw new EngineError("Grant quota for this epoch is used up", 429);
+    return Response.json(required, { status: 402, headers: { "PAYMENT-REQUIRED": b64(required) } });
+  }
 
   let payload: unknown;
   try {
@@ -110,40 +144,63 @@ export async function brokerCall(req: Request, grantId: number, segments: string
   } catch {
     return Response.json({ ...required, error: "unreadable payment" }, { status: 402, headers: { "PAYMENT-REQUIRED": b64(required) } });
   }
-  const check = await verifyCredit({ paymentPayload: payload, paymentRequirements: requirements });
-  if (!check.isValid) return Response.json({ ...required, error: check.invalidReason ?? "invalid payment" }, { status: 402, headers: { "PAYMENT-REQUIRED": b64(required) } });
 
-  const body = method === "POST" ? (await req.text()).slice(0, 4096) : undefined;
-  const { opts, source } = secretSource(grant);
-  let run;
+  const vKey = voucherKey(payload);
+  if (inFlightVouchers.has(vKey)) throw new EngineError("voucher_in_flight", 409);
+  inFlightVouchers.add(vKey);
+  let quotaReserved = false;
   try {
-    run = await runIsolated(programFor(proxyCall), { url, method, header: grant.header, ...(body ? { body } : {}), maxBytes: 8192 }, opts);
-  } catch (e) {
-    throw new EngineError(`Broker sandbox failed: ${(e as Error).message}`, 502);
+    if (used + (reservedQuota.get(qKey) ?? 0) >= grant.quotaPerEpoch) throw new EngineError("Grant quota for this epoch is used up", 429);
+    const check = await (deps.verify ?? verifyCredit)({ paymentPayload: payload, paymentRequirements: requirements });
+    if (!check.isValid) return Response.json({ ...required, error: check.invalidReason ?? "invalid payment" }, { status: 402, headers: { "PAYMENT-REQUIRED": b64(required) } });
+
+    // Take the quota slot synchronously BEFORE the upstream call; release on failure or after HCS records it.
+    const latestRecords = await hcs.read();
+    const latestUsed = latestRecords.filter((r) => r.type === "access" && r.access?.grantId === grant.grantId && r.epoch === epoch).length;
+    const curReserved = reservedQuota.get(qKey) ?? 0;
+    if (latestUsed + curReserved >= grant.quotaPerEpoch) throw new EngineError("Grant quota for this epoch is used up", 429);
+    reservedQuota.set(qKey, curReserved + 1);
+    quotaReserved = true;
+
+    const body = method === "POST" ? (await req.text()).slice(0, 4096) : undefined;
+    const { opts, source } = (deps.secret ?? secretSource)(grant);
+    let run;
+    try {
+      run = await (deps.run ?? runIsolated)(programFor(proxyCall), { url, method, header: grant.header, ...(body ? { body } : {}), maxBytes: 8192 }, opts);
+    } catch (e) {
+      throw new EngineError(`Broker sandbox failed: ${(e as Error).message}`, 502);
+    }
+    const out = JSON.parse(run.stdout) as ProxyOutput;
+    // The buyer pays only for a successful answer.
+    if (out.status < 200 || out.status >= 300) return Response.json({ error: "provider did not answer with success", upstreamStatus: out.status }, { status: 502 });
+
+    const settled = await (deps.settle ?? settleCredit)({ paymentPayload: payload, paymentRequirements: requirements });
+    if (!settled.success) return Response.json({ ...required, error: settled.errorReason ?? "settlement failed" }, { status: 402, headers: { "PAYMENT-REQUIRED": b64(required) } });
+
+    const logged = await hcs.publish({
+      v: 1,
+      type: "access",
+      stream: "internal-ledger",
+      epoch,
+      access: { grantId: grant.grantId, class: "C", path, upstreamStatus: out.status, amount: grant.pricePerCall, settleTx: settled.transaction, secretSource: source },
+      sandbox: { inputHash: run.inputHash, outputHash: run.outputHash, sandboxId: run.sandboxId, runId: run.runId },
+      ts: new Date().toISOString(),
+    });
+    return new Response(out.body, {
+      status: 200,
+      headers: {
+        "content-type": out.contentType || "application/json",
+        "PAYMENT-RESPONSE": b64({ success: true, transaction: settled.transaction, network: "eip155:296" }),
+        "x-x407-hcs-seq": String(logged.sequenceNumber),
+        "x-x407-sandbox-run": run.runId,
+      },
+    });
+  } finally {
+    if (quotaReserved) {
+      const left = (reservedQuota.get(qKey) ?? 1) - 1;
+      if (left > 0) reservedQuota.set(qKey, left);
+      else reservedQuota.delete(qKey);
+    }
+    inFlightVouchers.delete(vKey);
   }
-  const out = JSON.parse(run.stdout) as ProxyOutput;
-  // The buyer pays only for a successful answer.
-  if (out.status < 200 || out.status >= 300) return Response.json({ error: "provider did not answer with success", upstreamStatus: out.status }, { status: 502 });
-
-  const settled = await settleCredit({ paymentPayload: payload, paymentRequirements: requirements });
-  if (!settled.success) return Response.json({ ...required, error: settled.errorReason ?? "settlement failed" }, { status: 402, headers: { "PAYMENT-REQUIRED": b64(required) } });
-
-  const logged = await hcs.publish({
-    v: 1,
-    type: "access",
-    stream: "internal-ledger",
-    epoch,
-    access: { grantId: grant.grantId, class: "C", path, upstreamStatus: out.status, amount: grant.pricePerCall, settleTx: settled.transaction, secretSource: source },
-    sandbox: { inputHash: run.inputHash, outputHash: run.outputHash, sandboxId: run.sandboxId, runId: run.runId },
-    ts: new Date().toISOString(),
-  });
-  return new Response(out.body, {
-    status: 200,
-    headers: {
-      "content-type": out.contentType || "application/json",
-      "PAYMENT-RESPONSE": b64({ success: true, transaction: settled.transaction, network: "eip155:296" }),
-      "x-x407-hcs-seq": String(logged.sequenceNumber),
-      "x-x407-sandbox-run": run.runId,
-    },
-  });
 }
