@@ -56,7 +56,7 @@ Source in [`packages/contracts`](packages/contracts), addresses in [`deployments
 | MockAsset721 | testnet ERC-721 for escrow tests | [`0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea`](https://hashscan.io/testnet/contract/0x6e95a6b2281b4c5e6814f342592da8b27dfaa6ea) |
 | MockAsset1155 | testnet ERC-1155 for escrow tests | [`0x49f92f966a171980500574219df1b5ac1d76e1fe`](https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe) |
 
-Not yet demonstrated on testnet: an escrow deal, an `X407Bundles` commit, a cash payment in the Payment phase, and a governance change through a timelock (covered by Foundry tests only; the first three are the NFT-for-compute demo below). See [Roadmap](#roadmap) for what is not built.
+Shown on testnet in epoch 130: an ERC-20 escrow deal paid in cash in the Payment phase (lock [0x5daed49d…7f16](https://hashscan.io/testnet/transaction/0x5daed49da024d3fd9375e2626ba66cfef0a75bf8faf27e3b4b24faa9022f7f16), voucher [0x7f04e13a…cad6](https://hashscan.io/testnet/transaction/0x7f04e13a24490f647eff26473300e9324faa2478a09c956f94ffe02d7968cad6), cash settle [0x223f8341…eeca](https://hashscan.io/testnet/transaction/0x223f8341e1e8988ab41bc537c3810d5a0a3bb2d49291452c193f4880603feeca), release [0x5c350339…bfbf](https://hashscan.io/testnet/transaction/0x5c350339fd7aaee330485b31919498b985a72e237b3423654450f1d0c8c5dfbf); release before payment reverts). HTS token association is not shown. Not yet demonstrated on testnet: an `X407Bundles` commit and a governance change through a timelock (Foundry tests only; the bundle is part of the NFT-for-compute demo below). See [Roadmap](#roadmap) for what is not built.
 
 ## Evidence
 
