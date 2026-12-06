@@ -671,6 +671,10 @@ Not built, or not yet deployed to the main live circle:
 AI tools assisted with parts of the code, tests, the Sandscale research and drafts of this README, `docs/VIDEO-SCRIPT.md` and `docs/SUBMISSION.md`, including `apps/web/src/lib/data/llm.ts` and `llm.test.ts`. Humans on the team defined the requirements, directed the work and reviewed it. This list is not exhaustive; the team's per-member contribution statement is part of the submission form. See the [planning and prompt index](docs/planning/README.md) and the [pre-existing work disclosure](docs/PRE-EXISTING-WORK.md).
 
 
+## License
+
+[MIT](LICENSE).
+
 ---
 
 > Trade first, settle the difference — x407
