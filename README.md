@@ -18,6 +18,12 @@
 </p>
 
 <p align="center">
+  <a href="https://x407-live.vercel.app"><img src="https://img.shields.io/badge/Live_Demo-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Live demo on Vercel" /></a>
+  <a href="https://hashscan.io/testnet/account/0.0.11747695"><img src="https://img.shields.io/badge/Hedera-Testnet_296-222222?style=for-the-badge&logo=hedera&logoColor=white" alt="Hedera testnet" /></a>
+  <a href="https://sepolia.app.ens.domains/x407.eth"><img src="https://img.shields.io/badge/ENS-x407.eth-3080C3?style=for-the-badge&logo=ens&logoColor=white" alt="ENS x407.eth" /></a>
+</p>
+
+<p align="center">
   <a href="https://x407-live.vercel.app">Live demo</a> ·
   <a href="docs/VIDEO-SCRIPT.md">Demo script</a> ·
   <a href="docs/SUBMISSION.md">Submission</a> ·
