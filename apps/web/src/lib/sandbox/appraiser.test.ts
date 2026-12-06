@@ -9,7 +9,7 @@ import {
   APPRAISAL_RUBRIC, RUBRIC_HASH, appraiseLlmSandbox, buildLlmRequestBytes, combineWithRule, parseLlmProposal, sha256Hex,
 } from "./appraise-llm";
 import { appraiseRule } from "./appraise-rule";
-import { appraise, parseInput, type AppraisalProofData } from "./appraiser";
+import { appraise, clearAppraisalProofCacheForTests, getAppraisal, parseInput, type AppraisalProofData } from "./appraiser";
 import { programFor } from "./runner";
 
 const { verifyAppraisalBundle } = (await import(
@@ -133,6 +133,20 @@ assert.equal(hcsRecord.sandbox?.outputHash, res.outputHash);
 const { sequenceNumber: _seq, consensusTimestamp: _ct, ...hcsMsg } = hcsRecord;
 void _seq; void _ct;
 encodeHcs({ ...hcsMsg, sandbox: { ...hcsMsg.sandbox!, sandboxId: "12345678-1234-1234-1234-123456789012", runId: "12345678-1234-1234-1234-123456789012" } });
+
+// Durable HCS proof chunks: every appraisal-proof message fits 1024B and survives cold-cache reconstruction.
+const allHcs = await stubs.hcs.read();
+const proofChunks = allHcs.filter((r) => r.type === "appraisal-proof" && r.proof?.appraisalSeq === res.id);
+assert.ok(proofChunks.length >= 1);
+for (const chunk of proofChunks) {
+  const { sequenceNumber: _cSeq, consensusTimestamp: _cTs, ...msg } = chunk;
+  void _cSeq; void _cTs;
+  encodeHcs(msg);
+}
+clearAppraisalProofCacheForTests();
+const coldLoaded = await getAppraisal(res.id!, { hcs: stubs.hcs });
+assert.deepEqual(coldLoaded.proofData, res.proofData);
+assert.equal(verifyAppraisalBundle(coldLoaded, coldLoaded.proofData).ok, true);
 
 // Genuine bundle passes every check.
 const verified = verifyAppraisalBundle(hcsRecord, res.proofData);
