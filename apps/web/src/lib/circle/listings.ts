@@ -2,7 +2,14 @@
 import { keccak256, recoverMessageAddress, toBytes, type Hex } from "viem";
 import { EngineError } from "../data/engine";
 
-export const ASSET_CLASSES = ["A", "B", "C", "D"] as const;
+/**
+ * Delivery classes: A native escrow, B restricted revocable access, C single secret via a broker, D own service over
+ * x402, E obligation or invoice entered in the clearing ledger. X (not deliverable or not allowed) is refused.
+ */
+export const ASSET_CLASSES = ["A", "B", "C", "D", "E"] as const;
+export const MAX_SEARCH_SHARE_BPS = 500;
+/** Class of a catalogued asset type, or undefined for a free tag (which must then pick its class). */
+export type ClassOf = (assetType: string) => string | undefined;
 export const PAYMENTS = ["barter", "credit", "both"] as const;
 const MAX_TTL_SECONDS = 30 * 24 * 3600;
 const MAX_CYCLE = 8;
@@ -20,20 +27,24 @@ export type Listing = {
   acceptPayment: (typeof PAYMENTS)[number];
   discoverable: boolean;
   nonce: number;
+  cashbackBps?: number; // paid back to the buyer by the seller
+  searchShareBps?: number; // part of the discount that goes to whoever found the match
 };
 export type Signed = Listing & { id: string; signature: string };
 
 const FIELDS = ["seller", "offer", "assetType", "assetClass", "want", "value", "terms", "expiresAt", "discountBps", "acceptPayment", "discoverable", "nonce"] as const;
+// Signed only when present, so listings without them keep the same id.
+const OPTIONAL = ["cashbackBps", "searchShareBps"] as const;
 
 /** Fields in a fixed order, so signer and verifier hash the same bytes. */
-export const canonical = (l: Listing) => JSON.stringify(Object.fromEntries(FIELDS.map((f) => [f, l[f]])));
+export const canonical = (l: Listing) => JSON.stringify(Object.fromEntries([...FIELDS, ...OPTIONAL.filter((f) => l[f] !== undefined)].map((f) => [f, l[f]])));
 export const listingId = (l: Listing) => keccak256(toBytes(canonical(l)));
 /** The text the seller signs with personal_sign (EIP-191). */
 export const signingText = (l: Listing) => `x407:listing:1:${listingId(l)}`;
 
 const TAG = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 
-export function parseListing(raw: Record<string, unknown>, now: number): Listing & { signature: string } {
+export function parseListing(raw: Record<string, unknown>, now: number, classOf: ClassOf = () => undefined): Listing & { signature: string } {
   const bad = (why: string) => new EngineError(why);
   const text = (name: string, max: number, min = 1) => {
     const v = raw[name];
@@ -59,16 +70,27 @@ export function parseListing(raw: Record<string, unknown>, now: number): Listing
   const value = text("value", 15);
   if (!/^[1-9]\d*$/.test(value)) throw bad("value must be a positive integer in token units");
   if (typeof raw.discoverable !== "boolean") throw bad("discoverable must be true or false");
+  const assetType = tag("assetType");
+  const catalogued = classOf(assetType);
+  if (raw.assetClass === "X" || catalogued === "X") throw bad(`${assetType} is class X: it cannot be handed over safely or lawfully, so it cannot be listed`);
+  const assetClass = one("assetClass", ASSET_CLASSES);
+  if (catalogued && catalogued !== assetClass) throw bad(`${assetType} is catalogued as class ${catalogued}, not ${assetClass}`);
+  const discountBps = int("discountBps", 0, 5000);
+  const extra: Pick<Listing, "cashbackBps" | "searchShareBps"> = {};
+  if (raw.cashbackBps !== undefined) extra.cashbackBps = int("cashbackBps", 0, 5000);
+  // The finder is paid out of the discount, never on top of it.
+  if (raw.searchShareBps !== undefined) extra.searchShareBps = int("searchShareBps", 0, Math.min(MAX_SEARCH_SHARE_BPS, discountBps));
   return {
     seller,
     offer: text("offer", 80),
-    assetType: tag("assetType"),
-    assetClass: one("assetClass", ASSET_CLASSES),
+    assetType,
+    assetClass,
     want: tag("want"),
     value,
     terms: text("terms", 120, 0),
     expiresAt: int("expiresAt", now + 1, now + MAX_TTL_SECONDS),
-    discountBps: int("discountBps", 0, 5000),
+    discountBps,
+    ...extra,
     acceptPayment: one("acceptPayment", PAYMENTS),
     discoverable: raw.discoverable,
     nonce: int("nonce", 0, Number.MAX_SAFE_INTEGER),
@@ -114,11 +136,43 @@ export function matchListings(list: Signed[]) {
   return rings;
 }
 
-/** Quick barter preview: who would owe whom after the seller's discount. Each buyer pays the one whose offer it wants. */
-export function legsOf(ring: Signed[]) {
-  return ring.map((buyer, i) => {
-    const seller = ring[(i + 1) % ring.length]!;
-    const amount = (BigInt(seller.value) * BigInt(10_000 - seller.discountBps)) / BigInt(10_000);
-    return { debtor: buyer.seller, creditor: seller.seller, listing: seller.id, amount: String(amount) };
-  });
+export type Leg = { debtor: string; creditor: string; amount: string };
+
+const part = (value: string, bps: number) => (BigInt(value) * BigInt(bps)) / BigInt(10_000);
+
+/** Amounts of legs between the same two accounts are added up; empty legs are dropped. */
+export function mergeLegs(legs: Leg[]): Leg[] {
+  const out = new Map<string, Leg>();
+  for (const l of legs) {
+    const k = `${l.debtor}|${l.creditor}`.toLowerCase();
+    out.set(k, { ...l, amount: String(BigInt(out.get(k)?.amount ?? 0) + BigInt(l.amount)) });
+  }
+  return [...out.values()].filter((l) => l.amount !== "0");
+}
+
+/**
+ * Quick barter for one sale. The seller gives `discountBps`. With a finder, part of that discount (searchShareBps,
+ * capped) goes to the finder instead of the buyer. Cashback is a leg from the seller back to the buyer. Only listings
+ * that are discoverable pay a finder.
+ */
+export function saleLegs(listing: Signed, price: string, buyer: string, finder?: string, maxShareBps = MAX_SEARCH_SHARE_BPS): Leg[] {
+  const outsider = !!finder && !same(finder, buyer) && !same(finder, listing.seller);
+  const shareBps = outsider && listing.discoverable ? Math.min(listing.searchShareBps ?? 0, listing.discountBps, maxShareBps) : 0;
+  const share = part(listing.value, shareBps);
+  const cashback = part(price, listing.cashbackBps ?? 0);
+  return mergeLegs([
+    { debtor: buyer, creditor: listing.seller, amount: String(BigInt(price) + share) },
+    ...(share ? [{ debtor: listing.seller, creditor: finder!, amount: String(share) }] : []),
+    { debtor: listing.seller, creditor: buyer, amount: String(cashback) },
+  ]);
+}
+
+export const priceOf = (l: Listing) => String(BigInt(l.value) - part(l.value, l.discountBps));
+
+/** Preview of a ring: each listing's owner buys what the next one offers. */
+export function legsOf(ring: Signed[], finder?: string) {
+  return mergeLegs(ring.flatMap((buyer, i) => {
+    const sale = ring[(i + 1) % ring.length]!;
+    return saleLegs(sale, priceOf(sale), buyer.seller, finder);
+  }));
 }

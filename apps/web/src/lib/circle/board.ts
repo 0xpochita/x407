@@ -38,9 +38,10 @@ export async function listings(assetType: string | null) {
   return { decimals: 6, listings: list };
 }
 
-export async function matches() {
+export async function matches(finder?: string) {
+  if (finder && !/^0x[0-9a-fA-F]{40}$/.test(finder)) throw new EngineError("finder must be an EVM address");
   const rings = matchListings((await board()).open.filter((l) => l.discoverable));
-  return { decimals: 6, matches: rings.map((ring) => ({ size: ring.length, listings: ring.map((l) => l.id), legs: legsOf(ring) })) };
+  return { decimals: 6, matches: rings.map((ring) => ({ size: ring.length, listings: ring.map((l) => l.id), legs: legsOf(ring, finder) })) };
 }
 
 export async function dealList() {
