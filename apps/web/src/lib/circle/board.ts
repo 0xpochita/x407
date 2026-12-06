@@ -1,6 +1,6 @@
 // Server-only: listings, accepts and handovers on HCS (type "offer", reason = the signed entry as JSON).
 import type { Address } from "viem";
-import { getAdapters } from "../data/adapters";
+import { dataMode, getAdapters } from "../data/adapters";
 import { EngineError } from "../data/engine";
 import {
   acceptText, agreeText, counterId, counterText, dealsFrom, deliveredText, handoverText, notReady, offChain, signedBy, verdictText,
@@ -10,6 +10,9 @@ import { legsOf, listingId, matchListings, open, parseListing, signedBySeller, s
 import { currentEpoch, isMember } from "./read";
 
 const now = () => Math.floor(Date.now() / 1000);
+// Mock mode uses the in-memory HCS stub without requiring a deployed circle contract.
+const live = () => dataMode() === "live";
+const member = (address: Address) => (live() ? isMember(address) : Promise.resolve(true));
 
 export async function board() {
   const records = await getAdapters().hcs.read();
@@ -36,7 +39,8 @@ export async function board() {
 export const disputeWindow = () => Number(process.env.X407_DISPUTE_WINDOW_S) || 900;
 
 export async function publish(entry: object) {
-  const res = await getAdapters().hcs.publish({ v: 1, type: "offer", stream: "internal-ledger", epoch: Math.max(1, await currentEpoch()), reason: JSON.stringify(entry), ts: new Date().toISOString() });
+  const epoch = live() ? Math.max(1, await currentEpoch()) : 1;
+  const res = await getAdapters().hcs.publish({ v: 1, type: "offer", stream: "internal-ledger", epoch, reason: JSON.stringify(entry), ts: new Date().toISOString() });
   return res.sequenceNumber;
 }
 
@@ -60,7 +64,7 @@ export async function addListing(raw: Record<string, unknown>) {
   const { signature, ...listing } = parseListing(raw, now());
   if (!(await signedBySeller({ ...listing, signature }))) throw new EngineError(`signature must be the seller's personal_sign of ${signingText(listing)}`, 401);
   // Members only: each entry costs x407 an HCS message.
-  if (!(await isMember(listing.seller as Address))) throw new EngineError("Only circle members can list", 403);
+  if (!(await member(listing.seller as Address))) throw new EngineError("Only circle members can list", 403);
   const id = listingId(listing);
   if ((await board()).all.some((l) => l.id === id)) throw new EngineError("Listing already exists", 409);
   return { id, sequenceNumber: await publish({ ...listing, id, signature }) };
@@ -85,9 +89,9 @@ export async function acceptListing(id: string, raw: Record<string, unknown>) {
   if (finder) {
     if (!listing.discoverable) throw new EngineError("This listing did not opt in to being matched by others", 409);
     if ([buyer, listing.seller].some((p) => p.toLowerCase() === finder.toLowerCase())) throw new EngineError("The finder cannot be a party of the sale");
-    if (!(await isMember(finder as Address))) throw new EngineError("The finder must be a circle member", 403);
+    if (!(await member(finder as Address))) throw new EngineError("The finder must be a circle member", 403);
   }
-  if (!(await isMember(buyer as Address))) throw new EngineError("Only circle members can accept", 403);
+  if (!(await member(buyer as Address))) throw new EngineError("Only circle members can accept", 403);
   const sequenceNumber = await publish({ kind: "accept", deal: id, buyer, signature, ...(finder && { finder }) });
   // Another instance may have written first; HCS order decides.
   const winner = (await board()).deals.find((d) => d.id === id);
@@ -146,7 +150,7 @@ export async function addCounter(id: string, raw: Record<string, unknown>) {
   if (listing.seller.toLowerCase() === buyer.toLowerCase()) throw new EngineError("The seller cannot counter its own listing");
   const counter = { deal: id, buyer, value, amount, schedule, expiresAt };
   if (!(await signedBy(buyer, counterText(counter), signature))) throw new EngineError(`signature must be the buyer's personal_sign of ${counterText(counter)}`, 401);
-  if (!(await isMember(buyer as Address))) throw new EngineError("Only circle members can make offers", 403);
+  if (!(await member(buyer as Address))) throw new EngineError("Only circle members can make offers", 403);
   return { id: counterId(counter), sequenceNumber: await publish({ kind: "counter", ...counter, signature }) };
 }
 

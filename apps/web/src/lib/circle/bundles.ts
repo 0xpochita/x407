@@ -3,6 +3,7 @@
 import { bundleTermsHash, commitBundle, type Bundle } from "@x407/sdk/barter";
 import { createPublicClient, createWalletClient, defineChain, getAddress, http, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { dataMode } from "../data/adapters";
 import { EngineError } from "../data/engine";
 import { circleAbi } from "./abi";
 import { board, disputeWindow, publish } from "./board";
@@ -11,6 +12,9 @@ import { currentEpoch } from "./read";
 
 const chain = defineChain({ id: 296, name: "Hedera testnet", nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 }, rpcUrls: { default: { http: ["https://testnet.hashio.io/api"] } } });
 const transport = () => http(process.env.HEDERA_RPC_URL || undefined);
+
+const MOCK_CIRCLE = "0x0000000000000000000000000000000000000407" as Address;
+const MOCK_BUNDLES = "0x0000000000000000000000000000000000000408" as Address;
 
 function config() {
   const circle = process.env.X407_CIRCLE_ADDRESS?.trim();
@@ -25,7 +29,13 @@ function dealIds(v: unknown) {
 }
 
 async function build(ids: string[], epoch: number) {
-  const { circle, bundles, client } = config();
+  const { circle, bundles, client } = dataMode() === "live"
+    ? config()
+    : {
+        circle: getAddress(process.env.X407_CIRCLE_ADDRESS?.trim() || MOCK_CIRCLE),
+        bundles: getAddress(process.env.X407_BUNDLES_ADDRESS?.trim() || MOCK_BUNDLES),
+        client: null,
+      };
   const state = await board();
   let plan;
   try {
@@ -35,7 +45,9 @@ async function build(ids: string[], epoch: number) {
   }
   // The next voucher on each edge: the cumulative total grows by this bundle's amount.
   const legs = await Promise.all(plan.legs.map(async (l) => {
-    const edge = await client.readContract({ address: circle, abi: circleAbi, functionName: "edge", args: [BigInt(epoch), getAddress(l.debtor), getAddress(l.creditor)] });
+    const edge = client
+      ? await client.readContract({ address: circle, abi: circleAbi, functionName: "edge", args: [BigInt(epoch), getAddress(l.debtor), getAddress(l.creditor)] })
+      : { cumulative: BigInt(0), nonce: BigInt(0) };
     return { debtor: getAddress(l.debtor), creditor: getAddress(l.creditor), amount: l.amount, cumulative: edge.cumulative + BigInt(l.amount), nonce: edge.nonce + BigInt(1) };
   }));
   const parties = plan.parties.map((p) => getAddress(p));
@@ -46,7 +58,7 @@ const unsigned = `0x${"0".repeat(130)}` as Hex;
 
 /** What the parties have to sign. Valid while the epoch is open and no other voucher lands on the same edges. */
 export async function prepareBundle(raw: Record<string, unknown>) {
-  const epoch = await currentEpoch();
+  const epoch = dataMode() === "live" ? await currentEpoch() : 1;
   const b = await build(dealIds(raw.deals), epoch);
   const termsHash = bundleTermsHash({ epoch: BigInt(epoch), parties: b.parties, salt: b.salt, legs: b.legs.map((l) => ({ ...l, voucherSignature: unsigned })) });
   const domain = { name: "X407", version: "1", chainId: 296 };
@@ -65,10 +77,12 @@ export async function prepareBundle(raw: Record<string, unknown>) {
 
 /** voucherSignatures[i] belongs to legs[i], partySignatures[i] to parties[i] of the prepared bundle. */
 export async function relayBundle(raw: Record<string, unknown>) {
+  if (dataMode() !== "live") throw new EngineError("Bundle relay requires live mode", 503);
   const ids = dealIds(raw.deals);
   const epoch = await currentEpoch();
   if (raw.epoch !== epoch) throw new EngineError(`The bundle must be for the open epoch ${epoch}; prepare it again`, 409);
   const b = await build(ids, epoch);
+  if (!b.client) throw new EngineError("Bundle relay requires live mode", 503);
   const signatures = (v: unknown, count: number, name: string) => {
     if (!Array.isArray(v) || v.length !== count || !v.every((s) => typeof s === "string" && /^0x[0-9a-fA-F]{130}$/.test(s))) throw new EngineError(`${name} must be ${count} signatures`);
     return v as Hex[];
