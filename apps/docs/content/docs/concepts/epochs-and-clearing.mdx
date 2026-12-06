@@ -40,3 +40,7 @@ Clearing is open. The [solver](/solver) searches cycles (depth-first, 2 to 8 mem
 ## A measured example
 
 In epoch 207 the production keeper cleared three cycles, of 4, 5 and 2 members, removing 36.5 of 71.5 mUSD (51.04%). See the [overview](/) for the transactions.
+
+## The largest cycles: epoch 254
+
+Epoch 254 was designed so that the edges formed 8-member cycles, the maximum. The production keeper cleared two of them ([`0x09c4587e…95c7`](https://hashscan.io/testnet/transaction/0x09c4587eb5ec8a18467efdd7596553e8267efad68ff79fafa1f9ed09e7c695c7), 6 mUSD per edge, 399,066 gas; [`0x56b05615…4497`](https://hashscan.io/testnet/transaction/0x56b0561591eebae1b003083ea343ce08975f27e4482b2c1940d87006c60e4497), 5 mUSD per edge, 389,466 gas): 88.0 of 99.6 mUSD (88.35%), and 10 cash settles paid the remaining 11.6 mUSD. Because the edges were built for it, the ratio is far higher than the organic epoch 207 (51.04%); read it as a demonstration of what one cycle can carry, not as typical clearing.

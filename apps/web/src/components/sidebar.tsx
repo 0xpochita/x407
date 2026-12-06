@@ -133,13 +133,14 @@ export function Sidebar() {
         <div className="mt-5 px-3">
           <div className="px-2.5 pb-1.5 text-[11px] font-medium tracking-wide text-muted uppercase">For agents</div>
           {[
-            ["/api/agents", "JSON API"],
-            ["/llms.txt", "llms.txt"],
-          ].map(([href, label]) => (
-            <a key={href} href={href} className="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted hover:bg-surface-2 hover:text-fg">
+            ["/api/agents", "JSON API", "/api/agents"],
+            ["/llms.txt", "llms.txt", "/llms.txt"],
+            ["https://x407-docs.vercel.app", "Docs", "x407-docs.vercel.app"],
+          ].map(([href, label, shown]) => (
+            <a key={href} href={href} {...(href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})} className="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted hover:bg-surface-2 hover:text-fg">
               <Icon name="terminal" className="size-4" />
               <span className="flex-1">{label}</span>
-              <span className="font-mono text-[11px]">{href}</span>
+              <span className="font-mono text-[11px]">{shown}</span>
             </a>
           ))}
         </div>

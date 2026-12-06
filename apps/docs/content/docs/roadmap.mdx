@@ -11,14 +11,14 @@ This page lists what is not built, what has run only on a demo circle or in test
 - **Vault injection for the class C broker.** The broker's upstream secret still comes from the server environment, so the operator can read it. Injecting it from the sandbox vault waits for a second admin permission.
 - **Neutral, decentralized dispute arbitration.** `X407Deals` has an on-chain bond and an arbiter ruling, shown on testnet with one team address as the arbiter. Off-chain board deals still hold disputes unless they are backed by `X407Deals`.
 - **Decay of an inactive member's limit.**
-- **`X407CircleV2` features on the main circle.** The main circle keeps its fixed parameters and has no owner. The demo circle showed auto-settle, a rotating voucher delegate key, reactivation of a suspended member and a relayer-submitted exit. `repayLoss` is covered only by Foundry tests.
+- **`X407CircleV2` features on the main circle.** The main circle keeps its fixed parameters and has no owner. The demo circle showed auto-settle, a rotating voucher delegate key, reactivation of a suspended member and a relayer-submitted exit. `repayLoss` was also shown there, on a real creditor loss (epoch 178).
 - **Distributed rate limits.** Facilitator, broker quota and in-flight voucher guards are per process.
 - **A timelock as the deal arbiter.** The deployed arbiter is a single team account.
 
 ## Shown on testnet only in a demo or test setup
 
 - `cancelExpired` of `OwnershipEscrow` and `expireDispute` of `X407Deals`: Foundry tests only.
-- `repayLoss`, `settleFor` and `withdrawStakeFor` of the v2 circle: Foundry tests only.
+- `settleFor` and `withdrawStakeFor` of the v2 circle: Foundry tests only.
 - Class B leases: recorded and revoked on the registry. A service has to check `leaseActive` on every request; the registry cannot recall a secret that was already given out.
 - A quick barter with an off-chain delivery (classes B, C, D): not shown. The quick-barter run used an on-chain asset.
 

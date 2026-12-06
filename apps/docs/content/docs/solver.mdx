@@ -65,13 +65,13 @@ The app also contains a keeper, `GET` or `POST /api/cron/epoch`. It runs one pas
 |---|---|
 | `CRON_SECRET` | Required. The route answers `503` if it is not set and `401` if the secret is wrong. |
 | `X407_CRON_ENABLED` | Set to `true` to allow scheduled runs |
-| `X407_CRON_BUDGET_HBAR` | Gas budget per run in HBAR (default `0.5`). The run stops when the estimated gas of the next transaction would pass the budget. |
+| `X407_CRON_BUDGET_HBAR` | Gas budget per run in HBAR (default `0.5`; the production keeper runs with `1.5`). The run stops when the estimated gas of the next transaction would pass the budget. |
 | `X407_CRON_LOOKBACK` | How many recent epochs to scan (default `12`) |
 | `X407_RELAYER_PRIVATE_KEY` | Optional key for keeper transactions; otherwise `HEDERA_PRIVATE_KEY` |
 
 The reply has `epoch`, `actions`, `spentHbar`, `budgetHbar`, `balanceHbar`, `log` and `ens`.
 
-The project triggers it every 120 s from a scheduler on the team's machine, because the GitHub Actions schedule did not fire reliably.
+Vercel Cron on the Hobby plan runs at most daily, so it cannot drive 5-minute epochs. The primary trigger is a self-redispatching GitHub Actions loop (`.github/workflows/epoch-keeper.yml`): one job calls `scripts/cron-epoch.sh` every 120 s for about 5 h 40 min, skips if another run is active, and starts the next run itself, with a `schedule` entry as a backup starter. A local scheduler running the same script is kept as a backup. Running several keepers at once does not double-spend: the route skips overlaps in one instance, every transaction is simulated before it is sent, and the contract reverts edges that are already cleared or settled.
 
 ## Evidence
 
