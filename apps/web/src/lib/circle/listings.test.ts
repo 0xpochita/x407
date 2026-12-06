@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { encodeHcs } from "../data/hcs";
-import { canonical, legsOf, listingId, matchListings, open, parseListing, signedBySeller, signingText, type Listing, type Signed } from "./listings";
+import { canonical, legsOf, listingId, matchListings, open, parseListing, priceOf, saleLegs, signedBySeller, signingText, type Listing, type Signed } from "./listings";
 
 const now = 1_800_000_000;
 const account = privateKeyToAccount(generatePrivateKey());
@@ -12,7 +12,7 @@ const parsed = parseListing({ ...base, signature }, now);
 assert.equal(canonical(parsed), canonical(base));
 assert.equal(await signedBySeller(parsed), true);
 assert.equal(await signedBySeller({ ...parsed, value: "1" }), false);
-for (const wrong of [{ value: "0" }, { assetClass: "E" }, { expiresAt: now }, { discountBps: 5001 }, { want: "Not A Tag" }, { discoverable: "yes" }])
+for (const wrong of [{ value: "0" }, { assetClass: "F" }, { cashbackBps: 5001 }, { searchShareBps: 501 }, { discountBps: 100, searchShareBps: 200 }, { expiresAt: now }, { discountBps: 5001 }, { want: "Not A Tag" }, { discoverable: "yes" }])
   assert.throws(() => parseListing({ ...base, signature, ...wrong }, now));
 
 // the largest listing still fits one HCS message
@@ -24,9 +24,27 @@ assert.deepEqual(matchListings(pool).map((r) => r.map((l) => l.seller).sort()), 
 assert.deepEqual(matchListings([item("A", "gpu", "data"), item("A", "data", "gpu")]), []);
 assert.deepEqual(matchListings([item("A", "gpu", "data", { acceptPayment: "credit" }), item("B", "data", "gpu")]), []);
 
+// class X is refused with a reason, and a catalogued type fixes its class
+assert.throws(() => parseListing({ ...base, assetClass: "X", signature }, now), /class X/);
+assert.throws(() => parseListing({ ...base, assetType: "social-account", signature }, now), /class X.*provider terms/);
+assert.throws(() => parseListing({ ...base, assetType: "gift-card-code", assetClass: "D", signature }, now), /delivered as class C/);
+assert.equal(parseListing({ ...base, assetType: "gift-card-code", assetClass: "C", signature }, now).assetClass, "C");
+assert.equal(parseListing({ ...base, assetClass: "E", signature }, now).assetClass, "E");
+// listings without the new fields keep their id; with them the fields are signed
+assert.equal(canonical(base).includes("cashbackBps"), false);
+assert.notEqual(listingId({ ...base, cashbackBps: 1 }), listingId(base));
+
 // each buyer pays the seller of what it wants, after that seller's discount
-const legs = legsOf([item("A", "gpu", "data"), item("B", "data", "gpu", { discountBps: 1000 })]);
-assert.deepEqual(legs.map((l) => [l.debtor, l.creditor, l.amount]), [["A", "B", "900000"], ["B", "A", "1000000"]]);
+const plain = legsOf([item("A", "gpu", "data"), item("B", "data", "gpu", { discountBps: 1000 })]);
+assert.deepEqual(plain.map((l) => [l.debtor, l.creditor, l.amount]), [["A", "B", "900000"], ["B", "A", "1000000"]]);
+
+// quick barter: 10% discount, 3% of it to the finder, 2% cashback
+const sale = item("S", "gpu", "data", { discountBps: 1000, searchShareBps: 300, cashbackBps: 200 });
+assert.deepEqual(saleLegs(sale, priceOf(sale), "B", "F").map((l) => [l.debtor, l.creditor, l.amount]), [["B", "S", "930000"], ["S", "F", "30000"], ["S", "B", "18000"]]);
+// no finder, a party as finder, or a hidden listing: the whole discount stays with the buyer
+for (const legs of [saleLegs(sale, "900000", "B"), saleLegs(sale, "900000", "B", "S"), saleLegs({ ...sale, discoverable: false }, "900000", "B", "F")])
+  assert.deepEqual(legs.map((l) => l.amount), ["900000", "18000"]);
+assert.equal(saleLegs(sale, "900000", "B", "F", 100)[1]!.amount, "10000");
 
 assert.equal(open([item("A", "gpu", "data"), item("A", "gpu", "data"), item("B", "x", "y", { expiresAt: now })], now).length, 1);
 console.log("listings ok");
