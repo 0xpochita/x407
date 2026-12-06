@@ -27,9 +27,9 @@
       "hashscan": "https://hashscan.io/testnet/contract/0x49f92f966a171980500574219df1b5ac1d76e1fe"
     },
     "AssetEscrow": {
-      "address": "0xe52be08df1614275e20c38ec52ac56cb9cd357d3",
-      "tx": "0xa9591b5a633a04fd435c6486bc059318dbb419699f3d3b4ec0a96e5461972e8e",
-      "hashscan": "https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3"
+      "address": "0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440",
+      "tx": "0x554f8a2c10ad3ca1867f9434e2e8c5543a4c01c10f95458b4002e20a4d58c3d8",
+      "hashscan": "https://hashscan.io/testnet/contract/0xa7c7fd8b45f9242472aa1a7572e8c376ea5ce440"
     },
     "X407Bundles": {
       "address": "0xa87a7a0287f87b75d6f6411c276367d10db2698f",
@@ -40,6 +40,16 @@
       "address": "0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821",
       "tx": "0x61d36e2ed6eaaa3be9dd63c91880d56864b11ef604ebc2e6f9de6615a760150c",
       "hashscan": "https://hashscan.io/testnet/contract/0x1d0be8edb100b78c5ca8a00006aaeafd2b5d6821"
+    },
+    "AssetEscrowV1": {
+      "address": "0xe52be08df1614275e20c38ec52ac56cb9cd357d3",
+      "tx": "0xa9591b5a633a04fd435c6486bc059318dbb419699f3d3b4ec0a96e5461972e8e",
+      "hashscan": "https://hashscan.io/testnet/contract/0xe52be08df1614275e20c38ec52ac56cb9cd357d3"
+    },
+    "MockAssetToken": {
+      "address": "0x0359e8c7b8dbdb6f94fc013feefc44dfea113e22",
+      "tx": "0x98d59964171234446437c215ffaecf032edbb78f076a5acbbc95b3ef7313ca82",
+      "hashscan": "https://hashscan.io/testnet/contract/0x0359e8c7b8dbdb6f94fc013feefc44dfea113e22"
     }
   }
 }
